@@ -12,6 +12,7 @@ import android.graphics.Color;
 import android.graphics.drawable.Icon;
 import android.media.AudioAttributes;
 import android.media.AudioManager;
+import android.media.MediaPlayer;
 import android.media.Ringtone;
 import android.media.RingtoneManager;
 import android.net.Uri;
@@ -40,6 +41,7 @@ final class CallAlerts {
 
     private static final Handler handler = new Handler(Looper.getMainLooper());
     private static Ringtone ringtone;
+    private static MediaPlayer ringPlayer;
     private static Vibrator vibrator;
     private static String activeCallId = "";
     private static String activeCaller = "";
@@ -202,29 +204,74 @@ final class CallAlerts {
         }
     }
 
-    private static void startRinging(Context app) {
-        stopRingingInternal();
+    private static int ringUsage(Context app) {
+        int usage = AudioAttributes.USAGE_NOTIFICATION_RINGTONE;
         try {
-            Uri uri = RingtoneManager.getDefaultUri(RingtoneManager.TYPE_RINGTONE);
-            if (uri == null) uri = RingtoneManager.getDefaultUri(RingtoneManager.TYPE_NOTIFICATION);
-            if (uri != null) {
-                ringtone = RingtoneManager.getRingtone(app, uri);
-                if (ringtone != null) {
-                    if (Build.VERSION.SDK_INT >= 28) {
-                        AudioAttributes attrs = new AudioAttributes.Builder()
-                                .setUsage(AudioAttributes.USAGE_NOTIFICATION_RINGTONE)
-                                .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
-                                .build();
-                        ringtone.setAudioAttributes(attrs);
-                        ringtone.setLooping(true);
+            AudioManager audio = (AudioManager) app.getSystemService(Context.AUDIO_SERVICE);
+            if (audio != null) {
+                boolean normalRinger = audio.getRingerMode() == AudioManager.RINGER_MODE_NORMAL
+                        && audio.getStreamVolume(AudioManager.STREAM_RING) > 0;
+                if (!normalRinger) {
+                    // Phone is on vibrate/silent or ring volume is zero: still ring audibly via alarm/media.
+                    if (audio.getStreamVolume(AudioManager.STREAM_ALARM) > 0) {
+                        usage = AudioAttributes.USAGE_ALARM;
                     } else {
-                        ringtone.setStreamType(AudioManager.STREAM_RING);
+                        usage = AudioAttributes.USAGE_MEDIA;
                     }
-                    ringtone.play();
                 }
             }
         } catch (RuntimeException ignored) {
-            // no ringtone available
+            // fall back to ringtone stream
+        }
+        return usage;
+    }
+
+    private static int streamTypeForUsage(int usage) {
+        if (usage == AudioAttributes.USAGE_ALARM) return AudioManager.STREAM_ALARM;
+        if (usage == AudioAttributes.USAGE_MEDIA) return AudioManager.STREAM_MUSIC;
+        return AudioManager.STREAM_RING;
+    }
+
+    private static void startRinging(Context app) {
+        stopRingingInternal();
+        int usage = ringUsage(app);
+        AudioAttributes attrs = new AudioAttributes.Builder()
+                .setUsage(usage)
+                .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
+                .build();
+        boolean started = false;
+        // Primary: bundled looping ringtone WAV (guaranteed audible even if the system ringtone is unset).
+        try {
+            MediaPlayer player = MediaPlayer.create(app, R.raw.call_ring, attrs, 0);
+            if (player != null) {
+                player.setLooping(true);
+                player.start();
+                ringPlayer = player;
+                started = true;
+            }
+        } catch (RuntimeException ignored) {
+            // fall through to system ringtone
+        }
+        if (!started) {
+            // Fallback: the device's default ringtone, looping where supported.
+            try {
+                Uri uri = RingtoneManager.getDefaultUri(RingtoneManager.TYPE_RINGTONE);
+                if (uri == null) uri = RingtoneManager.getDefaultUri(RingtoneManager.TYPE_NOTIFICATION);
+                if (uri != null) {
+                    ringtone = RingtoneManager.getRingtone(app, uri);
+                    if (ringtone != null) {
+                        if (Build.VERSION.SDK_INT >= 28) {
+                            ringtone.setAudioAttributes(attrs);
+                            ringtone.setLooping(true);
+                        } else {
+                            ringtone.setStreamType(streamTypeForUsage(usage));
+                        }
+                        ringtone.play();
+                    }
+                }
+            } catch (RuntimeException ignored) {
+                // no ringtone available
+            }
         }
         try {
             vibrator = (Vibrator) app.getSystemService(Context.VIBRATOR_SERVICE);
@@ -238,6 +285,19 @@ final class CallAlerts {
     }
 
     private static void stopRingingInternal() {
+        if (ringPlayer != null) {
+            try {
+                if (ringPlayer.isPlaying()) ringPlayer.stop();
+            } catch (RuntimeException ignored) {
+                // ignore
+            }
+            try {
+                ringPlayer.release();
+            } catch (RuntimeException ignored) {
+                // ignore
+            }
+            ringPlayer = null;
+        }
         if (ringtone != null) {
             try {
                 if (ringtone.isPlaying()) ringtone.stop();

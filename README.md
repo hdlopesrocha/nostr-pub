@@ -122,8 +122,10 @@ API calls.
   toggles and a **Hang up** button. Encrypted `call-signal` DMs carry `declined` / `busy` / `cancelled` / `ended`
   control messages (busy recipients auto-reply; call screens show declined / busy / no-answer ended states and clean up
   the room and answer). Call rooms are invite-only and never listed in WebRTC rooms. On Android, incoming calls also
-  trigger a native high-priority system notification with **Accept** / **Decline** actions, looping ringtone and
-  vibration, and a full-screen/lock-screen intent that brings the incoming call UI over everything; notification
+  trigger a native high-priority system notification with **Accept** / **Decline** actions, a looping audible call
+  ringtone (bundled WAV with system ringtone fallback; uses the alarm stream when the phone is on vibrate/silent so it
+  rings rather than only vibrating) and vibration, and a full-screen/lock-screen intent that brings the incoming call
+  UI over everything; notification
   actions are delivered straight into the call flow. A persistent foreground **CallListenerService** (ongoing
   notification, `START_STICKY`, boot receiver) keeps a hidden lightweight `?callListener=1` web listener subscribed to
   encrypted NIP-04 call invites even when the app is backgrounded or closed.
@@ -481,7 +483,9 @@ The Android project lives in [`android/`](android/) (pure Android framework Java
   browser; hardware Back navigates WebView history; dark system bars, adaptive icon and branded loading screen.
 - **Incoming call alerts:** `showIncomingCall(callId, callerName, media)` / `cancelIncomingCall(callId)` bridge calls
   from the call watcher drive a high-importance `nostr_hall_calls` notification with **Decline** / **Accept** action
-  buttons, looping ringtone + vibration, and a `fullScreenIntent` over the lock screen. Accept/Decline pending intents
+  buttons, looping audible ringtone + vibration, and a `fullScreenIntent` over the lock screen. Ringing plays
+  `res/raw/call_ring.wav` through `MediaPlayer` (system ringtone fallback) and switches to `USAGE_ALARM` / alarm volume
+  when the ringer is in vibrate/silent mode or the ring stream is muted, so calls still ring audibly. Accept/Decline pending intents
   deliver `window.__nostrHallNativeCallAction('accept'|'decline', callId)` into `app.ts`; permissions include
   `POST_NOTIFICATIONS`, `USE_FULL_SCREEN_INTENT`, `VIBRATE` and `WAKE_LOCK`.
 - **Always-on background call listener:** `CallListenerService` is a `START_STICKY` foreground service (`dataSync`
