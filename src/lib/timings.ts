@@ -1,0 +1,64 @@
+/**
+ * Protocol timings. Defaults are tuned for production; they can be overridden
+ * through URL query parameters for testing/demos, e.g.
+ *   ?renewMs=4000&offerTtl=20&answerTtl=12&iceMs=800&renegMs=6000
+ */
+function paramNum(name: string, fallback: number): number {
+  if (typeof location === 'undefined') return fallback
+  try {
+    const raw = new URLSearchParams(location.search).get(name)
+    if (!raw) return fallback
+    const n = Number(raw)
+    return Number.isFinite(n) && n > 0 ? n : fallback
+  } catch {
+    return fallback
+  }
+}
+
+function paramNonNegative(name: string, fallback: number): number {
+  if (typeof location === 'undefined') return fallback
+  try {
+    const raw = new URLSearchParams(location.search).get(name)
+    if (raw === null || raw === '') return fallback
+    const n = Number(raw)
+    return Number.isFinite(n) && n >= 0 ? n : fallback
+  } catch {
+    return fallback
+  }
+}
+
+const offerTtlSec = Math.max(5, Math.floor(paramNum('offerTtl', 150)))
+const answerTtlSec = Math.max(5, Math.floor(paramNum('answerTtl', 120)))
+
+export const TIMINGS = {
+  /** Lifetime advertised in the NIP-40 `expiration` tag of every open offer (seconds). */
+  offerTtlSec,
+  /** Lifetime of an answer event before relays/pruning may drop it (seconds). */
+  answerTtlSec,
+  /** How often the host republishes every open offer with a fresh expiration. */
+  renewMs: paramNum('renewMs', 45_000),
+  /** Maximum time to wait for ICE gathering before publishing SDP anyway. */
+  iceGatherMs: paramNum('iceMs', 3000),
+  /** How long a guest waits for the host to consume its answer (ms). */
+  answerWaitMs: paramNum('answerWaitMs', Math.max(5000, Math.min(75_000, answerTtlSec * 750))),
+  /** Maximum time to wait for a renegotiation answer before retrying/failing. */
+  renegTimeoutMs: paramNum('renegMs', 10_000),
+  /** Retry schedule (fractions of renegTimeoutMs) for renegotiation offers. */
+  renegRetryFractions: [0.18, 0.4, 0.62],
+  /** How long a disconnected peer gets to recover before being dropped. */
+  disconnectGraceMs: 6000,
+  /** How long a closing page waits for deletion requests (ms). */
+  feedPruneMs: 1000,
+  /** Optional delay between file chunks (ms) — 0 in production; handy for demos/tests of progress & cancel. */
+  fileChunkDelayMs: paramNonNegative('fileChunkMs', 0),
+}
+
+export const LIMITS = {
+  maxPoolSize: 6,
+  defaultPoolSize: 3,
+  maxChatLength: 4000,
+  maxMessages: 300,
+  maxEventIdsPerSlot: 8,
+  maxHandledRenegs: 64,
+  maxNameLength: 32,
+}
