@@ -246,4 +246,134 @@ test.describe('Call mode', () => {
     await caller.context.close()
     await callee.context.close()
   })
+
+  test('Android native bridge rings for incoming calls and notification Accept/Decline actions control the call', async ({
+    browser,
+    request,
+  }) => {
+    test.setTimeout(180_000)
+    await resetRelay(request)
+    const caller = await newClient(browser)
+    const callee = await newClient(browser)
+    const calleeNpub = await callee.page.evaluate(() => window.NostrWebRTC.identity.getNpub())
+    const callerNpub = await caller.page.evaluate(() => window.NostrWebRTC.identity.getNpub())
+
+    // Simulate the Android native shell bridge on the callee device.
+    await callee.page.evaluate(() => {
+      const calls: Array<{ type: string; callId: string; callerName?: string; media?: string }> = []
+      ;(window as unknown as { __nativeCalls: typeof calls }).__nativeCalls = calls
+      window.NostrHallAndroid = {
+        beginDownload: () => false,
+        appendDownloadChunk: () => false,
+        finishDownload: () => '{}',
+        abortDownload: () => {},
+        getDeviceInfo: () => '{"platform":"android"}',
+        showIncomingCall: (callId, callerName, media) => {
+          calls.push({ type: 'show', callId, callerName, media })
+        },
+        cancelIncomingCall: (callId) => {
+          calls.push({ type: 'cancel', callId })
+        },
+      }
+    })
+
+    // Caller starts an audio call: callee's native bridge must show/ring the incoming call notification.
+    await caller.page.evaluate(
+      async (npub) => {
+        await window.NostrWebRTC.calls.start(npub, { media: 'audio', title: 'Native ring', hostName: 'Alice' })
+      },
+      calleeNpub,
+    )
+    const calleeCall = callee.page.locator('[data-testid="call-view"]')
+    await expect(calleeCall).toHaveAttribute('data-call-phase', 'incoming', { timeout: 20_000 })
+    const callId = await callee.page.evaluate(() => window.NostrWebRTC.calls.current()?.id)
+    await expect
+      .poll(async () =>
+        callee.page.evaluate(
+          () => (window as unknown as { __nativeCalls: Array<{ type: string }> }).__nativeCalls.length,
+        ),
+      )
+      .toBe(1)
+    const shown = await callee.page.evaluate(
+      () =>
+        (window as unknown as { __nativeCalls: Array<{ type: string; callId: string; callerName?: string; media?: string }> })
+          .__nativeCalls[0],
+    )
+    expect(shown).toMatchObject({ type: 'show', callId, callerName: 'Alice', media: 'audio' })
+
+    // Native notification action with the wrong call id is ignored.
+    expect(
+      await callee.page.evaluate(() => window.__nostrHallNativeCallAction?.('accept', 'wrong-call-id')),
+    ).toBe(false)
+
+    // Native notification Accept action is delivered into the web call flow and connects both peers.
+    expect(await callee.page.evaluate((id) => window.__nostrHallNativeCallAction?.('accept', id), callId)).toBe(true)
+    await expect(callee.page.locator('[data-testid="call-view"]')).toHaveAttribute('data-call-phase', 'connected', {
+      timeout: 30_000,
+    })
+    await expect(caller.page.locator('[data-testid="call-view"]')).toHaveAttribute('data-call-phase', 'connected', {
+      timeout: 30_000,
+    })
+    await expect
+      .poll(async () =>
+        callee.page.evaluate(
+          (id) =>
+            (window as unknown as { __nativeCalls: Array<{ type: string; callId: string }> }).__nativeCalls.filter(
+              (c) => c.type === 'cancel' && c.callId === id,
+            ).length,
+          callId,
+        ),
+      )
+      .toBeGreaterThanOrEqual(1)
+    const cancelsAfterAccept = await callee.page.evaluate(
+      () => (window as unknown as { __nativeCalls: Array<{ type: string; callId: string }> }).__nativeCalls,
+    )
+    expect(cancelsAfterAccept.some((c) => c.type === 'cancel' && c.callId === callId)).toBe(true)
+
+    await caller.page.evaluate(async () => {
+      await window.NostrWebRTC.calls.hangup()
+    })
+    await expect(caller.page.locator('[data-testid="call-view"]')).toHaveCount(0, { timeout: 15_000 })
+    await expect(callee.page.locator('[data-testid="call-view"]')).toHaveCount(0, { timeout: 15_000 })
+
+    // Second call: native Decline action ends the incoming call and notifies the caller.
+    await caller.page.evaluate(
+      async (npub) => {
+        await window.NostrWebRTC.calls.start(npub, { media: 'video', title: 'Decline from notification', hostName: 'Alice' })
+      },
+      calleeNpub,
+    )
+    await expect(callee.page.locator('[data-testid="call-view"]')).toHaveAttribute('data-call-phase', 'incoming', {
+      timeout: 20_000,
+    })
+    const callId2 = await callee.page.evaluate(() => window.NostrWebRTC.calls.current()?.id)
+    expect(callId2).not.toBe(callId)
+    const shown2 = await callee.page.evaluate(
+      () =>
+        (window as unknown as { __nativeCalls: Array<{ type: string; callId: string; callerName?: string; media?: string }> })
+          .__nativeCalls
+          .filter((c) => c.type === 'show')
+          .slice(-1)[0],
+    )
+    expect(shown2).toMatchObject({ type: 'show', callId: callId2, callerName: 'Alice', media: 'video' })
+    expect(await callee.page.evaluate((id) => window.__nostrHallNativeCallAction?.('decline', id), callId2)).toBe(true)
+    await expect(callee.page.locator('[data-testid="call-view"]')).toHaveCount(0, { timeout: 15_000 })
+    await expect(caller.page.locator('[data-testid="call-view"]')).toHaveAttribute('data-call-phase', 'ended', {
+      timeout: 20_000,
+    })
+    await expect(caller.page.locator('[data-testid="call-ended-screen"]')).toContainText('Call declined')
+    const nativeCalls = await callee.page.evaluate(
+      () => (window as unknown as { __nativeCalls: Array<{ type: string; callId: string }> }).__nativeCalls,
+    )
+    expect(nativeCalls.filter((c) => c.type === 'cancel' && c.callId === callId2).length).toBeGreaterThanOrEqual(1)
+    await caller.page.locator('[data-testid="close-call-btn"]').click()
+    await expect(caller.page.locator('[data-testid="call-view"]')).toHaveCount(0)
+    expect(await caller.page.evaluate(() => window.NostrWebRTC.calls.current())).toBeNull()
+    expect(await callee.page.evaluate(() => window.NostrWebRTC.session.current())).toBeNull()
+    expect(callerNpub).toMatch(/^npub1/)
+    expect((await relayEvents(request, 30069)).length).toBe(0)
+
+    await caller.context.close()
+    await callee.context.close()
+  })
 })

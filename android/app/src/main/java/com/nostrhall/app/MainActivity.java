@@ -3,6 +3,10 @@ package com.nostrhall.app;
 import android.Manifest;
 import android.app.Activity;
 import android.app.DownloadManager;
+import android.app.Notification;
+import android.app.NotificationChannel;
+import android.app.NotificationManager;
+import android.app.PendingIntent;
 import android.content.ClipData;
 import android.content.ContentResolver;
 import android.content.ContentValues;
@@ -12,13 +16,20 @@ import android.content.pm.PackageManager;
 import android.content.res.Configuration;
 import android.graphics.Color;
 import android.graphics.Typeface;
+import android.graphics.drawable.Icon;
+import android.media.AudioAttributes;
+import android.media.AudioManager;
 import android.media.MediaScannerConnection;
+import android.media.Ringtone;
+import android.media.RingtoneManager;
 import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
 import android.os.Environment;
 import android.os.Handler;
 import android.os.Looper;
+import android.os.VibrationEffect;
+import android.os.Vibrator;
 import android.provider.MediaStore;
 import android.util.Base64;
 import android.util.TypedValue;
@@ -26,6 +37,7 @@ import android.view.Gravity;
 import android.view.View;
 import android.view.ViewGroup;
 import android.view.Window;
+import android.view.WindowManager;
 import android.webkit.DownloadListener;
 import android.webkit.GeolocationPermissions;
 import android.webkit.JavascriptInterface;
@@ -72,6 +84,8 @@ import java.util.Map;
  *   • Android document picker for store product images & host file uploads
  *   • native chunked download bridge (window.NostrHallAndroid) + DownloadManager fallback
  *   • external link handling, hardware Back navigation, dark system bars, branded splash
+ *   • incoming-call ringing: high-priority heads-up/full-screen notification with Accept/Decline
+ *     actions, looping ringtone + vibration, lock-screen wake, action delivery back to the web call UI
  */
 public class MainActivity extends Activity {
 
@@ -81,6 +95,15 @@ public class MainActivity extends Activity {
     private static final int REQ_LOCATION = 4201;
     private static final int REQ_MEDIA = 4202;
     private static final int REQ_FILE_CHOOSER = 4203;
+    private static final int REQ_NOTIFICATIONS = 4204;
+    private static final int REQ_CALL_OPEN = 4301;
+    private static final int REQ_CALL_ACCEPT = 4302;
+    private static final int REQ_CALL_DECLINE = 4303;
+    private static final String CALL_CHANNEL_ID = "nostr_hall_calls";
+    private static final int CALL_NOTIFICATION_ID = 7301;
+    private static final String ACTION_CALL_ACCEPT = "com.nostrhall.app.action.CALL_ACCEPT";
+    private static final String ACTION_CALL_DECLINE = "com.nostrhall.app.action.CALL_DECLINE";
+    private static final String ACTION_INCOMING_CALL = "com.nostrhall.app.action.INCOMING_CALL";
 
     private FrameLayout root;
     private WebView webView;
@@ -100,6 +123,15 @@ public class MainActivity extends Activity {
     private String downloadName = "";
     private boolean downloadActive = false;
 
+    private Ringtone callRingtone;
+    private Vibrator callVibrator;
+    private String incomingCallId = "";
+    private String incomingCaller = "";
+    private String incomingMedia = "video";
+    private String pendingCallAction = "";
+    private String pendingCallActionId = "";
+    private int callActionAttempts = 0;
+
     // ---------------------------------------------------------------------
     // Lifecycle
     // ---------------------------------------------------------------------
@@ -107,6 +139,7 @@ public class MainActivity extends Activity {
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
+        createCallNotificationChannel();
         Window window = getWindow();
         window.setStatusBarColor(Color.parseColor("#060A13"));
         window.setNavigationBarColor(Color.parseColor("#060A13"));
@@ -134,11 +167,28 @@ public class MainActivity extends Activity {
         boolean debuggable = (getApplicationInfo().flags & ApplicationInfo.FLAG_DEBUGGABLE) != 0;
         if (debuggable) WebView.setWebContentsDebuggingEnabled(true);
 
+        if (Build.VERSION.SDK_INT >= 33 && !hasPermission(Manifest.permission.POST_NOTIFICATIONS)) {
+            try {
+                requestPermissions(new String[]{Manifest.permission.POST_NOTIFICATIONS}, REQ_NOTIFICATIONS);
+            } catch (RuntimeException ignored) {
+                // ignore
+            }
+        }
+
         webView.loadUrl(START_URL);
+        handleCallIntent(getIntent());
+    }
+
+    @Override
+    protected void onNewIntent(Intent intent) {
+        super.onNewIntent(intent);
+        setIntent(intent);
+        handleCallIntent(intent);
     }
 
     @Override
     protected void onDestroy() {
+        cancelCallAlert();
         abortNativeDownload();
         if (pendingPermissionRequest != null) {
             try {
@@ -353,6 +403,12 @@ public class MainActivity extends Activity {
     @Override
     public void onRequestPermissionsResult(int requestCode, String[] permissions, int[] grantResults) {
         super.onRequestPermissionsResult(requestCode, permissions, grantResults);
+        if (requestCode == REQ_NOTIFICATIONS) {
+            if (!incomingCallId.isEmpty() && hasPermission(Manifest.permission.POST_NOTIFICATIONS)) {
+                showIncomingCallNotification(incomingCallId, incomingCaller, incomingMedia);
+            }
+            return;
+        }
         if (requestCode == REQ_LOCATION) {
             GeolocationPermissions.Callback callback = pendingGeoCallback;
             String origin = pendingGeoOrigin;
@@ -535,6 +591,7 @@ public class MainActivity extends Activity {
         public void onPageFinished(WebView view, String url) {
             pageReady = true;
             hideLoading();
+            deliverPendingCallAction();
         }
 
         @Override
@@ -637,6 +694,261 @@ public class MainActivity extends Activity {
         Map<String, String> headers = new HashMap<>();
         headers.put("Cache-Control", "no-store");
         return new WebResourceResponse(mime, "utf-8", status, reason, headers, new ByteArrayInputStream(body));
+    }
+
+    // ---------------------------------------------------------------------
+    // Incoming call notifications, ringing + Accept/Decline actions
+    // ---------------------------------------------------------------------
+
+    private static String sanitizeCallerName(String raw) {
+        if (raw == null) return "Nostr contact";
+        String cleaned = raw.replaceAll("[\\u0000-\\u001f\\u007f]", "")
+                .replaceAll("\\s+", " ")
+                .trim();
+        if (cleaned.isEmpty()) cleaned = "Nostr contact";
+        return cleaned.length() > 48 ? cleaned.substring(0, 48) : cleaned;
+    }
+
+    private static String escapeJs(String value) {
+        if (value == null) return "";
+        return value.replace("\\", "\\\\")
+                .replace("'", "\\'")
+                .replace("\n", "\\n")
+                .replace("\r", "\\r");
+    }
+
+    private static boolean isJsTrue(String value) {
+        return "true".equals(value) || "\"true\"".equals(value);
+    }
+
+    private void createCallNotificationChannel() {
+        try {
+            NotificationManager manager = getSystemService(NotificationManager.class);
+            if (manager == null) return;
+            if (manager.getNotificationChannel(CALL_CHANNEL_ID) != null) return;
+            NotificationChannel channel = new NotificationChannel(
+                    CALL_CHANNEL_ID, "Incoming calls", NotificationManager.IMPORTANCE_HIGH);
+            channel.setDescription("Incoming Nostr Hall calls with Accept and Decline actions");
+            channel.setSound(null, null);
+            channel.enableVibration(false);
+            channel.setLockscreenVisibility(Notification.VISIBILITY_PUBLIC);
+            channel.setShowBadge(true);
+            manager.createNotificationChannel(channel);
+        } catch (RuntimeException ignored) {
+            // channel setup is best-effort
+        }
+    }
+
+    private void showIncomingCallNotification(String callId, String callerName, String media) {
+        incomingCallId = callId == null ? "" : callId;
+        incomingCaller = sanitizeCallerName(callerName);
+        incomingMedia = "audio".equals(media) ? "audio" : "video";
+        if (Build.VERSION.SDK_INT >= 33 && !hasPermission(Manifest.permission.POST_NOTIFICATIONS)) {
+            startCallRinging();
+            try {
+                requestPermissions(new String[]{Manifest.permission.POST_NOTIFICATIONS}, REQ_NOTIFICATIONS);
+            } catch (RuntimeException ignored) {
+                // ignore
+            }
+            return;
+        }
+        createCallNotificationChannel();
+        NotificationManager manager = getSystemService(NotificationManager.class);
+        if (manager == null) {
+            startCallRinging();
+            return;
+        }
+        int immutableUpdate = PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE;
+        Intent fullIntent = new Intent(this, MainActivity.class)
+                .setAction(ACTION_INCOMING_CALL)
+                .putExtra("call_id", incomingCallId)
+                .putExtra("caller", incomingCaller)
+                .putExtra("media", incomingMedia)
+                .addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP | Intent.FLAG_ACTIVITY_CLEAR_TOP);
+        PendingIntent fullPending = PendingIntent.getActivity(this, REQ_CALL_OPEN, fullIntent, immutableUpdate);
+        Intent acceptIntent = new Intent(this, MainActivity.class)
+                .setAction(ACTION_CALL_ACCEPT)
+                .putExtra("call_id", incomingCallId)
+                .addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP | Intent.FLAG_ACTIVITY_CLEAR_TOP);
+        PendingIntent acceptPending = PendingIntent.getActivity(this, REQ_CALL_ACCEPT, acceptIntent, immutableUpdate);
+        Intent declineIntent = new Intent(this, MainActivity.class)
+                .setAction(ACTION_CALL_DECLINE)
+                .putExtra("call_id", incomingCallId)
+                .addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP | Intent.FLAG_ACTIVITY_CLEAR_TOP);
+        PendingIntent declinePending = PendingIntent.getActivity(this, REQ_CALL_DECLINE, declineIntent, immutableUpdate);
+
+        Notification.Action declineAction = new Notification.Action.Builder(
+                Icon.createWithResource(this, R.drawable.ic_call_decline), "Decline", declinePending).build();
+        Notification.Action acceptAction = new Notification.Action.Builder(
+                Icon.createWithResource(this, R.drawable.ic_call_accept), "Accept", acceptPending).build();
+        Notification notification;
+        try {
+            notification = new Notification.Builder(this, CALL_CHANNEL_ID)
+                    .setSmallIcon(R.drawable.ic_call_notification)
+                    .setContentTitle("Incoming " + incomingMedia + " call")
+                    .setContentText(incomingCaller + " is calling on Nostr Hall")
+                    .setCategory(Notification.CATEGORY_CALL)
+                    .setVisibility(Notification.VISIBILITY_PUBLIC)
+                    .setPriority(Notification.PRIORITY_MAX)
+                    .setOngoing(true)
+                    .setAutoCancel(false)
+                    .setOnlyAlertOnce(true)
+                    .setColor(Color.parseColor("#22D3EE"))
+                    .setContentIntent(fullPending)
+                    .setFullScreenIntent(fullPending, true)
+                    .addAction(declineAction)
+                    .addAction(acceptAction)
+                    .build();
+        } catch (RuntimeException e) {
+            startCallRinging();
+            return;
+        }
+        try {
+            manager.notify(CALL_NOTIFICATION_ID, notification);
+        } catch (SecurityException ignored) {
+            // POST_NOTIFICATIONS may have been denied between checks
+        }
+        startCallRinging();
+    }
+
+    private void startCallRinging() {
+        stopCallRinging();
+        try {
+            Uri uri = RingtoneManager.getDefaultUri(RingtoneManager.TYPE_RINGTONE);
+            if (uri == null) uri = RingtoneManager.getDefaultUri(RingtoneManager.TYPE_NOTIFICATION);
+            if (uri != null) {
+                callRingtone = RingtoneManager.getRingtone(getApplicationContext(), uri);
+                if (callRingtone != null) {
+                    if (Build.VERSION.SDK_INT >= 28) {
+                        AudioAttributes attrs = new AudioAttributes.Builder()
+                                .setUsage(AudioAttributes.USAGE_NOTIFICATION_RINGTONE)
+                                .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
+                                .build();
+                        callRingtone.setAudioAttributes(attrs);
+                        callRingtone.setLooping(true);
+                    } else {
+                        callRingtone.setStreamType(AudioManager.STREAM_RING);
+                    }
+                    callRingtone.play();
+                }
+            }
+        } catch (RuntimeException ignored) {
+            // no ringtone available
+        }
+        try {
+            callVibrator = (Vibrator) getSystemService(VIBRATOR_SERVICE);
+            if (callVibrator != null && callVibrator.hasVibrator()) {
+                long[] pattern = {0, 800, 600};
+                callVibrator.vibrate(VibrationEffect.createWaveform(pattern, 0));
+            }
+        } catch (RuntimeException ignored) {
+            // vibration unavailable
+        }
+    }
+
+    private void stopCallRinging() {
+        if (callRingtone != null) {
+            try {
+                if (callRingtone.isPlaying()) callRingtone.stop();
+            } catch (RuntimeException ignored) {
+                // ignore
+            }
+            callRingtone = null;
+        }
+        if (callVibrator != null) {
+            try {
+                callVibrator.cancel();
+            } catch (RuntimeException ignored) {
+                // ignore
+            }
+            callVibrator = null;
+        }
+    }
+
+    private void cancelCallAlert() {
+        incomingCallId = "";
+        incomingCaller = "";
+        incomingMedia = "video";
+        stopCallRinging();
+        try {
+            NotificationManager manager = getSystemService(NotificationManager.class);
+            if (manager != null) manager.cancel(CALL_NOTIFICATION_ID);
+        } catch (RuntimeException ignored) {
+            // ignore
+        }
+    }
+
+    private void prepareCallForeground() {
+        try {
+            if (Build.VERSION.SDK_INT >= 27) {
+                setShowWhenLocked(true);
+                setTurnScreenOn(true);
+            } else {
+                getWindow().addFlags(WindowManager.LayoutParams.FLAG_SHOW_WHEN_LOCKED
+                        | WindowManager.LayoutParams.FLAG_TURN_SCREEN_ON);
+            }
+            getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+        } catch (RuntimeException ignored) {
+            // ignore
+        }
+    }
+
+    private void handleCallIntent(Intent intent) {
+        if (intent == null) return;
+        String action = intent.getAction();
+        if (!ACTION_CALL_ACCEPT.equals(action)
+                && !ACTION_CALL_DECLINE.equals(action)
+                && !ACTION_INCOMING_CALL.equals(action)) {
+            return;
+        }
+        prepareCallForeground();
+        String callId = intent.getStringExtra("call_id");
+        if (callId == null) callId = "";
+        if (ACTION_CALL_ACCEPT.equals(action)) {
+            cancelCallAlert();
+            pendingCallAction = "accept";
+            pendingCallActionId = callId;
+            callActionAttempts = 0;
+            deliverPendingCallAction();
+        } else if (ACTION_CALL_DECLINE.equals(action)) {
+            cancelCallAlert();
+            pendingCallAction = "decline";
+            pendingCallActionId = callId;
+            callActionAttempts = 0;
+            deliverPendingCallAction();
+        }
+        try {
+            intent.setAction(null);
+        } catch (RuntimeException ignored) {
+            // ignore
+        }
+    }
+
+    private void deliverPendingCallAction() {
+        if (pendingCallAction.isEmpty() || !pageReady || webView == null) return;
+        if (callActionAttempts > 60) {
+            pendingCallAction = "";
+            pendingCallActionId = "";
+            callActionAttempts = 0;
+            return;
+        }
+        callActionAttempts++;
+        final String action = pendingCallAction;
+        final String callId = pendingCallActionId;
+        final String js = "(function(){try{return !!(window.__nostrHallNativeCallAction&&window.__nostrHallNativeCallAction('"
+                + action + "','" + escapeJs(callId) + "'));}catch(e){return false;}})()";
+        final WebView target = webView;
+        target.evaluateJavascript(js, value -> {
+            if (isJsTrue(value)) {
+                if (action.equals(pendingCallAction) && callId.equals(pendingCallActionId)) {
+                    pendingCallAction = "";
+                    pendingCallActionId = "";
+                    callActionAttempts = 0;
+                }
+            } else {
+                mainHandler.postDelayed(this::deliverPendingCallAction, 300);
+            }
+        });
     }
 
     // ---------------------------------------------------------------------
@@ -869,6 +1181,24 @@ public class MainActivity extends Activity {
         @JavascriptInterface
         public void abortDownload() {
             abortNativeDownload();
+        }
+
+        @JavascriptInterface
+        public void showIncomingCall(String callId, String callerName, String media) {
+            final String id = callId == null ? "" : callId;
+            final String name = sanitizeCallerName(callerName);
+            final String mediaWord = "audio".equals(media) ? "audio" : "video";
+            runOnUiThread(() -> showIncomingCallNotification(id, name, mediaWord));
+        }
+
+        @JavascriptInterface
+        public void cancelIncomingCall(String callId) {
+            final String id = callId == null ? "" : callId;
+            runOnUiThread(() -> {
+                if (id.isEmpty() || incomingCallId.isEmpty() || id.equals(incomingCallId)) {
+                    cancelCallAlert();
+                }
+            });
         }
 
         @JavascriptInterface

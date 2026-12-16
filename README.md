@@ -121,7 +121,10 @@ API calls.
   and both sides move to a connected call screen with local/remote video/audio tiles, a call timer, mic and camera
   toggles and a **Hang up** button. Encrypted `call-signal` DMs carry `declined` / `busy` / `cancelled` / `ended`
   control messages (busy recipients auto-reply; call screens show declined / busy / no-answer ended states and clean up
-  the room and answer). Call rooms are invite-only and never listed in WebRTC rooms.
+  the room and answer). Call rooms are invite-only and never listed in WebRTC rooms. On Android, incoming calls also
+  trigger a native high-priority system notification with **Accept** / **Decline** actions, looping ringtone and
+  vibration, and a full-screen/lock-screen intent that brings the incoming call UI over everything; notification
+  actions are delivered straight into the call flow.
 - **Private WebRTC room invitations with generated strong passwords** — in any Messenger thread, **Invite to WebRTC
   room** creates a password-protected room (or reuses the private room you are already hosting) with a generated
   24-character strong password (`crypto.getRandomValues`, 64-char unambiguous alphabet) and sends the invite as
@@ -474,6 +477,11 @@ The Android project lives in [`android/`](android/) (pure Android framework Java
   chunked download bridge (`beginDownload / appendDownloadChunk / finishDownload / abortDownload / getDeviceInfo`)
   used automatically by `triggerBrowserDownload()` for guest file downloads; external links open in the system
   browser; hardware Back navigates WebView history; dark system bars, adaptive icon and branded loading screen.
+- **Incoming call alerts:** `showIncomingCall(callId, callerName, media)` / `cancelIncomingCall(callId)` bridge calls
+  from the call watcher drive a high-importance `nostr_hall_calls` notification with **Decline** / **Accept** action
+  buttons, looping ringtone + vibration, and a `fullScreenIntent` over the lock screen. Accept/Decline pending intents
+  deliver `window.__nostrHallNativeCallAction('accept'|'decline', callId)` into `app.ts`; permissions include
+  `POST_NOTIFICATIONS`, `USE_FULL_SCREEN_INTENT`, `VIBRATE` and `WAKE_LOCK`.
 - **Build & publish:**
   ```bash
   npm run android:debug      # android/app/build/outputs/apk/debug/app-debug.apk
@@ -540,8 +548,9 @@ The Android project lives in [`android/`](android/) (pure Android framework Java
   - `call.spec.ts` — call mode from the Messenger thread: generated strong password in an encrypted NIP-04 call
     invite (`purpose:'call'`), hidden encrypted call room, online recipient's automatic incoming call screen on another
     tab, accept → both connected call screens with local + remote video tiles, hangup cleanup + encrypted `ended`
-    signal, audio-call decline → caller ended screen / room deletion, and programmatic
-    `calls.start / calls.accept / calls.hangup` via the JavaScript API.
+    signal, audio-call decline → caller ended screen / room deletion, programmatic
+    `calls.start / calls.accept / calls.hangup` via the JavaScript API, and the Android native bridge mock
+    (`showIncomingCall` / `cancelIncomingCall` / `__nostrHallNativeCallAction` accept & decline flows).
   - `hall.spec.ts` — Nostr Hall main page cards/links to every tab, brand + P2P rename, store editor OpenStreetMap
     map-click picker and GPS location relay/store verification, cross-store product catalog search/categories/recent &
     distance sorting with persisted reference location and store navigation, and live location sharing in Messenger

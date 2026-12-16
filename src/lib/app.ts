@@ -125,6 +125,7 @@ export class AppController extends Emitter<AppEvents> {
   private callEndTimer: number | null = null
   private handledCallInviteIds = new Set<string>()
   private processedCallSignalIds = new Set<string>()
+  private nativeCallId: string | null = null
 
   constructor() {
     super()
@@ -157,10 +158,61 @@ export class AppController extends Emitter<AppEvents> {
     )
     watch(
       this.call,
-      (value) => this.emit('call', value ? this.summarizeCall(value) : null),
+      (value) => {
+        this.emit('call', value ? this.summarizeCall(value) : null)
+        this.syncNativeCall(value)
+      },
       { deep: true },
     )
+    if (typeof window !== 'undefined') {
+      window.__nostrHallNativeCallAction = (action, callId) => this.handleNativeCallAction(action, callId)
+    }
     this.setupCallWatchers()
+  }
+
+  /** Keep the Android native incoming-call notification/ringtone in sync with the active call. */
+  private syncNativeCall(call: ActiveCall | null): void {
+    if (typeof window === 'undefined') return
+    const bridge = window.NostrHallAndroid
+    if (!bridge) return
+    const incoming =
+      call && call.direction === 'incoming' && call.phase === 'incoming' ? call : null
+    if (incoming) {
+      if (this.nativeCallId !== incoming.id) {
+        this.nativeCallId = incoming.id
+        try {
+          bridge.showIncomingCall?.(incoming.id, incoming.peerName, incoming.media)
+        } catch {
+          /* native bridge unavailable */
+        }
+      }
+      return
+    }
+    if (this.nativeCallId) {
+      const cancelId = this.nativeCallId
+      this.nativeCallId = null
+      try {
+        bridge.cancelIncomingCall?.(cancelId)
+      } catch {
+        /* native bridge unavailable */
+      }
+    }
+  }
+
+  /** Handle Android notification Accept/Decline actions (called by the native shell). */
+  private handleNativeCallAction(action: 'accept' | 'decline', callId?: string): boolean {
+    const current = this.call.value
+    if (!current || current.direction !== 'incoming' || current.phase !== 'incoming') return false
+    if (callId && callId !== current.id && callId !== current.roomId) return false
+    if (action === 'accept') {
+      void this.acceptIncomingCall().catch((err) => toast(describeError(err), 'error'))
+      return true
+    }
+    if (action === 'decline') {
+      void this.declineIncomingCall().catch((err) => toast(describeError(err), 'error'))
+      return true
+    }
+    return false
   }
 
   async createRoom(options: CreateRoomOptions): Promise<HostRoom> {

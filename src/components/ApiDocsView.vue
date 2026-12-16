@@ -486,6 +486,8 @@ const deleteSamples = `// Host deletes a consumed offer slot (after receiving a 
 
 const androidBridgeSample = `// Inside the Nostr Hall Android WebView these globals are injected natively:
 window.NostrHallAndroid.getDeviceInfo()        // JSON: platform "android", model, appVersion
+window.NostrHallAndroid.showIncomingCall(callId, callerName, 'audio' | 'video')  // heads-up + full-screen + ring
+window.NostrHallAndroid.cancelIncomingCall(callId) // dismiss notification + stop ringtone/vibration
 window.NostrHallAndroid.beginDownload(name, mime)
 window.NostrHallAndroid.appendDownloadChunk(base64Chunk)   // 48 KiB chunks from triggerBrowserDownload()
 window.NostrHallAndroid.finishDownload()       // JSON: { ok, name, uri }
@@ -2432,6 +2434,15 @@ function onDocsClick(ev: MouseEvent): void {
         <!-- ============================ CALL MODE ============================ -->
         <section id="calls" class="doc-section">
           <h2><Phone :size="20" /> Call mode — 1:1 calls &amp; incoming call screen</h2>
+          <div class="callout callout-info" style="margin-top: 12px">
+            <Info :size="16" />
+            <span>
+              <strong>Android incoming calls:</strong> in addition to the in-app full-screen incoming call view, the
+              Android app shows a high-priority system notification with <strong>Accept</strong> and
+              <strong>Decline</strong> buttons, rings/vibrates and wakes the lock screen through the native bridge
+              described in <a href="#android" class="text-link">Android APK</a>.
+            </span>
+          </div>
           <p>
             Call mode lets any client call a Nostr contact directly from the Messenger thread header
             (<strong>Audio call</strong> / <strong>Video call</strong>). The caller generates a fresh
@@ -2928,6 +2939,7 @@ function onDocsClick(ev: MouseEvent): void {
                 <tr><td><strong>Geolocation &amp; live location</strong></td><td>Native <code class="inline-code">onGeolocationPermissionsShowPrompt</code> requests <code class="inline-code">ACCESS_FINE_LOCATION</code> / <code class="inline-code">ACCESS_COARSE_LOCATION</code> and forwards Android GPS fixes to <code class="inline-code">navigator.geolocation.watchPosition</code> for live chat and store maps.</td></tr>
                 <tr><td><strong>Image &amp; file uploads</strong></td><td>Native <code class="inline-code">onShowFileChooser</code> opens the Android document picker (single or multiple selection) for store product images and host file uploads.</td></tr>
                 <tr><td><strong>File downloads</strong></td><td>Guest file downloads use a native bridge (<code class="inline-code">window.NostrHallAndroid.beginDownload / appendDownloadChunk / finishDownload / abortDownload</code>) saving chunks to the device Downloads collection (API 29+) with a browser-style fallback; the web app's <code class="inline-code">triggerBrowserDownload</code> detects the bridge automatically.</td></tr>
+                <tr><td><strong>Incoming call ringing &amp; notification actions</strong></td><td>When the web call watcher detects a fresh encrypted call invite, it calls <code class="inline-code">NostrHallAndroid.showIncomingCall(callId, callerName, media)</code>. Native code posts a high-importance <code class="inline-code">nostr_hall_calls</code> notification with <strong>Decline</strong> and <strong>Accept</strong> action buttons, a public lock-screen visibility, a <code class="inline-code">fullScreenIntent</code> that brings <code>MainActivity</code> over the lock screen (<code class="inline-code">showWhenLocked</code>/<code class="inline-code">turnScreenOn</code>), plus looping device ringtone and vibration. Tapping <strong>Accept</strong>/<strong>Decline</strong> cancels the alert and delivers <code class="inline-code">window.__nostrHallNativeCallAction('accept' | 'decline', callId)</code> into the existing call flow (joining the hidden room or sending the encrypted declined signal). Accepting, declining, timing out or hanging up calls <code class="inline-code">cancelIncomingCall</code> to stop ringing; permissions <code class="inline-code">POST_NOTIFICATIONS</code> (Android 13+), <code class="inline-code">USE_FULL_SCREEN_INTENT</code>, <code class="inline-code">VIBRATE</code> and <code class="inline-code">WAKE_LOCK</code> are declared.</td></tr>
                 <tr><td><strong>Links, navigation &amp; UI</strong></td><td>External OpenStreetMap/explorer links open in the system browser; hardware Back navigates WebView history; adaptive launcher icon, branded loading screen and dark system bars match the web theme. The APK itself is excluded from bundled assets so updates don't recursively grow the binary.</td></tr>
                 <tr><td><strong>Build &amp; signing</strong></td><td>Gradle project in <code class="inline-code">android/</code> (Java, minSdk 26, compileSdk 35, targetSdk 34). Commands: <code class="inline-code">npm run android:apk</code> (build web + signed release + copy APK to <code class="inline-code">public/NostrHall-android.apk</code>), or <code class="inline-code">npm run android:release</code> / <code class="inline-code">npm run android:debug</code>. Release signing reads git-ignored <code class="inline-code">android/keystore.properties</code> + <code class="inline-code">android/keystore/nostrhall-release.jks</code>.</td></tr>
               </tbody>

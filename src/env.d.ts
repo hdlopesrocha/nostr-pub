@@ -13,8 +13,14 @@ interface NostrHallAndroidBridge {
   finishDownload(): string
   abortDownload(): void
   getDeviceInfo(): string
+  /** Show a high-priority Android incoming-call notification with Accept/Decline and ring/vibrate. */
+  showIncomingCall?(callId: string, callerName: string, media: string): void
+  /** Dismiss the native call notification and stop ringing when the call is answered/declined/ends. */
+  cancelIncomingCall?(callId: string): void
 }
 
 interface Window {
   NostrHallAndroid?: NostrHallAndroidBridge
+  /** Invoked by the Android notification Accept/Decline actions. */
+  __nostrHallNativeCallAction?: (action: 'accept' | 'decline', callId?: string) => boolean
 }
