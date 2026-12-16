@@ -1792,6 +1792,18 @@ function onDocsClick(ev: MouseEvent): void {
               (<code class="inline-code">nw.v1.store.draft.&lt;pubkey&gt;</code>) is cleared.
             </li>
             <li>
+              <strong>Editing stores &amp; multiple products (creator only).</strong> A store can hold many products
+              (up to 120). The identity that created the store — the only pubkey that can sign an event at
+              <code class="inline-code">30070:&lt;pubkey&gt;:&lt;storeId&gt;</code> — sees <strong>Edit my store</strong> /
+              <strong>Edit store</strong>, per-product <strong>Edit product</strong> and <strong>Add product</strong>
+              controls. The editor loads existing store fields, location, every product and all referenced images
+              (fetching kind-30071 images from relays if the local draft/cache is missing), focuses the chosen product,
+              supports adding/removing products and images, and saves by republishing the addressable store with a
+              newer <code class="inline-code">created_at</code>. Removed product images are deleted with kind 5. Other
+              identities never see edit controls and only get <strong>Add to cart</strong>; relays enforce author-only
+              replacement/deletion by signature.
+            </li>
+            <li>
               <strong>Limits &amp; validation.</strong> Up to 120 products per store, 4 images referenced per product
               (6 accepted when parsing), 24 images per store, product name ≤ 100 chars, description ≤ 600 chars, store
               name ≤ 60 chars, price &gt; 0. Malformed events are ignored by the store feed.

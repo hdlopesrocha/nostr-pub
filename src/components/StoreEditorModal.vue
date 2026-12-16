@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, reactive, ref } from 'vue'
+import { computed, nextTick, onMounted, reactive, ref } from 'vue'
 import {
   CircleX,
   Eye,
@@ -40,7 +40,7 @@ import { randomId } from '../lib/protocol'
 import { generateStrongPassword } from '../lib/messengerProtocol'
 import { describeError, toast } from '../lib/ui'
 
-const props = defineProps<{ store?: StoreSummary | null }>()
+const props = defineProps<{ store?: StoreSummary | null; focusProductId?: string; addProduct?: boolean }>()
 const emit = defineEmits<{ (e: 'close'): void; (e: 'saved', address: string): void }>()
 
 interface EditableImageRef {
@@ -102,17 +102,42 @@ const locationPoints = computed(() =>
 )
 
 const images = reactive<Record<string, { mime: string; dataUrl: string }>>({})
+const loadingImages = ref(false)
+
+function mimeFromDataUrl(dataUrl: string): string {
+  const match = /^data:([^;,]+);/.exec(dataUrl)
+  return match?.[1] || 'image/jpeg'
+}
+
+function cacheImage(id: string): boolean {
+  if (images[id]?.dataUrl) return true
+  const cached = storeService.imageFor(me, id)
+  if (!cached) return false
+  images[id] = { mime: mimeFromDataUrl(cached), dataUrl: cached }
+  return true
+}
+
 if (draftMatches && ownDraft) {
   for (const [id, img] of Object.entries(ownDraft.images)) images[id] = { ...img }
 }
 if (props.store && basePayload) {
   for (const product of basePayload.products) {
-    for (const ref of product.images) {
-      if (images[ref.id]) continue
-      const cached = storeService.imageFor(me, ref.id)
-      if (cached) images[ref.id] = { mime: 'image/*', dataUrl: cached }
-    }
+    for (const ref of product.images) cacheImage(ref.id)
   }
+}
+
+async function hydrateStoreImages(): Promise<void> {
+  if (!props.store || !basePayload) return
+  const refs = basePayload.products.flatMap((product) => product.images)
+  if (!refs.some((ref) => !images[ref.id]?.dataUrl)) return
+  loadingImages.value = true
+  try {
+    await storeService.ensureStoreImages(props.store)
+  } catch {
+    /* missing images are reported on save */
+  }
+  for (const ref of refs) cacheImage(ref.id)
+  loadingImages.value = false
 }
 
 function blankProduct(currency: FiatCurrency): EditableProduct {
@@ -142,6 +167,21 @@ const products = reactive<EditableProduct[]>(
       }))
     : [blankProduct(form.defaultCurrency)],
 )
+if (props.addProduct && basePayload?.products.length) {
+  products.push(blankProduct(form.defaultCurrency))
+}
+
+const canEditStore = computed(() => !props.store || props.store.pubkey === me)
+
+onMounted(async () => {
+  void hydrateStoreImages()
+  await nextTick()
+  if (props.focusProductId) {
+    const selector = `.product-editor[data-editor-product-id="${props.focusProductId}"]`
+    const el = document.querySelector<HTMLElement>(selector)
+    if (el) el.scrollIntoView({ behavior: 'smooth', block: 'center' })
+  }
+})
 
 const initialPublished = new Set<string>(draftMatches ? ownDraft?.publishedImageIds ?? [] : [])
 if (basePayload) {
@@ -305,6 +345,14 @@ function generatePassword(): void {
 async function submit(): Promise<void> {
   if (submitting.value) return
   error.value = ''
+  if (!canEditStore.value) {
+    error.value = 'Only the identity that created this store can edit it.'
+    return
+  }
+  if (loadingImages.value) {
+    error.value = 'Still loading the existing product images — try saving again in a moment.'
+    return
+  }
   const name = form.name.trim()
   if (!name) {
     error.value = 'Give your store a name before publishing.'
@@ -405,7 +453,7 @@ async function submit(): Promise<void> {
       publishedImageIds,
       ...(lastCreatedAt ? { lastCreatedAt } : {}),
     })
-    toast('Store published to Nostr relays', 'success')
+    toast(props.store ? 'Store and products updated on Nostr relays' : 'Store published to Nostr relays', 'success')
     emit('saved', storeAddress(me, payload.storeId))
     emit('close')
   } catch (err) {
@@ -418,8 +466,8 @@ async function submit(): Promise<void> {
 
 <template>
   <BaseModal
-    :title="store ? 'Edit your store' : 'Publish a store'"
-    subtitle="Your store, products, images and prices are published to Nostr relays. Buyers always pay in BTC — prices are shown in EUR/USD/GBP/CHF and converted at live rates."
+    :title="store ? 'Edit your store & products' : 'Publish a store'"
+    subtitle="Your store, products, images and prices are published to Nostr relays. Only the creator identity can edit or replace them. Buyers always pay in BTC — prices are shown in EUR/USD/GBP/CHF and converted at live rates."
     size="xl"
     :close-disabled="submitting"
     @close="emit('close')"
@@ -473,17 +521,19 @@ async function submit(): Promise<void> {
         </label>
       </div>
       <p class="field-hint">
-        Buyers lock a product in their cart first and settle payment directly with you in BTC. The app never holds
-        funds or private keys.
+        Buyers add products to their cart first and settle payment directly with you in BTC. The app never holds funds
+        or private keys.
       </p>
     </div>
 
     <div class="section-head">
       <div>
-        <div class="section-title"><Plus :size="15" /> Products</div>
+        <div class="section-title"><Plus :size="15" /> Products <span class="count-pill">{{ products.length }}</span></div>
         <p class="field-hint">
-          Add products with a name, description, fiat price and up to {{ MAX_IMAGES_PER_PRODUCT }} compressed images
-          each ({{ referencedImageCount }}/{{ MAX_IMAGES_PER_STORE }} images referenced).
+          A store can have multiple products. Edit names, categories, descriptions, prices and images below or add
+          another product. Up to {{ MAX_IMAGES_PER_PRODUCT }} images per product
+          ({{ referencedImageCount }}/{{ MAX_IMAGES_PER_STORE }} store images referenced).
+          <span v-if="loadingImages" class="images-loading">Loading existing images…</span>
         </p>
       </div>
       <button type="button" class="btn btn-soft btn-sm" @click="addProduct">
@@ -492,7 +542,13 @@ async function submit(): Promise<void> {
     </div>
 
     <div class="products-list">
-      <article v-for="(product, index) in products" :key="product.id" class="product-editor">
+      <article
+        v-for="(product, index) in products"
+        :key="product.id"
+        class="product-editor"
+        :class="{ focused: focusProductId === product.id }"
+        :data-editor-product-id="product.id"
+      >
         <div class="product-editor-head">
           <span class="product-index mono">Product {{ index + 1 }}</span>
           <button
@@ -563,7 +619,8 @@ async function submit(): Promise<void> {
           </div>
           <div class="image-strip">
             <div v-for="ref in product.images" :key="ref.id" class="image-thumb">
-              <img :src="images[ref.id]?.dataUrl" :alt="ref.alt" />
+              <img v-if="images[ref.id]?.dataUrl" :src="images[ref.id]!.dataUrl" :alt="ref.alt" />
+              <span v-else class="image-loading"><LoaderCircle :size="16" class="spin" /></span>
               <button
                 type="button"
                 class="thumb-remove"
@@ -725,10 +782,26 @@ async function submit(): Promise<void> {
 
     <template #footer>
       <button type="button" class="btn btn-ghost" :disabled="submitting" @click="emit('close')">Cancel</button>
-      <button type="button" class="btn btn-primary" :disabled="submitting" @click="submit">
-        <LoaderCircle v-if="submitting" :size="16" class="spin" />
+      <button
+        type="button"
+        class="btn btn-primary"
+        data-testid="store-editor-save"
+        :disabled="submitting || loadingImages || !canEditStore"
+        @click="submit"
+      >
+        <LoaderCircle v-if="submitting || loadingImages" :size="16" class="spin" />
         <Save v-else :size="16" />
-        <span>{{ submitting ? 'Publishing…' : 'Publish store' }}</span>
+        <span>{{
+          loadingImages
+            ? 'Loading images…'
+            : submitting
+              ? store
+                ? 'Saving…'
+                : 'Publishing…'
+              : store
+                ? 'Save changes'
+                : 'Publish store'
+        }}</span>
       </button>
     </template>
   </BaseModal>
@@ -782,6 +855,22 @@ async function submit(): Promise<void> {
   max-height: 420px;
   overflow-y: auto;
   padding-right: 4px;
+}
+.product-editor.focused {
+  border-color: rgba(139, 124, 255, 0.6);
+  box-shadow: 0 0 0 2px rgba(139, 124, 255, 0.16);
+}
+.image-loading {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 100%;
+  height: 100%;
+  color: var(--muted);
+}
+.images-loading {
+  color: var(--accent-2);
+  font-weight: 600;
 }
 .product-editor-head {
   display: flex;

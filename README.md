@@ -73,6 +73,12 @@ API calls.
   payload (and every image) with **AES-256-GCM / PBKDF2-SHA-256**. Product photos are compressed in-browser
   (WebP/JPEG, ≤ 46,000 data-URL chars) and published as separate addressable `kind 30071` events, fetched on demand with
   `#d` filters; private store images are encrypted with the store password. Stores are listed in the main **Stores** tab.
+- **Owner store & product editing** — a store can contain multiple products. The creator identity sees
+  **Edit my store / Edit store**, per-product **Edit product** and **Add product** controls; the editor preloads
+  store details, all products and their relayed images, lets the owner change names/categories/prices/descriptions/
+  images, add or remove products, and saves by republishing the same addressable `kind 30070` event with a newer
+  `created_at` (deleted images use kind-5 deletion). Editing from a browser without a local draft re-fetches the
+  published images before saving. Non-owners only see **Add to cart** and cannot edit or replace the store.
 - **Cart & product locks** — clicking **Add to cart** publishes a buyer-authored addressable order (`kind 30072`,
   status `locked`); the product appears in the **Cart** tab (with seller, price, BTC/sats approximation and BTC payment
   details), and in the seller's store view under buyer orders. Buyers mark items **paid** after sending BTC (republishing
@@ -496,7 +502,9 @@ The Android project lives in [`android/`](android/) (pure Android framework Java
   - `store.spec.ts` — public store publishing with two products, compressed image upload (`kind 30071`), store/image
     relay verification, buyer browsing/locking (kind 30072), seller orders view, Cart locked → paid → removed flow with
     BTC/sats conversion and payment details, message-seller link; password-encrypted store hiding all metadata and
-    image data, wrong-password rejection and unlock/decrypt/image/cart flow.
+    image data, wrong-password rejection and unlock/decrypt/image/cart flow; and owner editing of store fields plus
+    multiple products (`Edit store`, focused `Edit product`, `Add product`, relayed-image hydration after reload)
+    with addressable replacement verification and non-owner edit-control checks.
   - `messenger.spec.ts` — contacts (kind 3), NIP-04 DMs both ways with ciphertext checks and unread badge, generated
     strong invite password, private room creation/reuse, encrypted invite DM/card, buyer joining from the invitation
     and two-way room chat; seller public room under store name (storeId/store-room tags) visible in P2P and under

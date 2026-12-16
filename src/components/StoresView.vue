@@ -75,6 +75,8 @@ function storeLocation(store: StoreSummary) {
 }
 
 const showEditor = ref(false)
+const editorFocusProductId = ref('')
+const editorAddProduct = ref(false)
 const joinTarget = ref<RoomGroup | null>(null)
 const confirmDelete = ref(false)
 const deleting = ref(false)
@@ -231,12 +233,30 @@ function backToList(): void {
   if (location.hash.includes('?')) history.replaceState(null, '', '#/stores')
 }
 
-function openEditor(): void {
+function openEditor(target?: 'new' | string): void {
+  const targetStore = selectedStore.value ?? myStore.value
+  if (!targetStore) {
+    showEditor.value = true
+    return
+  }
+  if (targetStore.pubkey !== nostr.pubkey.value) {
+    toast('Only the identity that created this store can edit it', 'warning')
+    return
+  }
+  if (targetStore.isPrivate && !storeService.payloadFor(targetStore)) {
+    if (selectedAddress.value !== targetStore.address) selectedAddress.value = targetStore.address
+    toast('Unlock your private store with its password before editing it', 'warning')
+    return
+  }
+  editorFocusProductId.value = typeof target === 'string' && target !== 'new' ? target : ''
+  editorAddProduct.value = target === 'new'
   showEditor.value = true
 }
 
 function onStoreSaved(address: string): void {
   showEditor.value = false
+  editorFocusProductId.value = ''
+  editorAddProduct.value = false
   selectedAddress.value = address
 }
 
@@ -442,7 +462,13 @@ onBeforeUnmount(() => {
             </div>
           </div>
           <div v-if="selectedStore.isMine" class="detail-actions">
-            <button type="button" class="btn btn-outline btn-sm edit-store-btn" @click="openEditor">
+            <button
+              v-if="!selectedStore.isPrivate || selectedPayload"
+              type="button"
+              class="btn btn-outline btn-sm edit-store-btn"
+              data-testid="edit-store-btn"
+              @click="openEditor()"
+            >
               <Pencil :size="14" /> Edit store
             </button>
             <button
@@ -677,8 +703,19 @@ onBeforeUnmount(() => {
           </div>
 
           <div class="products-head">
-            <h2>Products <span class="count-pill">{{ selectedPayload.products.length }}</span></h2>
-            <p>Add products to your cart to reserve them. Payments are settled peer-to-peer in BTC.</p>
+            <div>
+              <h2>Products <span class="count-pill">{{ selectedPayload.products.length }}</span></h2>
+              <p>Add products to your cart to reserve them. Payments are settled peer-to-peer in BTC.</p>
+            </div>
+            <button
+              v-if="selectedStore.isMine"
+              type="button"
+              class="btn btn-soft btn-sm add-product-btn"
+              data-testid="add-product-btn"
+              @click="openEditor('new')"
+            >
+              <Plus :size="14" /> Add product
+            </button>
           </div>
 
           <div v-if="!productCards.length" class="empty-card panel">
@@ -723,6 +760,14 @@ onBeforeUnmount(() => {
                 <div class="product-actions">
                   <template v-if="selectedStore.isMine">
                     <span class="badge badge-violet"><UserRound :size="12" /> Your product</span>
+                    <button
+                      type="button"
+                      class="btn btn-outline btn-sm edit-product-btn"
+                      :data-edit-product="card.product.id"
+                      @click="openEditor(card.product.id)"
+                    >
+                      <Pencil :size="14" /> Edit product
+                    </button>
                   </template>
                   <template v-else-if="orderFor(selectedStore, card.product.id)">
                     <template v-if="orderFor(selectedStore, card.product.id)!.isMine">
@@ -771,7 +816,7 @@ onBeforeUnmount(() => {
             products in their cart and settle in BTC via encrypted Nostr messages or self-custodial 2-of-2 escrow.
           </p>
           <div class="hero-actions">
-            <button type="button" class="btn btn-primary btn-lg publish-store-btn" @click="openEditor">
+            <button type="button" class="btn btn-primary btn-lg publish-store-btn" @click="openEditor()">
               <Plus :size="18" /> {{ myStore ? 'Edit my store' : 'Publish a store' }}
             </button>
             <a class="btn btn-outline btn-lg" href="#/products">
@@ -833,7 +878,7 @@ onBeforeUnmount(() => {
             directly to your wallet address or LNURL.
           </p>
           <div class="empty-actions">
-            <button type="button" class="btn btn-primary" @click="openEditor"><Plus :size="16" /> Publish a store</button>
+            <button type="button" class="btn btn-primary" @click="openEditor()"><Plus :size="16" /> Publish a store</button>
             <button type="button" class="btn btn-outline" @click="refresh"><RefreshCw :size="15" /> Refresh feed</button>
           </div>
         </div>
@@ -911,7 +956,9 @@ onBeforeUnmount(() => {
     <StoreEditorModal
       v-if="showEditor"
       :store="myStore"
-      @close="showEditor = false"
+      :focus-product-id="editorFocusProductId"
+      :add-product="editorAddProduct"
+      @close="showEditor = false; editorFocusProductId = ''; editorAddProduct = false"
       @saved="onStoreSaved"
     />
 
@@ -1678,6 +1725,18 @@ onBeforeUnmount(() => {
 }
 .products-head {
   margin-top: 8px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+.products-head > div {
+  min-width: 0;
+  flex: 1;
+}
+.add-product-btn {
+  flex: none;
 }
 .products-head h2 {
   display: inline-flex;

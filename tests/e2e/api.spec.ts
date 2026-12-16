@@ -61,6 +61,8 @@ test.describe('API & protocol page + window.NostrWebRTC', () => {
     await expect(page.locator('#store-event')).toContainText('AES-256-GCM')
     await expect(page.locator('#store-event')).toContainText('location')
     await expect(page.locator('#store-event')).toContainText('category')
+    await expect(page.locator('#store-event')).toContainText('Edit product')
+    await expect(page.locator('#store-event')).toContainText('creator only')
     await expect(page.locator('#catalog')).toContainText('OpenStreetMap')
     await expect(page.locator('#catalog')).toContainText('stores.products')
     await expect(page.locator('#catalog')).toContainText('Haversine')
