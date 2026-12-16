@@ -27,6 +27,11 @@ test.describe('API & protocol page + window.NostrWebRTC', () => {
       'answer-event',
       'signal-event',
       'delete-event',
+      'store-event',
+      'store-order-event',
+      'messenger-events',
+      'invites',
+      'pricing',
       'payloads',
       'encryption',
       'flow',
@@ -39,6 +44,26 @@ test.describe('API & protocol page + window.NostrWebRTC', () => {
     await expect(page.locator('#kinds')).toContainText('30069')
     await expect(page.locator('#kinds')).toContainText('1069')
     await expect(page.locator('#kinds')).toContainText('20069')
+    await expect(page.locator('#kinds')).toContainText('30070')
+    await expect(page.locator('#kinds')).toContainText('30071')
+    await expect(page.locator('#kinds')).toContainText('30072')
+    await expect(page.locator('#kinds')).toContainText('NIP-02')
+    await expect(page.locator('#kinds')).toContainText('NIP-04')
+    await expect(page.locator('#store-event')).toContainText('30070')
+    await expect(page.locator('#store-event')).toContainText('30071')
+    await expect(page.locator('#store-event')).toContainText('AES-256-GCM')
+    await expect(page.locator('#store-order-event')).toContainText('30072')
+    await expect(page.locator('#store-order-event')).toContainText('Lock to buy')
+    await expect(page.locator('#messenger-events')).toContainText('NIP-04')
+    await expect(page.locator('#messenger-events')).toContainText('kind 3')
+    await expect(page.locator('#invites')).toContainText('room-invite')
+    await expect(page.locator('#invites')).toContainText('store-room')
+    await expect(page.locator('#invites')).toContainText('generated strong password')
+    await expect(page.locator('#pricing')).toContainText('EUR')
+    await expect(page.locator('#pricing')).toContainText('CHF')
+    await expect(page.locator('#pricing')).toContainText('BTC')
+    await expect(page.locator('#api')).toContainText('messenger.inviteToRoom')
+    await expect(page.locator('#api')).toContainText('stores.publishPublicRoom')
     await expect(page.locator('#encryption')).toContainText('AES-256-GCM')
     await expect(page.locator('#encryption')).toContainText('PBKDF2')
     await expect(page.locator('#media')).toContainText('File sharing: list first, transfer on request')
@@ -74,13 +99,40 @@ test.describe('API & protocol page + window.NostrWebRTC', () => {
     await page.locator('.console-btn', { hasText: 'kinds + protocol' }).click()
     const kinds = JSON.parse(await out.innerText())
     expect(kinds.protocol).toBe('nostr-webrtc/1')
-    expect(kinds.kinds).toEqual({ OFFER: 30069, ANSWER: 1069, SIGNAL: 20069, DELETE: 5 })
+    expect(kinds.kinds).toEqual({
+      OFFER: 30069,
+      ANSWER: 1069,
+      SIGNAL: 20069,
+      DELETE: 5,
+      STORE: 30070,
+      STORE_IMAGE: 30071,
+      STORE_ORDER: 30072,
+      CONTACTS: 3,
+      DM: 4,
+    })
 
     await page.locator('.console-btn', { hasText: 'room.current()' }).click()
     expect(await out.innerText()).toContain('No active hosted room')
 
     await page.locator('.console-btn', { hasText: 'filesystem' }).click()
     expect(await out.innerText()).toContain('No active hosted room')
+
+    await page.locator('.console-btn', { hasText: 'stores.list()' }).click()
+    expect(JSON.parse(await out.innerText())).toEqual([])
+
+    await page.locator('.console-btn', { hasText: 'stores.cart()' }).click()
+    expect(JSON.parse(await out.innerText())).toEqual([])
+
+    await page.locator('.console-btn', { hasText: 'fx.get()' }).click()
+    const fx = JSON.parse(await out.innerText())
+    expect(fx.currencies).toEqual(['EUR', 'USD', 'GBP', 'CHF'])
+    expect(fx.rates.EUR).toBeGreaterThan(0)
+    expect(fx.rates.USD).toBeGreaterThan(0)
+
+    await page.locator('.console-btn', { hasText: 'messenger' }).click()
+    const messenger = JSON.parse(await out.innerText())
+    expect(messenger.contacts).toEqual([])
+    expect(messenger.conversations).toEqual([])
 
     // Creating a room through the API while on the docs page updates the console.
     const created = await page.evaluate(async () => {

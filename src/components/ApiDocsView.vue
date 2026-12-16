@@ -3,20 +3,27 @@ import { computed, ref } from 'vue'
 import {
   Activity,
   ArrowRight,
+  Bitcoin,
   BookOpen,
   Braces,
   CircleCheck,
   Code,
   FileCode2,
   Hash,
+  Image,
   Info,
+  KeyRound,
   Layers,
   LockKeyhole,
+  MessagesSquare,
   Network,
   Play,
+  Radio,
   Route,
   Server,
   ShieldCheck,
+  ShoppingCart,
+  Store,
   Terminal,
   Trash2,
   TriangleExclamationPoint,
@@ -37,6 +44,11 @@ const toc = [
   { id: 'answer-event', label: 'Answer · kind 1069' },
   { id: 'signal-event', label: 'Signal · kind 20069' },
   { id: 'delete-event', label: 'Deletion · kind 5' },
+  { id: 'store-event', label: 'Stores & images · 30070 / 30071' },
+  { id: 'store-order-event', label: 'Orders & cart · kind 30072' },
+  { id: 'messenger-events', label: 'Contacts & DMs · kind 3 / 4' },
+  { id: 'invites', label: 'Room invites & public rooms' },
+  { id: 'pricing', label: 'Fiat pricing → BTC' },
   { id: 'payloads', label: 'Payload reference' },
   { id: 'encryption', label: 'Encryption' },
   { id: 'flow', label: 'Connection flow' },
@@ -135,6 +147,66 @@ const session = await window.NostrWebRTC.joinRoom(room.key, {
 })
 // Wrong password => reject with WrongPasswordError. Nothing was published.`
 
+
+const quickStore = `// Stores, product images, orders/cart — all on Nostr relays
+const nw = window.NostrWebRTC
+const pubkey = nw.identity.getPublicKey()
+const storeId = 'store-' + pubkey.slice(0, 16)
+
+// Default rates (EUR/USD/GBP/CHF per BTC) — prices are fiat, settlement is always BTC
+console.log(nw.fx.get().rates, nw.fx.convert(120, 'EUR'))   // { btc, sats, fiatLabel, btcLabel, satsLabel }
+
+// Publish (or replace) your store: product prices in fiat, payment in BTC via LNURL or wallet address
+const saved = await nw.stores.save({
+  payload: {
+    v: 1, type: 'store', storeId,
+    name: 'Alice Gadgets', description: 'Small electronics paid in BTC.',
+    payment: { method: 'lnurl', value: 'alice@wallet.example' },   // or method: 'btc', value: 'bc1q…'
+    defaultCurrency: 'EUR',
+    products: [{
+      id: 'prd-1', name: 'USB-C hub', description: 'Seven ports', price: 49.9, currency: 'EUR',
+      images: [{ id: 'img-1', alt: 'front' }],
+    }],
+    createdAt: Date.now(), updatedAt: Date.now(),
+  },
+  images: { 'img-1': { mime: 'image/webp', dataUrl: 'data:image/webp;base64,…' } },  // published as kind 30071
+  isPrivate: false, password: '', publishedImageIds: [],
+})
+
+// Private store: same payload encrypted with AES-256-GCM (password); unlock locally to read it
+await nw.stores.unlock(saved.address, 'store-password')
+const store = nw.stores.list().find(s => s.address === saved.address)
+
+// Buyer locks a product (kind 30072, status 'locked'), then marks it paid after sending BTC
+const order = await nw.stores.lock(saved.address, 'prd-1', 'Bob')
+await nw.stores.setOrderStatus(order.orderId, 'paid')
+console.log(nw.stores.cart())       // locked + paid products with store/product/payment info
+await nw.stores.removeOrder(order.orderId)   // cancel lock or clear a completed order
+
+// Seller public room under the seller/store name (public kind 30069 offers tagged with the store id)
+const room = await nw.stores.publishPublicRoom(saved.address, { title: 'Alice Gadgets · Live' })
+console.log(nw.stores.publicRoom(saved.address)?.hostName)   // 'Alice Gadgets'`
+
+const quickMessenger = `// NIP-04 direct messages, contacts and private WebRTC room invitations
+const nw = window.NostrWebRTC
+const bob = 'npub1…'                       // buyer npub or 64-char hex pubkey
+
+await nw.messenger.addContact(bob, 'Bob Buyer')              // published as kind 3 contact list
+await nw.messenger.sendMessage(bob, 'Your order is ready for BTC payment.')
+
+// Invite buyer to a private WebRTC room: strong password generated automatically,
+// sent inside the NIP-04 encrypted DM (kind 4). Creates a room if you are idle.
+const { invite, reusedRoom } = await nw.messenger.inviteToRoom(bob, {
+  title: 'Order handoff', mode: 'duplex', poolSize: 2,
+})
+console.log(invite.password, invite.roomKey, reusedRoom)
+
+// Buyer side: accept the invite from the received message (decrypts offer with invite.password)
+const threads = await nw.messenger.messages(invite.hostPubkey)
+const inviteMsg = threads.find(m => m.kind === 'invite')
+const session = await nw.messenger.acceptInvite(inviteMsg.invite, { name: 'Bob' })
+session.on('connected', () => console.log('joined private room from Nostr invite'))`
+
 const filterSamples = `// Everything below is filtered by one hashtag plus standard single-letter tags.
 
 // 1. Offer feed + deletions (feed subscribes to both filters in one REQ per relay)
@@ -148,7 +220,21 @@ const filterSamples = `// Everything below is filtered by one hashtag plus stand
 { kinds: [20069], "#t": ["nostr-webrtc"], "#p": [hostPubkey] }
 
 // 4. Guest: renegotiation signals addressed to it
-{ kinds: [20069], "#t": ["nostr-webrtc"], "#p": [guestPubkey] }`
+{ kinds: [20069], "#t": ["nostr-webrtc"], "#p": [guestPubkey] }
+
+// 5. Stores, store images and orders (plus the same kind-5 deletion subscription)
+{ kinds: [30070], "#t": ["nostr-webrtc"] }
+{ kinds: [30071], "#t": ["nostr-webrtc"] }
+{ kinds: [30072], "#t": ["nostr-webrtc"] }
+{ kinds: [30070, 30071, 30072], authors: [sellerPubkey] }   // e.g. one-shot image fetch by author + "#d": [imageIds]
+
+// 6. Messenger: incoming DMs, sent DMs and your own kind-3 contact list
+{ kinds: [4], "#p": [myPubkey], "#t": ["nostr-webrtc"] }
+{ kinds: [4], authors: [myPubkey], "#t": ["nostr-webrtc"] }
+{ kinds: [3], authors: [myPubkey], "#t": ["nostr-webrtc"] }
+
+// 7. Seller public room linked to a store (filter client-side by RoomGroup.storeId)
+{ kinds: [30069], "#t": ["nostr-webrtc"] }                  // + tags ["t","store-room"], ["store", storeId]`
 
 const offerTags = `[
   ["d", "9f2c41ab77e0d3c5-s4"],          // offerId — addressable event identifier
@@ -278,6 +364,7 @@ const payloadReference = `// OfferPayload — content of kind 30069 (plaintext J
   hashtag: string,          // normalized app hashtag
   hostName: string,         // <= 32 chars
   caps: { audio: boolean, video: boolean, data: boolean },   // freely combinable; data = chat + file sharing
+  storeId?: string,        // optional: public seller room linked to this store (tag ["store", storeId] + ["t","store-room"])
   guestSlots: ('mic' | 'cam' | 'screen')[],   // ordered; answerer zips with its audio/video transceivers
   sdp: { type: 'offer', sdp: string },        // full SDP with gathered ICE candidates
   createdAt: number         // ms since epoch (informational)
@@ -312,6 +399,173 @@ type TrackInfo = {
   owner: string     // display name of the media owner
   slot: string      // "mic" | "cam" | "screen"
   source: 'local' | 'relay'
+}
+
+// StorePayload — content of kind 30070 (plaintext JSON or AES-256-GCM envelope)
+{
+  v: 1, type: 'store',
+  storeId: string,                 // "store-" + first 16 hex chars of seller pubkey (also d tag)
+  name: string, description: string,
+  payment: { method: 'lnurl' | 'btc', value: string },
+  defaultCurrency: 'EUR' | 'USD' | 'GBP' | 'CHF',
+  products: {
+    id: string, name: string, description: string,
+    price: number,                 // fiat price; always converted + settled in BTC
+    currency: 'EUR' | 'USD' | 'GBP' | 'CHF',
+    images: { id: string, alt: string }[]
+  }[],
+  createdAt: number, updatedAt: number
+}
+
+// StoreImagePayload — content of kind 30071 (plaintext JSON or encrypted envelope)
+{
+  v: 1, type: 'store-image', imageId: string,
+  mime: 'image/png' | 'image/jpeg' | 'image/webp' | 'image/gif',
+  dataUrl: string                  // compressed image data URL, <= 46,000 chars
+}
+
+// StoreOrderPayload — content of kind 30072 (buyer-authored, always plaintext)
+{
+  v: 1, type: 'store-order',
+  orderId: string, storeId: string, storePubkey: string, productId: string,
+  status: 'locked' | 'paid',
+  buyerName: string,
+  createdAt: number, updatedAt: number
+}
+
+// NIP-04 DM plaintext (kind 4 content is the encrypted string)
+'plain text message' | {
+  v: 1, type: 'room-invite',
+  roomKey: string,                 // "<hostPubkey>:<roomId>:private"
+  roomId: string, hostPubkey: string, hostName: string, title: string,
+  password: string,                // generated strong password (24 chars by default)
+  createdAt: number
+}
+
+// Optional offer extension: seller public room under a store
+// OfferPayload gets optional storeId + tags ["t","store-room"] and ["store", storeId]
+// (only for public offers; private offers never expose storeId in tags)`
+
+const storeEventSample = `// Store — kind 30070, d = storeId (one addressable store per identity)
+// Public tags:
+[
+  ["d", "store-3f2c41ab77e0d3c5"],
+  ["t", "nostr-webrtc"],
+  ["t", "nostr-store"],                 // protocol marker
+  ["t", "nostr-store-public"],          // or "nostr-store-private" for password encryption
+  ["subject", "Alice Gadgets"],         // public stores only
+  ["client", "nostr-webrtc-vue/1.0.0"]
+]
+// content: StorePayload JSON (public) or AES-256-GCM envelope (private):
+{"v":1,"type":"store","storeId":"store-3f2c41ab77e0d3c5","name":"Alice Gadgets",
+ "description":"Small electronics paid in BTC.","defaultCurrency":"EUR",
+ "payment":{"method":"lnurl","value":"alice@wallet.example"},
+ "products":[
+   {"id":"prd-1","name":"USB-C hub","description":"Seven ports","price":49.9,"currency":"EUR",
+    "images":[{"id":"img-1","alt":"front"}]},
+   {"id":"prd-2","name":"Hoodie","description":"Heavyweight","price":59,"currency":"USD","images":[]}
+ ],
+ "createdAt":1766000000000,"updatedAt":1766000000000}
+
+// Private store: content is the standard crypto envelope, tags carry no title/subject:
+// {"v":1,"alg":"AES-256-GCM","kdf":"PBKDF2-SHA-256","iter":210000,"salt":"…","iv":"…","ct":"…"}
+// Delete store: kind 5 [e <latestStoreEventId>, a "30070:<pubkey>:<storeId>", k 30070, t hashtag]`
+
+const storeImageSample = `// Product image — kind 30071, d = imageId (addressable, one image per event)
+{
+  kind: 30071,
+  tags: [
+    ["d", "img-1"],
+    ["t", "nostr-webrtc"],
+    ["t", "nostr-store-image"],
+    ["t", "nostr-store-public"],        // "nostr-store-private" when the store is encrypted
+    ["client", "nostr-webrtc-vue/1.0.0"]
+  ],
+  content: '{"v":1,"type":"store-image","imageId":"img-1","mime":"image/webp","dataUrl":"data:image/webp;base64,…"}'
+}
+// Images are compressed client-side (WebP/JPEG, <= 46,000 data-URL chars) and fetched on demand:
+// filter { kinds:[30071], authors:[sellerPubkey], "#d": ["img-1", …] }
+// Private store images are encrypted with the same store password envelope as the store.`
+
+const orderEventSample = `// Lock a product — kind 30072, d = orderId (buyer-authored addressable event)
+{
+  kind: 30072,
+  tags: [
+    ["d", "ord-7b1e93c4a2"],
+    ["t", "nostr-webrtc"],
+    ["t", "nostr-store-order"],
+    ["p", "<sellerPubkey>"],                              // notifies the seller's store
+    ["a", "30070:<sellerPubkey>:store-3f2c41ab77e0d3c5"], // target store address
+    ["client", "nostr-webrtc-vue/1.0.0"]
+  ],
+  content: JSON.stringify({
+    v: 1, type: 'store-order', orderId: 'ord-7b1e93c4a2',
+    storeId: 'store-3f2c41ab77e0d3c5', storePubkey: '<sellerPubkey>',
+    productId: 'prd-1', status: 'locked', buyerName: 'Bob',
+    createdAt: 1766000100000, updatedAt: 1766000100000,
+  })
+}
+// Mark as paid: republish the SAME orderId with status "paid" and newer created_at.
+// Cancel lock / remove from cart: kind 5 [e <latestOrderEventId>, a "30072:<buyerPubkey>:<orderId>", k 30072, t hashtag]
+// Only the buyer can update or delete the order. The app never moves funds: BTC payment is done wallet-to-wallet.`
+
+const contactSample = `// Contact list — NIP-02 kind 3 (replaceable per author), also cached locally
+{
+  kind: 3,
+  tags: [
+    ["t", "nostr-webrtc"],
+    ["p", "<bobPubkey>", "", "Bob Buyer"],   // 4th element = optional petname
+    ["p", "<carolPubkey>"],                  // no petname
+    ["client", "nostr-webrtc-vue/1.0.0"]
+  ],
+  content: ""
+}
+// Local persistence: nw.v1.contacts.<pubkey> ({ contacts, updatedAt }).
+// On load the newest relay kind-3 event wins if it is not older than the local copy.`
+
+const dmSample = `// Direct message — NIP-04 kind 4 (encrypted content, stored by relays)
+{
+  kind: 4,
+  tags: [
+    ["p", "<recipientPubkey>"],     // recipient; sender is event.pubkey
+    ["t", "nostr-webrtc"],          // app hashtag namespace
+    ["t", "nostr-dm"],              // protocol marker
+    ["client", "nostr-webrtc-vue/1.0.0"]
+  ],
+  content: "<NIP-04 AES-256-CBC ciphertext base64>?iv=<base64 16-byte IV>"
+}
+// Subscriptions: incoming { kinds:[4], "#p":[me], "#t":[hashtag] } + outgoing { kinds:[4], authors:[me], "#t":[hashtag] }
+// Decrypted plaintext is either plain text or a RoomInvite JSON object (see Room invites section).
+// NIP-04 shared secret = ECDH(secp256k1) between sender and recipient keys; see NIP-04 for its security properties.`
+
+const inviteSample = `// RoomInvite — JSON plaintext placed inside an encrypted NIP-04 DM (never plaintext on relay)
+{
+  v: 1,
+  type: "room-invite",
+  roomKey: "<hostPubkey>:<roomId>:private",   // RoomGroup.key for the private room
+  roomId: "<16 hex room id>",
+  hostPubkey: "<hostPubkey>",
+  hostName: "Alice",
+  title: "Order handoff",
+  password: "<24-char crypto-random strong password>",
+  createdAt: 1766000200000
+}
+
+// Seller public room — public kind 30069 offer linked to a store (under the seller/store name)
+{
+  kind: 30069,
+  tags: [
+    ["d", "a1b2c3d4e5f60708-s1"],
+    ["t", "nostr-webrtc"],
+    ["t", "webrtc-offer"],
+    ["t", "webrtc-public"],
+    ["t", "store-room"],                        // marks a store-linked public room
+    ["store", "store-3f2c41ab77e0d3c5"],        // StorePayload.storeId
+    ["t", "mode-duplex"],
+    ["subject", "Alice Gadgets · Public room"],
+    ["expiration", "1766000150"]
+  ],
+  content: '{"v":1,"type":"offer",…,"hostName":"Alice Gadgets","storeId":"store-3f2c41ab77e0d3c5",…}'
 }`
 
 const envelopeSample = `// Plaintext (JSON, UTF-8) -> encrypted envelope JSON stored in event.content
@@ -432,6 +686,10 @@ const queries: { key: string; label: string }[] = [
   { key: 'session', label: 'session.current()' },
   { key: 'filesystem', label: 'filesystem' },
   { key: 'events', label: 'kinds + protocol' },
+  { key: 'stores', label: 'stores.list()' },
+  { key: 'messenger', label: 'messenger' },
+  { key: 'cart', label: 'stores.cart()' },
+  { key: 'fx', label: 'fx.get()' },
 ]
 
 function runQuery(key: string): void {
@@ -482,6 +740,54 @@ function runQuery(key: string): void {
       case 'events':
         result = { protocol: nw.protocol, protocolVersion: nw.protocolVersion, version: nw.version, kinds: nw.kinds }
         break
+      case 'stores':
+        result = nw.stores.list().map((store) => ({
+          address: store.address,
+          storeId: store.storeId,
+          pubkey: store.pubkey,
+          npub: store.npub,
+          isMine: store.isMine,
+          isPrivate: store.isPrivate,
+          unlocked: store.unlocked,
+          name: store.name,
+          description: store.description,
+          productCount: store.productCount,
+          updatedAt: store.updatedAt,
+          event: `kind ${store.event.kind} · ${store.eventId.slice(0, 10)}…`,
+        }))
+        break
+      case 'messenger':
+        result = {
+          contacts: nw.messenger.contacts(),
+          conversations: nw.messenger.conversations().map((c) => ({
+            name: c.name,
+            peerPubkey: c.peerPubkey,
+            peerNpub: c.peerNpub,
+            unread: c.unread,
+            lastMessage: c.lastMessage.text,
+            lastStatus: c.lastMessage.status,
+            lastTs: c.lastTs,
+          })),
+        }
+        break
+      case 'cart':
+        result = nw.stores.cart().map((item) => ({
+          orderId: item.order.orderId,
+          product: item.productName,
+          store: item.storeName,
+          status: item.order.status,
+          price: item.price,
+          currency: item.currency,
+          payment: item.payment,
+          approxBtc:
+            item.price !== null && item.currency
+              ? nw.fx.convert(item.price, item.currency).btcLabel
+              : null,
+        }))
+        break
+      case 'fx':
+        result = nw.fx.get()
+        break
     }
     consoleOut.value = JSON.stringify(result, null, 2)
   } catch (err) {
@@ -525,8 +831,10 @@ function onDocsClick(ev: MouseEvent): void {
       <span class="eyebrow"><BookOpen :size="13" /> API &amp; protocol reference</span>
       <h1>Nostr WebRTC protocol <span class="grad-text">v1</span></h1>
       <p>
-        A small, standard-event protocol that uses ordinary Nostr relays as a serverless signaling layer for WebRTC.
-        Everything the UI does is available through <code class="inline-code">window.NostrWebRTC</code>.
+        A small, standard-event protocol that uses ordinary Nostr relays as a serverless signaling layer for WebRTC,
+        plus a Nostr marketplace (stores, product images, orders/cart with BTC settlement) and an encrypted messenger
+        with private room invitations. Everything the UI does is available through
+        <code class="inline-code">window.NostrWebRTC</code>.
       </p>
       <div class="hero-pills">
         <a class="pill" href="#quickstart"><Play :size="13" /> Quick start</a>
@@ -604,6 +912,19 @@ function onDocsClick(ev: MouseEvent): void {
               Video, audio and data (chat + files) can be enabled in any combination. Data-only, audio-only,
               media + data and full rooms all use the same offer/answer and renegotiation flow.
             </div>
+            <div class="principle">
+              <strong>The marketplace lives on the same relays.</strong>
+              Stores (kind 30070, optionally password-encrypted), compressed product images (kind 30071) and buyer
+              orders/locks (kind 30072) are ordinary Nostr events filtered by the same hashtag. Prices are set in
+              EUR/USD/GBP/CHF and converted for display; settlement is always BTC directly between buyer and seller —
+              locking reserves a product in the Cart, it never moves funds.
+            </div>
+            <div class="principle">
+              <strong>Messenger and invites use standard NIPs.</strong>
+              Kind-4 NIP-04 direct messages and kind-3 contact lists power the Messenger tab; private WebRTC room
+              invitations with generated strong passwords travel as structured JSON inside those encrypted DMs. Sellers
+              can also publish a public room under their store name (store-linked kind-30069 offers).
+            </div>
           </div>
         </section>
 
@@ -619,6 +940,8 @@ function onDocsClick(ev: MouseEvent): void {
           <CodeBlock :code="quickGuest" language="js" title="Guest — list open offers, join and share" />
           <CodeBlock :code="quickPrivate" language="js" title="Private room — password-encrypted offers & answers" />
           <CodeBlock :code="quickFiles" language="js" title="Files — localStorage folder explorer, shared list & on-request downloads" />
+          <CodeBlock :code="quickStore" language="js" title="Stores, images, BTC pricing, cart & seller public rooms" />
+          <CodeBlock :code="quickMessenger" language="js" title="Messenger — contacts, NIP-04 DMs & private room invitations" />
           <div class="callout">
             <Info :size="16" />
             <span>
@@ -645,18 +968,18 @@ function onDocsClick(ev: MouseEvent): void {
               </thead>
               <tbody>
                 <tr><td><code>version</code>, <code>protocol</code>, <code>protocolVersion</code></td><td>App version, protocol id <code>"nostr-webrtc/1"</code> and numeric version <code>1</code>.</td></tr>
-                <tr><td><code>kinds</code></td><td><code>{ OFFER: 30069, ANSWER: 1069, SIGNAL: 20069, DELETE: 5 }</code>.</td></tr>
+                <tr><td><code>kinds</code></td><td><code>{ OFFER: 30069, ANSWER: 1069, SIGNAL: 20069, DELETE: 5, STORE: 30070, STORE_IMAGE: 30071, STORE_ORDER: 30072, CONTACTS: 3, DM: 4 }</code>.</td></tr>
                 <tr><td><code>identity.getPublicKey()</code></td><td>Hex public key of the local identity.</td></tr>
                 <tr><td><code>identity.getNpub()</code></td><td>Bech32 <code>npub1…</code> of the local identity.</td></tr>
                 <tr><td><code>identity.exportNsec()</code></td><td>Returns the local secret key as <code>nsec1…</code>.</td></tr>
                 <tr><td><code>identity.importKey(key)</code></td><td>Imports an <code>nsec1…</code> or 64-char hex key, persists it in localStorage and returns the new npub. Throws while hosting a room or attending a session.</td></tr>
                 <tr><td><code>config.get()</code></td><td>Returns <code>{ relays, hashtag, iceServers }</code>.</td></tr>
                 <tr><td><code>config.set(patch)</code></td><td>Updates any of <code>relays</code> (string[]), <code>hashtag</code> (string), <code>iceServers</code> (RTCIceServer[]), persists and returns the new config. The feed re-subscribes automatically. Changing <code>relays</code> or <code>hashtag</code> throws while hosting/attending.</td></tr>
-                <tr><td><code>offers.list()</code></td><td>Current open single-use offer slots as plain summaries: <code>offerId, roomId, address, eventId, pubkey, npub, isMine, isPrivate, title, hostName, mode, caps, createdAt, expiresAt, event</code>.</td></tr>
-                <tr><td><code>offers.rooms()</code></td><td>Feed grouped by room (one entry per host + <code>roomId</code> + privacy): <code>{ key, roomId, pubkey, npub, isMine, isPrivate, title, hostName, mode, caps, openSlots, createdAt, expiresAt, offerIds, offers }</code>. Use <code>key</code> with <code>joinRoom()</code>.</td></tr>
+                <tr><td><code>offers.list()</code></td><td>Current open single-use offer slots as plain summaries: <code>offerId, roomId, address, eventId, pubkey, npub, isMine, isPrivate, title, hostName, mode, caps, storeId, createdAt, expiresAt, event</code>.</td></tr>
+                <tr><td><code>offers.rooms()</code></td><td>Feed grouped by room (one entry per host + <code>roomId</code> + privacy): <code>{ key, roomId, pubkey, npub, isMine, isPrivate, title, hostName, mode, caps, storeId, openSlots, createdAt, expiresAt, offerIds, offers }</code>. <code>storeId</code> is set for public seller rooms linked to a store. Use <code>key</code> with <code>joinRoom()</code>.</td></tr>
                 <tr><td><code>offers.subscribe(cb)</code></td><td>Calls <code>cb(offers)</code> on every feed change. Returns an unsubscribe function.</td></tr>
                 <tr><td><code>offers.refresh()</code></td><td>Clears the local feed cache and re-subscribes to relays.</td></tr>
-                <tr><td><code>room.create(options)</code></td><td>Creates and starts hosting a room; resolves with a <code>RoomHandle</code> after the first offers are published. Options: <code>{ title, mode, caps: { audio, video, data? }, isPrivate, password?, poolSize?, hostName }</code>. <code>caps.data</code> enables chat + file sharing and defaults to <code>true</code>; at least one capability is required.</td></tr>
+                <tr><td><code>room.create(options)</code></td><td>Creates and starts hosting a room; resolves with a <code>RoomHandle</code> after the first offers are published. Options: <code>{ title, mode, caps: { audio, video, data? }, isPrivate, password?, poolSize?, hostName, storeId? }</code>. <code>caps.data</code> enables chat + file sharing and defaults to <code>true</code>; at least one capability is required.</td></tr>
                 <tr><td><code>room.current()</code></td><td><code>RoomHandle</code> for the active hosted room or <code>null</code>.</td></tr>
                 <tr><td><code>joinRoom(roomKey, options)</code></td><td>Joins a grouped room from <code>offers.rooms()</code>. Picks a random open slot, and if another guest takes it first (host sends <code>answer-rejected</code>) automatically waits for the replacement offer and retries another slot. Same options as <code>join()</code>.</td></tr>
                 <tr><td><code>join(offerIdOrEventId, options)</code></td><td>Joins one specific single-use slot (offerId or offer event id from <code>offers.list()</code>). Decrypts the offer and resolves with a <code>SessionHandle</code>; signaling continues asynchronously. Options: <code>{ name, password?, tracks: { mic, cam, screen } }</code>. Rejects with <code>WrongPasswordError</code> on a bad password.</td></tr>
@@ -712,6 +1035,43 @@ function onDocsClick(ev: MouseEvent): void {
               </tbody>
             </table>
           </div>
+
+          <h3>Marketplace, pricing, cart &amp; messenger API</h3>
+          <div class="table-wrap">
+            <table class="api-table">
+              <thead>
+                <tr><th>Member</th><th>Description</th></tr>
+              </thead>
+              <tbody>
+                <tr><td><code>fx.get()</code></td><td>Current BTC reference rates <code>{ rates: { EUR, USD, GBP, CHF }, source: 'live' | 'fallback', updatedAt, loading, currencies }</code> — units of fiat per 1 BTC.</td></tr>
+                <tr><td><code>fx.refresh()</code></td><td>Re-fetches live rates (CoinGecko) and resolves when done; falls back silently when offline.</td></tr>
+                <tr><td><code>fx.convert(amount, currency)</code></td><td>Converts a fiat amount to <code>{ amount, currency, btc, sats, fiatLabel, btcLabel, satsLabel }</code>.</td></tr>
+                <tr><td><code>stores.list()</code> / <code>stores.get(address)</code></td><td>Stores from the live kind-30070 feed as summaries <code>{ address, storeId, pubkey, npub, isMine, isPrivate, name, description, productCount, unlocked, payload, eventId, createdAt, updatedAt, event }</code>. <code>payload</code> is null until a private store is unlocked.</td></tr>
+                <tr><td><code>stores.refresh()</code></td><td>Re-subscribes the store/order/deletion feed.</td></tr>
+                <tr><td><code>stores.payload(address)</code></td><td>Decrypted <code>StorePayload</code> (public or unlocked private) or <code>null</code>.</td></tr>
+                <tr><td><code>stores.unlock(address, password)</code></td><td>Decrypts a private store + caches the password for its images; rejects with <code>WrongPasswordError</code> on bad password.</td></tr>
+                <tr><td><code>stores.save(input)</code></td><td>Publishes/replaces your store and referenced images: <code>{ payload, images, isPrivate, password, publishedImageIds? }</code> → <code>{ eventId, address, store }</code>. Removes images no longer referenced via kind 5.</td></tr>
+                <tr><td><code>stores.remove(address)</code></td><td>Deletes your store, its images and local draft via NIP-09 kind 5.</td></tr>
+                <tr><td><code>stores.orders()</code></td><td>All order/lock events from the feed: <code>{ address, orderId, storeId, storePubkey, productId, status, buyerName, buyerPubkey, buyerNpub, isMine, eventId, createdAt, updatedAt, event }</code>.</td></tr>
+                <tr><td><code>stores.cart()</code></td><td>Your own orders enriched for the Cart tab: <code>{ order, storeName, storeNpub, productId, productName, productDescription, price, currency, payment, image, payloadUnlocked }</code>.</td></tr>
+                <tr><td><code>stores.lock(address, productId, buyerName)</code></td><td>Locks a product for this identity by publishing a kind-30072 order (status <code>"locked"</code>); returns the order summary. Throws when already locked.</td></tr>
+                <tr><td><code>stores.setOrderStatus(orderId, status)</code></td><td>Buyer-only: republishes own order with <code>"paid"</code> or <code>"locked"</code>.</td></tr>
+                <tr><td><code>stores.removeOrder(orderId)</code></td><td>Buyer-only: deletes own order (cancel lock or remove from cart).</td></tr>
+                <tr><td><code>stores.publicRoom(address)</code></td><td>Live public <code>RoomGroup</code> linked to the store (hosted under the store name), or <code>null</code>.</td></tr>
+                <tr><td><code>stores.publishPublicRoom(address, options?)</code></td><td>Seller-only: creates a public HostRoom with <code>storeId</code> and hostName = store name; returns a <code>RoomHandle</code>.</td></tr>
+                <tr><td><code>stores.joinPublicRoom(address, options)</code></td><td>Joins the seller's live public room (regular <code>JoinOptions</code>); returns a <code>SessionHandle</code>.</td></tr>
+                <tr><td><code>messenger.contacts()</code></td><td>Contact records <code>{ pubkey, npub, name }</code> (localStorage + kind-3 sync).</td></tr>
+                <tr><td><code>messenger.addContact(pubkeyOrNpub, name?)</code> / <code>removeContact(pubkeyOrNpub)</code></td><td>Updates contacts locally and publishes a kind-3 contact list.</td></tr>
+                <tr><td><code>messenger.conversations()</code></td><td>Threads sorted by latest message: <code>{ peerPubkey, peerNpub, name, lastMessage, lastTs, unread }</code>.</td></tr>
+                <tr><td><code>messenger.messages(peerPubkeyOrNpub)</code></td><td>Decrypted messages with one peer, oldest first: <code>{ id, peerPubkey, peerNpub, fromMe, kind: 'text' | 'invite', text, invite?, ts, status: 'sending' | 'sent' | 'failed' }</code>.</td></tr>
+                <tr><td><code>messenger.sendMessage(peer, text)</code></td><td>Encrypts with NIP-04, publishes kind 4 and returns the message summary. The peer receives it in the Messenger tab.</td></tr>
+                <tr><td><code>messenger.sendInvite(peer, invite)</code></td><td>Sends a prepared <code>RoomInvite</code> JSON inside an encrypted DM.</td></tr>
+                <tr><td><code>messenger.inviteToRoom(peer, options?)</code></td><td>Creates a private room with a generated strong password (or reuses the active private room) and sends the invite via DM → <code>{ invite, reusedRoom }</code>. Options: <code>{ title, mode, caps, poolSize, hostName, password? }</code>.</td></tr>
+                <tr><td><code>messenger.acceptInvite(invite, options?)</code></td><td>Waits briefly for the room's offers, then joins the private room with <code>invite.password</code>; returns a <code>SessionHandle</code>.</td></tr>
+                <tr><td><code>messenger.generatePassword(length?)</code></td><td>Cryptographically secure password (24 chars by default) used for invitations.</td></tr>
+              </tbody>
+            </table>
+          </div>
         </section>
 
         <!-- ============================ LIVE CONSOLE ============================ -->
@@ -763,9 +1123,10 @@ function onDocsClick(ev: MouseEvent): void {
         <section id="kinds" class="doc-section">
           <h2><FileCode2 :size="20" /> Event kinds</h2>
           <p>
-            Four event kinds are used. Kinds are chosen in ranges defined by NIP-01 / NIP-16 so relay behavior is
-            standard: addressable offers live in the 30000 range, regular answers in the 1000s, ephemeral signals in the
-            20000 range and deletions use the universal kind 5.
+            Nine event kinds are used. Kinds are chosen in ranges defined by NIP-01 / NIP-16 so relay behavior is
+            standard: addressable offers, stores, product images and orders live in the 30000 range; regular answers and
+            encrypted direct messages in the 1000s / kind 4; ephemeral signals in the 20000 range; contacts use
+            NIP-02 kind 3; and deletions use the universal kind 5.
           </p>
           <div class="table-wrap">
             <table class="api-table">
@@ -801,6 +1162,41 @@ function onDocsClick(ev: MouseEvent): void {
                   <td>Event author</td>
                   <td>Carries <code>e</code>/<code>a</code>/<code>k</code> tags plus the app hashtag so feed subscribers see removals through the same <code>#t</code> filter.</td>
                 </tr>
+                <tr>
+                  <td><code>30070</code></td>
+                  <td><strong>Store</strong></td>
+                  <td>Parameterized replaceable (addressable), <code>d = storeId</code> (one per seller identity).</td>
+                  <td>Seller</td>
+                  <td>Replaced on every save. Content is plaintext JSON for public stores or an AES-256-GCM envelope (store password) for private stores. Deleted with kind 5 by its author.</td>
+                </tr>
+                <tr>
+                  <td><code>30071</code></td>
+                  <td><strong>Store image</strong></td>
+                  <td>Parameterized replaceable (addressable), <code>d = imageId</code>.</td>
+                  <td>Seller</td>
+                  <td>One compressed image data URL per event; fetched on demand by author + <code>#d</code>. Encrypted with the store password when the store is private. Removed when unreferenced or store deleted.</td>
+                </tr>
+                <tr>
+                  <td><code>30072</code></td>
+                  <td><strong>Order / lock</strong></td>
+                  <td>Parameterized replaceable (addressable), <code>d = orderId</code>.</td>
+                  <td>Buyer</td>
+                  <td>Plaintext JSON written by the buyer. Existence with status <code>locked</code>/<code>paid</code> reserves a product; status updates replace the event; buyer deletes it to cancel/clear. Nobody else can modify or delete it.</td>
+                </tr>
+                <tr>
+                  <td><code>3</code></td>
+                  <td><strong>Contacts</strong></td>
+                  <td>Replaceable (NIP-02), one per author pubkey.</td>
+                  <td>Identity owner</td>
+                  <td><code>p</code> tags list contacts (4th element = petname), tagged with the app hashtag. Republished on add/remove; synced from relays on startup and cached in localStorage.</td>
+                </tr>
+                <tr>
+                  <td><code>4</code></td>
+                  <td><strong>Direct message</strong></td>
+                  <td>Regular, stored (NIP-04).</td>
+                  <td>Sender</td>
+                  <td><code>p</code> tags the recipient; <code>content</code> is NIP-04 encrypted (<code>AES-256-CBC</code> + <code>?iv=</code>) and decrypts to text or a RoomInvite JSON. Tagged with the app hashtag and <code>nostr-dm</code>.</td>
+                </tr>
               </tbody>
             </table>
           </div>
@@ -828,6 +1224,11 @@ function onDocsClick(ev: MouseEvent): void {
             <span class="badge">e · event id</span>
             <span class="badge">k · deleted kind</span>
             <span class="badge">expiration · unix sec</span>
+            <span class="badge badge-violet">store · storeId</span>
+            <span class="badge badge-violet">nostr-store / nostr-store-image / nostr-store-order</span>
+            <span class="badge badge-violet">nostr-store-public / nostr-store-private</span>
+            <span class="badge badge-cyan">nostr-dm</span>
+            <span class="badge badge-cyan">store-room</span>
           </div>
           <CodeBlock :code="filterSamples" language="js" title="Filters used by the app" />
           <ul class="doc-list">
@@ -958,9 +1359,13 @@ function onDocsClick(ev: MouseEvent): void {
               <strong><code class="inline-code">answer-rejected</code> notices.</strong> When a guest answers a slot
               that another guest already consumed (the common case when several people click Join on the same room
               card), the host publishes <code class="inline-code">{ v:1, type:"answer-rejected", offerId, reason:"taken" | "unavailable" }</code>
-              as an ephemeral signal p-tagged to that guest. The guest deletes its rejected answer, waits briefly for
-              the host's replacement offer to appear in the feed, and starts again on another open slot (up to 5
-              attempts). The payload is encrypted for private rooms like every other signal.
+              as an ephemeral signal p-tagged to that guest (sent immediately and repeated once after 350 ms in case
+              the ephemeral event raced with the guest's subscription). The guest immediately closes its losing peer
+              connection before waiting for the host's replacement offer — the host waits
+              <code class="inline-code">collisionGraceMs</code> (400 ms) after consuming a slot, so the winner's
+              ICE/DTLS handshake starts only after the rejected attempt is gone — then deletes its rejected answer and
+              starts again on another open slot (up to 5 attempts). The payload is encrypted for private rooms like
+              every other signal.
             </li>
           </ul>
         </section>
@@ -998,12 +1403,329 @@ function onDocsClick(ev: MouseEvent): void {
           </div>
         </section>
 
+        <!-- ============================ STORE & IMAGES ============================ -->
+        <section id="store-event" class="doc-section">
+          <h2><Store :size="20" /> Stores &amp; product images · kind 30070 / 30071</h2>
+          <p>
+            Every Nostr identity can publish one addressable store (<code class="inline-code">kind 30070</code>,
+            <code class="inline-code">d = storeId = "store-" + pubkey.slice(0,16)</code>). The store payload carries the
+            seller profile, one BTC payment destination (Lightning LNURL / Lightning address or an on-chain Bitcoin
+            wallet address), a default fiat currency and the product list. Each product has a fiat price in
+            <code class="inline-code">EUR</code>, <code class="inline-code">USD</code>, <code class="inline-code">GBP</code>
+            or <code class="inline-code">CHF</code>; the buyer always sees an approximate BTC / satoshi amount and
+            settlement is always in BTC.
+          </p>
+          <CodeBlock :code="storeEventSample" language="json" title="Store event — kind 30070" />
+          <div class="table-wrap">
+            <table class="api-table">
+              <thead>
+                <tr><th>Tag</th><th>When</th><th>Meaning</th></tr>
+              </thead>
+              <tbody>
+                <tr><td><code>["d", storeId]</code></td><td>always</td><td>Addressable store identifier (<code>store-&lt;16 hex&gt;</code>). <code>storeIdForPubkey(pubkey)</code>.</td></tr>
+                <tr><td><code>["t", hashtag]</code></td><td>always</td><td>App hashtag filter (default <code>nostr-webrtc</code>).</td></tr>
+                <tr><td><code>["t", "nostr-store"]</code></td><td>always</td><td>Protocol marker for store events.</td></tr>
+                <tr><td><code>["t", "nostr-store-public" | "nostr-store-private"]</code></td><td>always</td><td>Privacy marker; private stores encrypt their entire content.</td></tr>
+                <tr><td><code>["subject", name]</code></td><td>public only</td><td>Store name in plaintext for feeds; omitted for private stores.</td></tr>
+                <tr><td><code>["client", "nostr-webrtc-vue/1.0.0"]</code></td><td>always</td><td>Client identifier.</td></tr>
+              </tbody>
+            </table>
+          </div>
+          <ul class="doc-list">
+            <li>
+              <strong>Private stores are encrypted locally with the store password.</strong> The store payload is
+              wrapped in the same AES-256-GCM / PBKDF2-SHA-256 (210k iterations, fresh 16-byte salt + 12-byte IV) envelope
+              used by private rooms. Unlocking happens in the browser; the password is never sent to a relay. Only the
+              store id (<code class="inline-code">d</code>), timestamps, author and privacy marker remain visible.
+            </li>
+            <li>
+              <strong>Images are separate addressable events.</strong> Product photos are downscaled and compressed
+              in-browser (WebP/JPEG, max 46,000 data-URL characters each), assigned an <code class="inline-code">imageId</code>
+              and published as <code class="inline-code">kind 30071</code> events with <code class="inline-code">d = imageId</code>.
+              The store payload only references <code class="inline-code">{ id, alt }</code>. Public store images are
+              fetched in batches with <code class="inline-code">{ kinds: [30071], authors: [seller], "#d": [ids] }</code>;
+              images of private stores are encrypted with the store password. Re-publishing a store with the same image
+              ids uses a monotonically increasing <code class="inline-code">created_at</code>, and removed images are
+              deleted with kind 5.
+            </li>
+            <li>
+              <strong>Store lifecycle.</strong> Publishing again replaces the same addressable event (newer
+              <code class="inline-code">created_at</code> wins). Deleting your store publishes a kind-5 request with its
+              event ids, address <code class="inline-code">a = 30070:&lt;pubkey&gt;:&lt;storeId&gt;</code>,
+              <code class="inline-code">k = 30070/30071</code> and the hashtag; the local draft
+              (<code class="inline-code">nw.v1.store.draft.&lt;pubkey&gt;</code>) is cleared.
+            </li>
+            <li>
+              <strong>Limits &amp; validation.</strong> Up to 120 products per store, 4 images referenced per product
+              (6 accepted when parsing), 24 images per store, product name ≤ 100 chars, description ≤ 600 chars, store
+              name ≤ 60 chars, price &gt; 0. Malformed events are ignored by the store feed.
+            </li>
+          </ul>
+          <CodeBlock :code="storeImageSample" language="json" title="Product image event — kind 30071" />
+          <div class="callout callout-warn">
+            <TriangleExclamationPoint :size="16" />
+            <span>
+              <strong>Public stores are public.</strong> Anyone can read product names, prices, descriptions, images,
+              LNURL/wallet address and update timestamps. Use a private (password-encrypted) store when the catalog or
+              payment destination should not be public. Relays still see the seller pubkey, store id, event sizes and
+              timing.
+            </span>
+          </div>
+        </section>
+
+        <!-- ============================ ORDERS & CART ============================ -->
+        <section id="store-order-event" class="doc-section">
+          <h2><ShoppingCart :size="20" /> Orders, locks &amp; cart · kind 30072</h2>
+          <p>
+            Buying is a two-step, non-custodial flow. When a buyer clicks <strong>Lock to buy</strong>, their browser
+            publishes a buyer-authored addressable order event (<code class="inline-code">kind 30072</code>,
+            <code class="inline-code">d = orderId</code>) with status <code class="inline-code">locked</code>. The
+            product is now reserved and appears in the buyer's <strong>Cart</strong> tab and in the seller's store
+            orders. <strong>No payment happens in the app and no funds are ever held</strong>: the buyer pays the seller
+            directly in BTC to the store's wallet address or LNURL, then marks the order as
+            <code class="inline-code">paid</code> (a newer replacement at the same address). Delivery/confirmation is
+            arranged through encrypted Nostr messages.
+          </p>
+          <CodeBlock :code="orderEventSample" language="json" title="Order / lock event — kind 30072" />
+          <div class="table-wrap">
+            <table class="api-table">
+              <thead>
+                <tr><th>Tag</th><th>When</th><th>Meaning</th></tr>
+              </thead>
+              <tbody>
+                <tr><td><code>["d", orderId]</code></td><td>always</td><td>Addressable order identifier generated by the buyer (<code>ord-…</code>).</td></tr>
+                <tr><td><code>["t", hashtag]</code></td><td>always</td><td>App hashtag filter.</td></tr>
+                <tr><td><code>["t", "nostr-store-order"]</code></td><td>always</td><td>Protocol marker for order events.</td></tr>
+                <tr><td><code>["p", sellerPubkey]</code></td><td>always</td><td>Store owner pubkey; lets the seller's feed receive the order.</td></tr>
+                <tr><td><code>["a", "30070:&lt;sellerPubkey&gt;:&lt;storeId&gt;"]</code></td><td>always</td><td>Address of the target store.</td></tr>
+                <tr><td><code>["client", "…"]</code></td><td>always</td><td>Client identifier.</td></tr>
+              </tbody>
+            </table>
+          </div>
+          <ul class="doc-list">
+            <li>
+              <strong>Locking is first-claim reservation, not a payment.</strong> The UI disables further locks while
+              an order exists for that product (preferring your own order, otherwise the earliest visible lock). Two
+              buyers publishing locks at nearly the same time can both create events; the UI shows a product as locked
+              while any order references it, and buyers/sellers resolve conflicts via messages. There is no on-chain or
+              Lightning escrow, custody or automatic settlement.
+            </li>
+            <li>
+              <strong>Cart states.</strong> The Cart tab reads your own orders from the feed and decrypts each order's
+              store (or uses a local snapshot in <code class="inline-code">nw.v1.cart.meta.&lt;pubkey&gt;</code>) to
+              show product name, description, price in fiat + approximate BTC / sats, and the seller's payment method
+              and address. <code class="inline-code">Locked</code> items can be marked paid or cancelled; <code class="inline-code">Paid</code>
+              items stay listed until removed. Both actions on <code class="inline-code">paid</code>/cancel use NIP-09
+              kind 5 deletions authored by the buyer.
+            </li>
+            <li>
+              <strong>Messaging the counterparty.</strong> The cart's <strong>Message seller</strong> button and the
+              seller's <strong>Message buyer</strong> button open the Messenger tab with a NIP-04 DM thread (auto-adding
+              the peer to contacts). Room invitations can be sent from that thread.
+            </li>
+            <li>
+              <strong>Metadata note.</strong> Order payloads are plaintext so sellers and other buyers can see locks;
+              they reveal store id, product id, buyer pubkey/name and status, but never prices or the store catalog of a
+              private store (those stay encrypted inside the store event).
+            </li>
+          </ul>
+        </section>
+
+        <!-- ============================ MESSENGER ============================ -->
+        <section id="messenger-events" class="doc-section">
+          <h2><MessagesSquare :size="20" /> Contacts &amp; direct messages · kind 3 / 4</h2>
+          <p>
+            The <strong>Messenger</strong> tab is a complete Nostr DM client on top of standard events:
+            <code class="inline-code">kind 3</code> (NIP-02 replaceable contact list) and
+            <code class="inline-code">kind 4</code> (NIP-04 encrypted direct messages). It shows contacts, conversations,
+            unread badges, encrypted threads and room invitation cards. Contacts are cached locally and synced to relays
+            as your kind-3 event.
+          </p>
+          <CodeBlock :code="contactSample" language="json" title="Contact list — kind 3" />
+          <CodeBlock :code="dmSample" language="json" title="Direct message — kind 4 (NIP-04)" />
+          <div class="callout">
+            <Info :size="16" />
+            <span>
+              <strong>Two encryption schemes coexist.</strong> Room offers/answers/signals and stores use the app's
+              PBKDF2 + AES-256-GCM password envelope (anyone with the password can decrypt). Direct messages use
+              <strong>NIP-04</strong> (ECDH shared secret between sender and recipient keys, AES-256-CBC with
+              <code class="inline-code">?iv=</code>), so only the two identities can read them. Do not confuse the two
+              envelopes when implementing a client.
+            </span>
+          </div>
+          <ul class="doc-list">
+            <li>
+              <strong>Subscriptions.</strong> Incoming: <code class="inline-code">{ kinds: [4], "#p": [me], "#t": [hashtag] }</code>;
+              outgoing: <code class="inline-code">{ kinds: [4], authors: [me], "#t": [hashtag] }</code>; contacts:
+              <code class="inline-code">{ kinds: [3], authors: [me], "#t": [hashtag] }</code>. Events are decrypted with
+              the peer's pubkey (event author for incoming, <code class="inline-code">p</code> recipient for outgoing).
+            </li>
+            <li>
+              <strong>Message model.</strong> A message is indexed by its event id, with optimistic status
+              <code class="inline-code">sending → sent</code> (or <code class="inline-code">failed</code> when no relay
+              accepts it). On relay acceptance the same event id updates to <code class="inline-code">sent</code>.
+              Unread state and last-read timestamps are stored locally in
+              <code class="inline-code">nw.v1.messenger.read.&lt;pubkey&gt;</code>; opening a thread marks its messages
+              read.
+            </li>
+            <li>
+              <strong>Structured payloads inside DMs.</strong> Plain text is sent as-is; room invitations are JSON
+              objects (<code class="inline-code">{ v:1, type:"room-invite", … }</code>) serialized inside the NIP-04
+              plaintext. Any JSON starting with <code class="inline-code">{</code> that is not a valid room invite is
+              shown as ordinary text.
+            </li>
+            <li>
+              <strong>Contact sync.</strong> <code class="inline-code">p</code> tags carry the contact hex pubkey; the
+              optional 4th tag element is the petname. On load the newest relay kind-3 event wins when it is at least as
+              new as the local record (<code class="inline-code">nw.v1.contacts.&lt;pubkey&gt;</code>); adding/removing
+              contacts publishes a new kind-3 event with a strictly increasing <code class="inline-code">created_at</code>.
+              If no relay accepts the contact list it is still kept locally.
+            </li>
+            <li>
+              <strong>Privacy caveat.</strong> NIP-04 encrypts message content but leaves sender pubkey, recipient
+              <code class="inline-code">p</code> tag, timestamps, hashtag and ciphertext length public to relays; it has
+              no forward secrecy and no deniability. Treat metadata as observable. Invitation passwords travel inside
+              this encrypted DM, not on relays in plaintext.
+            </li>
+          </ul>
+        </section>
+
+        <!-- ============================ INVITES & PUBLIC ROOMS ============================ -->
+        <section id="invites" class="doc-section">
+          <h2><Radio :size="20" /> Room invitations &amp; seller public rooms</h2>
+          <h3>Private room invitation with a generated strong password</h3>
+          <p>
+            In a Messenger thread, <strong>Invite to WebRTC room</strong> creates a private room (or reuses the private
+            room you are already hosting) and sends the buyer an encrypted invitation via NIP-04. When creating a room,
+            the browser generates a <strong>24-character password</strong> from a 64-character alphabet using
+            <code class="inline-code">crypto.getRandomValues</code> with rejection sampling (≈144 bits of entropy,
+            unambiguous letters/digits plus <code class="inline-code">-</code> and <code class="inline-code">_</code>;
+            the invite modal offers Regenerate / Copy, and the API accepts an optional custom password ≥ 8 chars).
+          </p>
+          <ol class="flow-steps">
+            <li>
+              <strong>Seller.</strong> <code class="inline-code">messenger.inviteToRoom(peer, options)</code> generates
+              the strong password, creates a private room (<code class="inline-code">isPrivate: true</code>) whose
+              kind-30069 offers, answers and signals are AES-256-GCM encrypted with that password, then publishes a
+              kind-4 DM whose NIP-04 plaintext is the <code class="inline-code">RoomInvite</code> JSON. If delivering the
+              DM fails, a newly created room is closed so no orphaned offers remain.
+            </li>
+            <li>
+              <strong>Buyer.</strong> The invite appears in the thread as an invitation card. Clicking <strong>Join private
+              room</strong> (<code class="inline-code">messenger.acceptInvite(invite)</code>) waits briefly for the
+              host's open offers, finds the group with key <code class="inline-code">invite.roomKey</code>, decrypts the
+              offer locally with <code class="inline-code">invite.password</code> and joins with a normal kind-1069
+              answer. The password never touches a relay in plaintext.
+            </li>
+            <li>
+              <strong>Reuse current room.</strong> If the seller is already hosting a private room (created with a known
+              password), the invite modal reuses that room and its password instead of creating a second room. If the
+              current room is public, the modal explains that the seller should close it first (or share the public
+              store room instead).
+            </li>
+          </ol>
+          <CodeBlock :code="inviteSample" language="json" title="RoomInvite JSON + store-linked public room tags" />
+
+          <h3>Seller public rooms under the seller's store name</h3>
+          <p>
+            Store owners can publish a <strong>public</strong> WebRTC room attached to their store
+            (<code class="inline-code">stores.publishPublicRoom(address, options)</code> or the
+            <strong>Publish public room</strong> button in their store detail). The host name is set to the store name,
+            and every public kind-30069 offer slot carries <code class="inline-code">["t", "store-room"]</code> plus
+            <code class="inline-code">["store", storeId]</code> tags (and the matching optional
+            <code class="inline-code">storeId</code> field in the offer payload). The offers feed groups them like any
+            room and exposes <code class="inline-code">RoomGroup.storeId</code>.
+          </p>
+          <ul class="doc-list">
+            <li>
+              <strong>Viewers can join from the store.</strong> The Stores tab shows a live <em>Public room live</em>
+              badge on the store card and a panel in the store detail showing the room title and
+              <em>Hosted by &lt;store name&gt;</em>. Clicking <strong>Join public room</strong> opens the normal Join
+              dialog (no password) and calls <code class="inline-code">stores.joinPublicRoom(address, options)</code>.
+            </li>
+            <li>
+              <strong>Works for encrypted stores too.</strong> A store's id is derivable from its pubkey
+              (<code class="inline-code">store-&lt;pubkey first 16 hex&gt;</code>), so viewers can see and join the public
+              room linked to a private store without unlocking the catalog; the public room's title and host name are
+              public offer data by design.
+            </li>
+            <li>
+              <strong>Lifecycle.</strong> The room is a normal HostRoom: offers renew every 45s with NIP-40 expirations,
+              consumed slots are replaced, and closing the room deletes all open offers via kind 5. When no open offers
+              exist the store card badge/Join action disappears.
+            </li>
+          </ul>
+        </section>
+
+        <!-- ============================ PRICING ============================ -->
+        <section id="pricing" class="doc-section">
+          <h2><Bitcoin :size="20" /> Fiat pricing → BTC settlement</h2>
+          <p>
+            Sellers set product prices in <strong>EUR</strong>, <strong>USD</strong>, <strong>GBP</strong> or
+            <strong>CHF</strong> (per product, with a default per store). Transfers are <strong>always in BTC</strong>:
+            the UI displays the fiat price alongside an approximate BTC amount and satoshi value, computed from the
+            current rate table (units of fiat per 1 BTC). Rates are fetched from CoinGecko in the background
+            (<code class="inline-code">fx.refresh()</code> every 5 minutes) and fall back to conservative built-in
+            rates when offline or rate-limited:
+          </p>
+          <div class="crypto-grid">
+            <div class="crypto-card panel">
+              <span class="crypto-label">EUR fallback</span>
+              <strong>92,000 € / BTC</strong>
+              <span>1 EUR = 1 / rate BTC</span>
+            </div>
+            <div class="crypto-card panel">
+              <span class="crypto-label">USD fallback</span>
+              <strong>100,000 $ / BTC</strong>
+              <span>1 USD = 1 / rate BTC</span>
+            </div>
+            <div class="crypto-card panel">
+              <span class="crypto-label">GBP fallback</span>
+              <strong>78,000 £ / BTC</strong>
+              <span>1 GBP = 1 / rate BTC</span>
+            </div>
+            <div class="crypto-card panel">
+              <span class="crypto-label">CHF fallback</span>
+              <strong>88,000 CHF / BTC</strong>
+              <span>1 CHF = 1 / rate BTC</span>
+            </div>
+          </div>
+          <CodeBlock :code="quickStore" language="js" title="Pricing, locking and cart via window.NostrWebRTC" />
+          <ul class="doc-list">
+            <li>
+              <strong>Conversion helpers.</strong> <code class="inline-code">btcAmount(amount, currency)</code> = amount
+              ÷ rate; <code class="inline-code">satsAmount = Math.round(btc × 1e8)</code>; <code class="inline-code">formatBtc</code>
+              shows up to 8 decimals; <code class="inline-code">formatFiat</code> uses Intl.NumberFormat; the API returns
+              both through <code class="inline-code">fx.convert()</code>.
+            </li>
+            <li>
+              <strong>Payment destinations.</strong> A store has one payment method: <code class="inline-code">lnurl</code>
+              (LNURL or Lightning address string; <code class="inline-code">lightning:&lt;value&gt;</code> URI) or
+              <code class="inline-code">btc</code> (on-chain Bitcoin address; <code class="inline-code">bitcoin:&lt;address&gt;?amount=&lt;btc&gt;</code>
+              URI via <code class="inline-code">paymentUri()</code>). The Cart and store detail display the destination
+              with a copy button; the app never requests keys, creates invoices or broadcasts transactions.
+            </li>
+            <li>
+              <strong>Rate drift.</strong> Displayed BTC amounts are approximate and depend on the client's local rate
+              table at render time; the actual BTC amount due is whatever the buyer and seller agree and send. The order
+              event stores no rate or BTC amount.
+            </li>
+            <li>
+              <strong>Security.</strong> Only publish a public store if you are comfortable exposing your payment
+              destination and catalog to everyone watching the hashtag. Use a private store for confidentiality, and
+              still verify payment/delivery with the counterparty via messages before marking an order paid or handing
+              over goods.
+            </li>
+          </ul>
+        </section>
+
         <!-- ============================ PAYLOADS ============================ -->
         <section id="payloads" class="doc-section">
           <h2><Braces :size="20" /> Payload reference</h2>
           <p>
             Event <code class="inline-code">content</code> is JSON for public events and the encrypted envelope of that
-            JSON for private events. All payloads carry <code class="inline-code">v: 1</code> and a
+            JSON for private events (private rooms, private stores and private store images). Direct messages carry
+            NIP-04 ciphertext instead. All payloads carry <code class="inline-code">v: 1</code> and a
             <code class="inline-code">type</code> discriminator.
           </p>
           <CodeBlock :code="payloadReference" language="ts" title="Payload shapes" />
@@ -1278,16 +2000,19 @@ function onDocsClick(ev: MouseEvent): void {
                 <tr><td>NIP-12 / NIP-24</td><td>Generic hashtag queries on the <code>t</code> tag; <code>subject</code> tag for the public room title.</td></tr>
                 <tr><td>NIP-16</td><td>Ephemeral events in the 20000–29999 range for renegotiation signals.</td></tr>
                 <tr><td>NIP-40</td><td><code>expiration</code> tag on offers and answers as the cleanup backstop.</td></tr>
+                <tr><td>NIP-02</td><td>Kind-3 replaceable contact list with <code>p</code> tags (optional petname in the 4th element) for Messenger contacts.</td></tr>
+                <tr><td>NIP-04</td><td>Kind-4 encrypted direct messages (<code>p</code> recipient, AES-256-CBC content with <code>?iv=</code>) used by Messenger and room invitations.</td></tr>
               </tbody>
             </table>
           </div>
 
           <h3>Relay requirements</h3>
           <ul class="doc-list">
-            <li>Store regular events and parameterized replaceable events (kind 30069) with <code class="inline-code">d</code>-tag replacement.</li>
-            <li>Index single-letter tags used in filters: <code class="inline-code">t</code>, <code class="inline-code">p</code>, <code class="inline-code">e</code>, <code class="inline-code">a</code>.</li>
+            <li>Store regular events and parameterized replaceable events (kinds 30069, 30070, 30071, 30072) with <code class="inline-code">d</code>-tag replacement, and replaceable kinds 3 and 0.</li>
+            <li>Index single-letter tags used in filters: <code class="inline-code">t</code>, <code class="inline-code">p</code>, <code class="inline-code">e</code>, <code class="inline-code">a</code>, and <code class="inline-code">d</code> for on-demand store image queries (<code class="inline-code">#d</code>).</li>
+            <li>Store kind-3 contact lists and kind-4 direct messages and deliver them via <code class="inline-code">authors</code>, <code class="inline-code">#p</code> and <code class="inline-code">#t</code> filters.</li>
             <li>Forward ephemeral events (kind 20069) to live subscriptions without storing them.</li>
-            <li>Process kind-5 deletions for same-author events and honor <code class="inline-code">expiration</code> tags where possible.</li>
+            <li>Process kind-5 deletions for same-author events (offers, answers, stores, images, orders) and honor <code class="inline-code">expiration</code> tags where possible.</li>
           </ul>
           <p>
             The bundled <code class="inline-code">scripts/dev-relay.mjs</code> implements exactly this subset for local
@@ -1315,15 +2040,19 @@ function onDocsClick(ev: MouseEvent): void {
             <li>The host file system lives unencrypted (files base64-encoded) in <code class="inline-code">localStorage</code> under <code class="inline-code">nw.v1.fs.tree</code> / <code class="inline-code">nw.v1.fs.blob.&lt;id&gt;</code>. Base64 is an encoding, not encryption: any script running on the same origin can read it. Only effectively shared files can be requested, and deleted files have their blob keys removed. Guests cannot upload files into the host's system in v1.</li>
             <li>Guests cannot tamper with the shared tree: the host only ever sends metadata to guests and validates every download request against its own file system and effective sharing rules.</li>
             <li>The UI supports one hosted room or one guest session per tab; the API enforces the same and throws a descriptive error otherwise.</li>
+            <li>Store and Messenger caches live in <code class="inline-code">localStorage</code>: <code class="inline-code">nw.v1.store.draft.&lt;pubkey&gt;</code> (payload, images, password for own private auto-unlock), <code class="inline-code">nw.v1.cart.meta.&lt;pubkey&gt;</code> (product snapshot fallback), <code class="inline-code">nw.v1.contacts.&lt;pubkey&gt;</code> and <code class="inline-code">nw.v1.messenger.read.&lt;pubkey&gt;</code>. Treat the browser profile as the trust boundary. Orders and public stores are visible on relays; private store content and NIP-04 DM content are not readable without the password or the private keys.</li>
+            <li>Orders are buyer-authored and unauthenticated reservations: anyone can publish an order naming any store/product, and no funds move in-app. Verify payment and delivery with the counterparty (for example via encrypted Nostr messages) before fulfilling. Store owners must keep their hosting tab open for public rooms; guest invitations require the seller's host tab to remain online while the buyer joins.</li>
+            <li>Room invitation passwords are generated with <code class="inline-code">crypto.getRandomValues</code> (24 chars, ≈144 bits) and delivered inside NIP-04 encrypted DMs. Anyone who obtains the DM plaintext (the invited buyer, or anyone with the seller's/buyer's secret key) can join while an offer slot is open; private offers still expire via NIP-40 if the host disappears.</li>
           </ul>
         </section>
 
         <footer class="docs-foot">
           <CircleCheck :size="15" />
           <span>
-            Protocol <code class="inline-code">nostr-webrtc/1</code> · event kinds 30069 / 1069 / 20069 / 5 · source lives
-            in <code class="inline-code">src/lib/protocol.ts</code>, <code class="inline-code">hostRoom.ts</code> and
-            <code class="inline-code">guestSession.ts</code>.
+            Protocol <code class="inline-code">nostr-webrtc/1</code> · event kinds 30069 / 1069 / 20069 / 5 / 30070 /
+            30071 / 30072 / 3 / 4 · source lives in <code class="inline-code">src/lib/protocol.ts</code>,
+            <code class="inline-code">storeProtocol.ts</code>, <code class="inline-code">messengerProtocol.ts</code>,
+            <code class="inline-code">hostRoom.ts</code> and <code class="inline-code">guestSession.ts</code>.
           </span>
         </footer>
       </main>

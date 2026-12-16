@@ -144,6 +144,8 @@ export interface OfferSummary {
   hostName: string | null
   mode: RoomMode | null
   caps: Caps | null
+  /** Store id for public rooms published under a seller's store (kind 30069 `store` tag). */
+  storeId?: string | null
   createdAt: number
   expiresAt: number | null
   event: import('nostr-tools').Event
@@ -162,6 +164,8 @@ export interface RoomGroup {
   hostName: string | null
   mode: RoomMode | null
   caps: Caps | null
+  /** Store id when the room belongs to a published seller store. */
+  storeId?: string | null
   /** All open single-use slots of this room, best slot first. */
   offers: OfferSummary[]
   /** The slot proposed when joining (latest expiry first). */
@@ -190,6 +194,8 @@ export interface CreateRoomOptions {
   password?: string
   poolSize?: number
   hostName: string
+  /** Attach the public room to a seller store (published in plaintext offer tags/payload). */
+  storeId?: string
 }
 
 export interface JoinOptions {

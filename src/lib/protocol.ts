@@ -29,6 +29,14 @@ export const KINDS = {
   ANSWER: 1069,
   SIGNAL: 20069,
   DELETE: 5,
+  /** Nostr marketplace (see storeProtocol.ts) */
+  STORE: 30070,
+  STORE_IMAGE: 30071,
+  STORE_ORDER: 30072,
+  /** NIP-02 replaceable contact list (messenger contacts) */
+  CONTACTS: 3,
+  /** NIP-04 encrypted direct message */
+  DM: 4,
 } as const
 
 export const MARKERS = {
@@ -68,6 +76,8 @@ export interface OfferPayload {
   hashtag: string
   hostName: string
   caps: Caps
+  /** Optional store id when this public room is published under a seller's store. */
+  storeId?: string
   /** Ordered guest-send slots. The answerer zips these with its audio/video transceivers. */
   guestSlots: SlotName[]
   sdp: SdpData & { type: 'offer' }
@@ -214,6 +224,16 @@ function cleanTitle(value: unknown): string {
   return cleaned || 'Untitled room'
 }
 
+/** Collapse control characters/whitespace and trim to a maximum length. */
+export function cleanText(value: unknown, max: number): string {
+  if (typeof value !== 'string') return ''
+  return value
+    .replace(/[\u0000-\u001f\u007f]/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim()
+    .slice(0, max)
+}
+
 function cleanHashtag(value: unknown): string {
   return normalizeHashtag(typeof value === 'string' ? value : DEFAULT_HASHTAG)
 }
@@ -234,6 +254,13 @@ export function normalizeOfferPayload(p: unknown): OfferPayload {
       if (isSlotName(s) && !slots.includes(s)) slots.push(s)
     }
   }
+  let storeId: string | undefined
+  if (rec.storeId !== undefined && rec.storeId !== null) {
+    if (typeof rec.storeId !== 'string' || !/^[A-Za-z0-9_-]{3,64}$/.test(rec.storeId)) {
+      throw new ProtocolError('Offer has an invalid storeId')
+    }
+    storeId = rec.storeId
+  }
   return {
     v: 1,
     type: 'offer',
@@ -244,6 +271,7 @@ export function normalizeOfferPayload(p: unknown): OfferPayload {
     hashtag: cleanHashtag(rec.hashtag),
     hostName: cleanName(rec.hostName, 'Host'),
     caps,
+    ...(storeId ? { storeId } : {}),
     guestSlots: slots,
     sdp: normalizeSdp(rec.sdp, 'offer') as OfferPayload['sdp'],
     createdAt: typeof rec.createdAt === 'number' && Number.isFinite(rec.createdAt) ? rec.createdAt : Date.now(),
@@ -356,6 +384,10 @@ export async function buildOfferTemplate(payload: OfferPayload, opts: BuildOffer
   if (!opts.isPrivate) {
     tags.push(['t', `mode-${payload.mode}`])
     tags.push(['subject', payload.title])
+    if (payload.storeId) {
+      tags.push(['t', 'store-room'])
+      tags.push(['store', payload.storeId])
+    }
   }
   tags.push(['expiration', String(Math.floor(opts.expirationSec))])
   tags.push(['client', CLIENT_TAG])

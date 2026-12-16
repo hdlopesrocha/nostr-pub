@@ -204,6 +204,7 @@ export class HostRoom extends Emitter<HostRoomEvents> {
   private readonly hashtag: string
   private readonly roomId: string
   private readonly poolSize: number
+  private readonly storeId: string | undefined
 
   private pool = new Map<string, PoolSlot>()
   private peers = new Map<string, HostPeer>()
@@ -240,6 +241,11 @@ export class HostRoom extends Emitter<HostRoomEvents> {
     this.hashtag = normalizeHashtag(nostr.hashtag.value)
     this.roomId = randomId(8)
     this.poolSize = poolSize
+    let storeId: string | undefined
+    if (typeof options.storeId === 'string' && /^[A-Za-z0-9_-]{3,64}$/.test(options.storeId)) {
+      storeId = options.storeId
+    }
+    this.storeId = storeId
 
     this.state = reactive<HostRoomState>({
       status: 'starting',
@@ -463,6 +469,7 @@ export class HostRoom extends Emitter<HostRoomEvents> {
         hashtag: this.hashtag,
         hostName: this.state.hostName,
         caps: { ...this.state.caps },
+        ...(this.storeId ? { storeId: this.storeId } : {}),
         guestSlots: [...guestSlotNames],
         sdp: { type: 'offer', sdp: local.sdp },
         createdAt: Date.now(),

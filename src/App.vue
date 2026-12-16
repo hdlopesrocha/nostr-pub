@@ -1,24 +1,40 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
-import { Antenna, BookOpen, Settings } from '@lucide/vue'
+import { Antenna, BookOpen, MessagesSquare, Settings, ShoppingCart, Store } from '@lucide/vue'
 import ApiDocsView from './components/ApiDocsView.vue'
+import CartView from './components/CartView.vue'
 import CreateRoomModal from './components/CreateRoomModal.vue'
 import GuestSessionView from './components/GuestSessionView.vue'
 import HostRoomView from './components/HostRoomView.vue'
 import JoinModal from './components/JoinModal.vue'
+import MessengerView from './components/MessengerView.vue'
 import OffersView from './components/OffersView.vue'
 import SettingsModal from './components/SettingsModal.vue'
+import StoresView from './components/StoresView.vue'
 import Toasts from './components/Toasts.vue'
 import { app } from './lib/app'
+import { messengerService } from './lib/messengerService'
 import { nostr } from './lib/nostr'
 import { shortNpub } from './lib/protocol'
+import { storeService } from './lib/storeService'
 import type { OfferSummary, RoomGroup } from './lib/types'
 
 app.init()
 
-const route = ref<'offers' | 'api'>(location.hash.startsWith('#/api') ? 'api' : 'offers')
+type Route = 'offers' | 'stores' | 'messenger' | 'cart' | 'api'
+
+function routeFromHash(): Route {
+  const hash = location.hash
+  if (hash.startsWith('#/api')) return 'api'
+  if (hash.startsWith('#/stores')) return 'stores'
+  if (hash.startsWith('#/messenger')) return 'messenger'
+  if (hash.startsWith('#/cart')) return 'cart'
+  return 'offers'
+}
+
+const route = ref<Route>(routeFromHash())
 function onHashChange(): void {
-  route.value = location.hash.startsWith('#/api') ? 'api' : 'offers'
+  route.value = routeFromHash()
 }
 onMounted(() => window.addEventListener('hashchange', onHashChange))
 onBeforeUnmount(() => window.removeEventListener('hashchange', onHashChange))
@@ -31,12 +47,14 @@ const feedLoading = computed(() => app.feed.loading.value)
 const hashtag = computed(() => nostr.hashtag.value)
 const relayCount = computed(() => nostr.relays.value.length)
 const npubShort = computed(() => shortNpub(nostr.npub.value, 10, 5))
+const unreadCount = computed(() => messengerService.totalUnread())
+const cartCount = computed(() => storeService.cartItems().length)
 
 const showCreate = ref(false)
 const showSettings = ref(false)
 const joinTarget = ref<RoomGroup | null>(null)
 
-const showLivePill = computed(() => route.value === 'api' && (!!activeRoom.value || !!activeSession.value))
+const showLivePill = computed(() => route.value !== 'offers' && (!!activeRoom.value || !!activeSession.value))
 const livePillText = computed(() => {
   if (activeRoom.value) {
     return `Hosting · ${activeRoom.value.state.openOffers} open`
@@ -83,6 +101,17 @@ function openJoin(room: RoomGroup): void {
           <a class="nav-tab" :class="{ active: route === 'offers' }" href="#/">
             <Antenna :size="15" /> Offers
           </a>
+          <a class="nav-tab" :class="{ active: route === 'stores' }" href="#/stores">
+            <Store :size="15" /> Stores
+          </a>
+          <a class="nav-tab" :class="{ active: route === 'messenger' }" href="#/messenger">
+            <MessagesSquare :size="15" /> Messenger
+            <span v-if="unreadCount > 0" class="nav-badge">{{ unreadCount }}</span>
+          </a>
+          <a class="nav-tab" :class="{ active: route === 'cart' }" href="#/cart">
+            <ShoppingCart :size="15" /> Cart
+            <span v-if="cartCount > 0" class="nav-badge">{{ cartCount }}</span>
+          </a>
           <a class="nav-tab" :class="{ active: route === 'api' }" href="#/api">
             <BookOpen :size="15" /> API &amp; Protocol
           </a>
@@ -104,6 +133,9 @@ function openJoin(room: RoomGroup): void {
 
     <main class="app-main">
       <ApiDocsView v-if="route === 'api'" />
+      <StoresView v-else-if="route === 'stores'" />
+      <MessengerView v-else-if="route === 'messenger'" />
+      <CartView v-else-if="route === 'cart'" />
       <HostRoomView v-else-if="activeRoom" :room="activeRoom" />
       <GuestSessionView v-else-if="activeSession" :session="activeSession" />
       <OffersView
@@ -123,10 +155,13 @@ function openJoin(room: RoomGroup): void {
         <span class="foot-left">
           <span class="foot-mark">nostr-webrtc/1</span>
           <span class="foot-sep">·</span>
-          <span>kind 30069 offers / 1069 answers / 20069 signals / 5 deletions</span>
+          <span>30069 offers / 30070 stores / 30071 images / 30072 orders / 1069 answers / 4 DMs / 3 contacts / 5 deletes</span>
         </span>
         <span class="foot-right">
           <a href="#/">Offers</a>
+          <a href="#/stores">Stores</a>
+          <a href="#/messenger">Messenger</a>
+          <a href="#/cart">Cart</a>
           <a href="#/api">API &amp; Protocol</a>
           <button type="button" class="foot-link-btn" @click="showSettings = true">Settings</button>
         </span>
@@ -157,8 +192,9 @@ function openJoin(room: RoomGroup): void {
 .topbar-inner {
   display: flex;
   align-items: center;
-  gap: 18px;
+  gap: 14px;
   height: 64px;
+  min-width: 0;
 }
 .brand {
   display: inline-flex;
@@ -196,18 +232,24 @@ function openJoin(room: RoomGroup): void {
   display: flex;
   align-items: center;
   gap: 4px;
-  margin-left: 14px;
+  margin-left: 10px;
   padding: 4px;
   border-radius: 12px;
   border: 1px solid var(--border);
   background: rgba(148, 163, 184, 0.045);
+  min-width: 0;
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+.nav::-webkit-scrollbar {
+  display: none;
 }
 .nav-tab {
   display: inline-flex;
   align-items: center;
-  gap: 7px;
+  gap: 6px;
   height: 32px;
-  padding: 0 12px;
+  padding: 0 10px;
   border-radius: 8px;
   color: var(--muted);
   font-size: 13px;
@@ -225,6 +267,20 @@ function openJoin(room: RoomGroup): void {
   background: rgba(139, 124, 255, 0.17);
   color: #ebe7ff;
   box-shadow: inset 0 0 0 1px rgba(139, 124, 255, 0.28);
+}
+.nav-badge {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 17px;
+  height: 17px;
+  padding: 0 5px;
+  border-radius: 99px;
+  background: var(--accent-grad);
+  color: #06111f;
+  font-size: 10px;
+  font-weight: 800;
+  line-height: 1;
 }
 .topbar-right {
   margin-left: auto;

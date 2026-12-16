@@ -12,6 +12,36 @@ import { FS_LIMIT_BYTES, effectiveSharedNodes, localFs } from './localFs'
 import { nostr } from './nostr'
 import { groupOffersByRoom } from './offers'
 import { KINDS, PROTOCOL_ID, PROTOCOL_VERSION } from './protocol'
+import {
+  storeService,
+  type CartItem,
+  type OrderRecord,
+  type SaveStoreInput,
+  type StoreSummary,
+} from './storeService'
+import {
+  storeAddress,
+  storeIdForPubkey,
+  type OrderStatus,
+  type StorePayload,
+} from './storeProtocol'
+import { messengerService, type MessengerMessage } from './messengerService'
+import {
+  generateStrongPassword,
+  normalizePubkeyInput,
+  normalizeRoomInvite,
+  type RoomInvite,
+} from './messengerProtocol'
+import {
+  btcAmount,
+  formatBtc,
+  formatFiat,
+  formatSats,
+  fx,
+  refreshRates,
+  satsAmount,
+  type FiatCurrency,
+} from './fx'
 import type {
   CreateRoomOptions,
   FsNode,
@@ -21,6 +51,7 @@ import type {
   OfferSummary,
   PublicConfig,
   RoomGroup,
+  RoomMode,
   SlotName,
 } from './types'
 
@@ -266,6 +297,7 @@ export function summarizeOffer(offer: OfferSummary) {
     hostName: offer.hostName,
     mode: offer.mode,
     caps: offer.caps ? { ...offer.caps } : null,
+    storeId: offer.storeId ?? null,
     createdAt: offer.createdAt,
     expiresAt: offer.expiresAt,
     event: offer.event,
@@ -284,12 +316,100 @@ export function summarizeRoom(group: RoomGroup) {
     hostName: group.hostName,
     mode: group.mode,
     caps: group.caps ? { ...group.caps } : null,
+    storeId: group.storeId ?? null,
     openSlots: group.openSlots,
     createdAt: group.createdAt,
     expiresAt: group.expiresAt,
     offerIds: group.offers.map((offer) => offer.offerId),
     offers: group.offers.map(summarizeOffer),
   }
+}
+
+export function summarizeStore(store: StoreSummary) {
+  const payload = storeService.payloadFor(store)
+  return {
+    address: store.address,
+    storeId: store.storeId,
+    pubkey: store.pubkey,
+    npub: store.npub,
+    isMine: store.isMine,
+    isPrivate: store.isPrivate,
+    name: payload?.name ?? store.name,
+    description: payload?.description ?? store.description,
+    productCount: payload ? payload.products.length : store.productCount,
+    unlocked: !!payload,
+    payload: payload ? JSON.parse(JSON.stringify(payload)) : null,
+    eventId: store.eventId,
+    createdAt: store.createdAt,
+    updatedAt: store.updatedAt,
+    event: store.event,
+  }
+}
+
+export function summarizeOrder(order: OrderRecord) {
+  return {
+    address: order.address,
+    orderId: order.orderId,
+    storeId: order.storeId,
+    storePubkey: order.storePubkey,
+    productId: order.productId,
+    status: order.status,
+    buyerName: order.buyerName,
+    buyerPubkey: order.buyerPubkey,
+    buyerNpub: order.buyerNpub,
+    isMine: order.isMine,
+    eventId: order.eventId,
+    createdAt: order.createdAt,
+    updatedAt: order.updatedAt,
+    event: order.event,
+  }
+}
+
+export function summarizeCartItem(item: CartItem) {
+  return {
+    order: summarizeOrder(item.order),
+    storeName: item.storeName,
+    storeNpub: item.storeNpub,
+    productId: item.productId,
+    productName: item.productName,
+    productDescription: item.productDescription,
+    price: item.price,
+    currency: item.currency,
+    payment: item.payment ? { ...item.payment } : null,
+    image: item.image ?? null,
+    payloadUnlocked: item.payloadUnlocked,
+  }
+}
+
+export function summarizeMessage(message: MessengerMessage) {
+  return {
+    id: message.id,
+    peerPubkey: message.peerPubkey,
+    peerNpub: message.peerNpub,
+    fromMe: message.fromMe,
+    kind: message.kind,
+    text: message.text,
+    ...(message.invite ? { invite: { ...message.invite } } : {}),
+    ts: message.ts,
+    status: message.status,
+  }
+}
+
+export interface SaveStoreApiInput {
+  payload: StorePayload
+  images: Record<string, { mime: string; dataUrl: string }>
+  isPrivate: boolean
+  password: string
+  publishedImageIds?: string[]
+}
+
+export interface CreateInviteApiOptions {
+  title?: string
+  mode?: RoomMode
+  caps?: { audio?: boolean; video?: boolean; data?: boolean }
+  poolSize?: number
+  hostName?: string
+  password?: string
 }
 
 function assertConfigEditable(): void {
@@ -383,6 +503,139 @@ export const api = {
   logs: {
     /** Recent relay / protocol log entries, newest first. */
     list: () => nostr.logs.value.map((entry) => ({ ...entry })),
+  },
+
+  /** BTC/fiat reference rates (EUR, USD, GBP, CHF). Transfers always settle in BTC. */
+  fx: {
+    get: () => ({
+      rates: { ...fx.rates },
+      source: fx.source,
+      updatedAt: fx.updatedAt,
+      loading: fx.loading,
+      currencies: ['EUR', 'USD', 'GBP', 'CHF'] as FiatCurrency[],
+    }),
+    refresh: (): Promise<void> => refreshRates(),
+    convert: (amount: number, currency: FiatCurrency) => ({
+      amount,
+      currency,
+      btc: btcAmount(amount, currency),
+      sats: satsAmount(amount, currency),
+      fiatLabel: formatFiat(amount, currency),
+      btcLabel: formatBtc(amount, currency),
+      satsLabel: formatSats(amount, currency),
+    }),
+  },
+
+  /** Nostr marketplace: public or password-encrypted stores, product images, orders/locks. */
+  stores: {
+    list: () => storeService.stores.value.map(summarizeStore),
+    refresh: (): void => storeService.refresh(),
+    get: (address: string) => {
+      const store = storeService.storeByAddress(address)
+      return store ? summarizeStore(store) : null
+    },
+    payload: (address: string): StorePayload | null => {
+      const store = storeService.storeByAddress(address)
+      return store ? storeService.payloadFor(store) : null
+    },
+    /** Decrypt a private store locally with its password; rejects on wrong password. */
+    unlock: async (address: string, password: string): Promise<StorePayload> => {
+      const store = storeService.storeByAddress(address)
+      if (!store) throw new Error('Store not found in the feed')
+      return storeService.unlockStore(store, password)
+    },
+    /** Publish (or replace) this identity's store, uploading referenced images as kind 30071. */
+    save: async (input: SaveStoreApiInput) => {
+      const event = await storeService.saveStore({
+        payload: input.payload,
+        images: input.images,
+        isPrivate: input.isPrivate,
+        password: input.password,
+        publishedImageIds: input.publishedImageIds ?? [],
+      })
+      const address = storeAddress(nostr.pubkey.value, storeIdForPubkey(nostr.pubkey.value))
+      const store = storeService.storeByAddress(address)
+      return { eventId: event.id, address, store: store ? summarizeStore(store) : null }
+    },
+    remove: async (address: string): Promise<void> => {
+      const store = storeService.storeByAddress(address)
+      if (!store) throw new Error('Store not found in the feed')
+      await storeService.deleteOwnStore(store)
+    },
+    orders: () => storeService.orders.value.map(summarizeOrder),
+    cart: () => storeService.cartItems().map(summarizeCartItem),
+    /** Lock one product (adds a kind-30072 order event with status "locked"). */
+    lock: async (address: string, productId: string, buyerName = 'Buyer') => {
+      const store = storeService.storeByAddress(address)
+      if (!store) throw new Error('Store not found in the feed')
+      const payload = storeService.payloadFor(store)
+      if (!payload) throw new Error('Unlock this private store before locking a product')
+      const product = payload.products.find((p) => p.id === productId)
+      if (!product) throw new Error('Product not found in this store')
+      const order = await storeService.lockProduct(store, product, buyerName)
+      return summarizeOrder(order)
+    },
+    setOrderStatus: async (orderId: string, status: OrderStatus) => {
+      const order = storeService.orders.value.find((o) => o.orderId === orderId && o.isMine)
+      if (!order) throw new Error('Order not found among your own orders')
+      return summarizeOrder(await storeService.setOrderStatus(order, status))
+    },
+    removeOrder: async (orderId: string): Promise<void> => {
+      const order = storeService.orders.value.find((o) => o.orderId === orderId && o.isMine)
+      if (!order) throw new Error('Order not found among your own orders')
+      await storeService.removeOrder(order)
+    },
+    /** Live public room for a seller store, if the seller published one. */
+    publicRoom: (address: string) => {
+      const store = storeService.storeByAddress(address)
+      if (!store) return null
+      const room = app.publicRoomForStore(store)
+      return room ? summarizeRoom(room) : null
+    },
+    publishPublicRoom: async (address: string, options: CreateInviteApiOptions = {}): Promise<RoomHandle> => {
+      const room = await app.publishStorePublicRoom(address, options)
+      return new RoomHandle(room)
+    },
+    joinPublicRoom: async (address: string, options: JoinOptions): Promise<SessionHandle> => {
+      const session = await app.joinPublicRoom(address, options)
+      return new SessionHandle(session)
+    },
+  },
+
+  /** NIP-04 encrypted direct messages, contacts and private WebRTC room invitations. */
+  messenger: {
+    contacts: () => messengerService.contacts.value.map((contact) => ({ ...contact })),
+    addContact: async (pubkeyOrNpub: string, name?: string) => ({ ...(await messengerService.addContact(pubkeyOrNpub, name)) }),
+    removeContact: (pubkeyOrNpub: string): Promise<void> => messengerService.removeContact(pubkeyOrNpub),
+    conversations: () =>
+      messengerService.conversations().map((conversation) => ({
+        peerPubkey: conversation.peerPubkey,
+        peerNpub: conversation.peerNpub,
+        name: conversation.name,
+        lastMessage: summarizeMessage(conversation.lastMessage),
+        lastTs: conversation.lastTs,
+        unread: conversation.unread,
+      })),
+    messages: (peerPubkeyOrNpub: string) => {
+      const peer = normalizePubkeyInput(peerPubkeyOrNpub)
+      if (!peer) return []
+      return messengerService.messagesFor(peer).map(summarizeMessage)
+    },
+    sendMessage: async (peerPubkeyOrNpub: string, text: string) =>
+      summarizeMessage(await messengerService.sendMessage(peerPubkeyOrNpub, text)),
+    sendInvite: async (peerPubkeyOrNpub: string, invite: RoomInvite) =>
+      summarizeMessage(await messengerService.sendInvite(peerPubkeyOrNpub, normalizeRoomInvite(invite))),
+    /** Create/reuse a private room with a generated strong password and send the invite via NIP-04 DM. */
+    inviteToRoom: async (peerPubkeyOrNpub: string, options: CreateInviteApiOptions = {}) => {
+      const created = await app.createRoomInvite(peerPubkeyOrNpub, options)
+      return { invite: { ...created.invite }, reusedRoom: created.reusedRoom }
+    },
+    /** Join the private room contained in a received invitation. */
+    acceptInvite: async (
+      invite: RoomInvite,
+      options: { name?: string; tracks?: JoinOptions['tracks'] } = {},
+    ): Promise<SessionHandle> => new SessionHandle(await app.acceptRoomInvite(invite, options)),
+    generatePassword: (length?: number): string => generateStrongPassword(length),
   },
 }
 

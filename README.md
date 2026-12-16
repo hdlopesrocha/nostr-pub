@@ -1,8 +1,10 @@
 # Nostr WebRTC
 
-Serverless WebRTC rooms over Nostr relays — built with **Vue 3 + Vite + TypeScript** and
-[`nostr-tools`](https://github.com/nbd-wtf/nostr-tools). No signaling server, no accounts, no media server: the client
-that creates an offer **becomes the room's server**, publishes single-use WebRTC offers to Nostr and keeps them alive.
+Serverless WebRTC rooms, a Nostr marketplace and an encrypted messenger — built with **Vue 3 + Vite + TypeScript**
+and [`nostr-tools`](https://github.com/nbd-wtf/nostr-tools). No signaling server, no accounts, no payment processor:
+the client that creates a room **becomes the room's server**, stores and orders live on Nostr relays, buyers lock
+products in a cart and settle payment directly in BTC with the seller, and private room invitations travel as NIP-04
+encrypted direct messages.
 
 **Live demo:** <https://hdlopesrocha.github.io/nostr-webrtc/> (built to the `gh-pages` branch).
 
@@ -22,6 +24,34 @@ envelope, flow and the `window.NostrWebRTC` JavaScript API, plus a live console 
 - **Create WebRTC offers** for **data / video / audio** with freely combinable capabilities: video, audio and
   **data (chat + file sharing)** can each be toggled independently (data-only, audio-only, audio + video + data, …, at
   least one capability is required).
+- **Nostr store (marketplace)** — each client/identity can publish a store (`kind 30070`, addressable) from the
+  **Stores** tab: name, description, payment destination (Bitcoin wallet address or Lightning LNURL / Lightning address)
+  and products with prices in **EUR / USD / GBP / CHF**. The UI shows each fiat price with its approximate BTC and
+  satoshi amount from a live rate table (CoinGecko with conservative fallbacks); transfer/settlement is always in
+  **BTC** and happens directly between buyer and seller — the app never holds funds.
+- **Password-encrypted stores + product images** — toggle encryption and set a password to encrypt the whole store
+  payload (and every image) with **AES-256-GCM / PBKDF2-SHA-256**. Product photos are compressed in-browser
+  (WebP/JPEG, ≤ 46,000 data-URL chars) and published as separate addressable `kind 30071` events, fetched on demand with
+  `#d` filters; private store images are encrypted with the store password. Stores are listed in the main **Stores** tab.
+- **Cart & product locks** — clicking **Lock to buy** publishes a buyer-authored addressable order (`kind 30072`,
+  status `locked`); the product appears in the **Cart** tab (with seller, price, BTC/sats approximation and BTC payment
+  details), and in the seller's store view under buyer orders. Buyers mark items **paid** after sending BTC (republishing
+  the order with status `paid`), can cancel locks / remove paid items (NIP-09 deletion), and **Message seller**;
+  sellers can **Message buyer**. Locking reserves a product — no payment happens in-app.
+- **Nostr Messenger tab** — a complete messenger UI on standard Nostr: NIP-02 kind-3 **contacts** (add by npub/hex,
+  optional name, synced via kind-3 and cached locally) and NIP-04 **kind-4 encrypted DMs** (conversations, threads,
+  unread badges, sent/sending/failed status). Messages are encrypted between the two identities; relays only store
+  ciphertext.
+- **Private WebRTC room invitations with generated strong passwords** — in any Messenger thread, **Invite to WebRTC
+  room** creates a password-protected room (or reuses the private room you are already hosting) with a generated
+  24-character strong password (`crypto.getRandomValues`, 64-char unambiguous alphabet) and sends the invite as
+  structured JSON inside a NIP-04 encrypted DM. The buyer clicks **Join private room** in the invitation card; their
+  browser decrypts the host's private offer with the invite password and joins. The password never appears in plaintext
+  on relays.
+- **Public seller rooms under the store name** — sellers can publish a public room linked to their store from the store
+  page (`storeId` + `store-room` tags on the public kind-30069 offers, host name = store name). The room is listed in
+  the Offers feed and pinned on the store detail with a **Join public room** button, even for password-encrypted stores
+  (store ids are derived from pubkeys). Viewers join like any public room — no password.
 - **Public or private rooms** — private rooms encrypt offers, answers and renegotiation signals with
   **AES-256-GCM** using a key derived from the room password via **PBKDF2-SHA-256** (210,000 iterations).
   Private offers leak no title, mode, capabilities, host name or guest name.
@@ -51,9 +81,10 @@ envelope, flow and the `window.NostrWebRTC` JavaScript API, plus a live console 
   - **renew offers** periodically (fresh `created_at`, fresh NIP-40 `expiration`) before they expire,
   - consume answers (`kind 1069`), delete the consumed offer and **immediately re-issue a replacement**,
   - support **multiple guests joining concurrently** (pool size 1–6). Because the feed groups slots into one room
-    card, two guests can answer the same slot at the same moment: the host claims one answer atomically, rejects the
-    other with an ephemeral `answer-rejected` signal, and that guest deletes its rejected answer, waits for the
-    replacement offer and retries another open slot automatically.
+    card, two guests can answer the same slot at the same moment: the host claims one answer atomically, waits a
+    short collision grace period (`collisionMs=400`) while rejecting the other with an ephemeral `answer-rejected`
+    signal (repeated once), and the rejected guest immediately closes its losing peer connection, deletes its rejected
+    answer, waits for the replacement offer and retries another open slot automatically.
 - **Three room modes**:
   - **Send & receive (`duplex`)** — everyone shares; the host relays guest streams so all guests see/hear each other.
   - **Send only (`broadcast`)** — only the host sends media/chat; guests are receive-only.
@@ -103,9 +134,18 @@ work on `http://localhost` / `https://` (WebCrypto and media devices require a s
 | `1069`  | Answer | Regular, stored | Guest | Deleted by guest once connected / on leave or failure, NIP-40 expiry 120 s |
 | `20069` | Signal | Ephemeral (20000–29999), forwarded not stored | Host / Guest | Renegotiation offers and answers, idempotent via `renegId`, retried with fresh event ids |
 | `5`     | Delete | NIP-09 deletion request (author-signed only) | Author | `e` / `a` / `k` tags + `t <hashtag>` so feed subscriptions see removals |
+| `30070` | Store  | Parameterized replaceable (addressable), `d = storeId` (`store-<pubkey16>`) | Seller | Store payload (products, fiat prices, BTC payment LNURL/address). Plaintext JSON for public stores or AES-256-GCM envelope for private stores; replaced on save, deleted via kind 5 |
+| `30071` | Store image | Parameterized replaceable (addressable), `d = imageId` | Seller | One compressed image data URL per event (`{v,type,imageId,mime,dataUrl}`), encrypted when the store is private; fetched on demand by author + `#d`; unreferenced images deleted |
+| `30072` | Order / lock | Parameterized replaceable (addressable), `d = orderId` | Buyer | Buyer-authored order `{orderId, storeId, storePubkey, productId, status: 'locked'|'paid', buyerName, timestamps}` with `p storePubkey` and `a 30070:...`; buyer replaces to mark paid, deletes to cancel/remove |
+| `3`     | Contacts | Replaceable (NIP-02), one per author | Identity owner | Contact list `p` tags (optional petname in 4th element) tagged with the app hashtag; synced on startup and cached locally |
+| `4`     | Direct message | Regular, stored (NIP-04) | Sender | `p` recipient + app hashtag + `nostr-dm`; content is NIP-04 AES-256-CBC ciphertext (`?iv=`) decrypting to text or a `RoomInvite` JSON object |
 
-Every event carries `["t", "<hashtag>"]` and a marker tag (`webrtc-offer`, `webrtc-answer`, `webrtc-signal`).
-Public offers also add `webrtc-public`, `mode-<mode>`, `subject <title>`; private ones only add `webrtc-private`.
+Every event carries `["t", "<hashtag>"]` and a marker tag (`webrtc-offer`, `webrtc-answer`, `webrtc-signal`,
+`nostr-store`, `nostr-store-image`, `nostr-store-order`, `nostr-dm`; private variants add `webrtc-private` /
+`nostr-store-private`). Public offers also add `webrtc-public`, `mode-<mode>`, `subject <title>`; public
+store-linked rooms add `store-room` as a `t` tag and `["store", storeId]` while the offer payload carries the optional
+`storeId`. Private stores encrypt their payload and images; private offers hide their title, mode, capabilities and host
+name.
 
 ```
 Host (browser = server)                     Relays                              Guest
@@ -123,7 +163,11 @@ setRemoteDescription(answer)                ◀───────────
 ```
 
 Read the full specification with JSON examples in the app at **`#/api`** (source of truth for payload shapes lives in
-[`src/lib/protocol.ts`](src/lib/protocol.ts)).
+[`src/lib/protocol.ts`](src/lib/protocol.ts), [`src/lib/storeProtocol.ts`](src/lib/storeProtocol.ts) and
+[`src/lib/messengerProtocol.ts`](src/lib/messengerProtocol.ts)). The API & Protocol page documents every new kind, tag,
+payload, filter, encryption mode, invitation/public-room flow, fiat→BTC pricing helpers and the extended
+`window.NostrWebRTC` methods, and its live console can call `fx.get()`, `stores.list()`, `stores.cart()` and `messenger`
+conversations directly.
 
 ### Room modes
 
@@ -183,11 +227,43 @@ session.sendChat('hello')
 const file = session.snapshot().sharedNodes.find((n) => n.kind === 'file')
 if (file) session.requestFile(file.id)       // host streams it -> browser download
 // session.cancelDownload()
+
+// Stores, BTC pricing & Cart
+const saved = await NostrWebRTC.stores.save({
+  payload: {
+    v: 1, type: 'store', storeId: 'store-' + NostrWebRTC.identity.getPublicKey().slice(0, 16),
+    name: 'Alice Gadgets', description: 'Paid in BTC',
+    payment: { method: 'lnurl', value: 'alice@wallet.example' }, // or { method: 'btc', value: 'bc1q…' }
+    defaultCurrency: 'EUR',
+    products: [{ id: 'prd-1', name: 'USB-C hub', description: 'Seven ports', price: 49.9, currency: 'EUR', images: [] }],
+    createdAt: Date.now(), updatedAt: Date.now(),
+  },
+  images: {}, isPrivate: false, password: '', publishedImageIds: [],
+})
+const fx = NostrWebRTC.fx.convert(49.9, 'EUR')          // { btc, sats, fiatLabel, btcLabel, satsLabel }
+const order = await NostrWebRTC.stores.lock(saved.address, 'prd-1', 'Bob')  // status 'locked'
+await NostrWebRTC.stores.setOrderStatus(order.orderId, 'paid')              // buyer marks paid after sending BTC
+NostrWebRTC.stores.cart()                                                   // locked + paid items with payment details
+await NostrWebRTC.stores.removeOrder(order.orderId)                         // cancel lock / clear completed order
+
+// Messenger, contacts & room invitations
+await NostrWebRTC.messenger.addContact('npub1…', 'Bob Buyer')              // kind 3 contact list
+await NostrWebRTC.messenger.sendMessage('npub1…', 'Your order is ready')    // NIP-04 kind 4 DM
+const { invite } = await NostrWebRTC.messenger.inviteToRoom('npub1…', { title: 'Order handoff', poolSize: 2 })
+// invite contains a generated 24-char strong password; sent encrypted inside the DM.
+// Buyer: await NostrWebRTC.messenger.acceptInvite(invite) joins the private room.
+
+// Seller public room under the store name (viewers join with stores.joinPublicRoom(address, options))
+const publicRoom = await NostrWebRTC.stores.publishPublicRoom(saved.address, { title: 'Alice Gadgets · Live' })
 ```
 
 Also available: `identity.getPublicKey() / getNpub() / exportNsec() / importKey(key)`,
 `config.get() / set(patch)`, `offers.list() / rooms() / subscribe(cb) / refresh()`, `joinRoom(roomKey, options)`,
-`join(offerId, options)`, `room.current()`, `session.current()`, `logs.list()` and app events via `on(event, cb)`. Room handles expose `addFiles / createFolder / renameNode /
+`join(offerId, options)`, `room.current()`, `session.current()`, `logs.list()`, `fx.get() / refresh() / convert()`,
+`stores.list() / get() / payload() / unlock() / save() / remove() / orders() / cart() / lock() / setOrderStatus() /
+removeOrder() / publicRoom() / publishPublicRoom() / joinPublicRoom()`, `messenger.contacts() / addContact() /
+removeContact() / conversations() / messages() / sendMessage() / sendInvite() / inviteToRoom() / acceptInvite() /
+generatePassword()`, and app events via `on(event, cb)`. Room handles expose `addFiles / createFolder / renameNode /
 moveNode / deleteNode / setNodeShared / setAllShared`; session handles expose `requestFile(fileId) /
 cancelDownload()`. `identity`, `relays` and `hashtag` are locked while a room or session is active. See the
 **API & Protocol** page for the complete reference and examples.
@@ -200,7 +276,7 @@ cancelDownload()`. `identity`, `relays` and `hashtag` are locked while a room or
 | `npm run build` | Type-check (`vue-tsc`) and build to `dist/` |
 | `npm run preview` | Preview the production build |
 | `npm run relay` | Start the in-memory dev relay on `ws://127.0.0.1:7777` (`PORT` to override) |
-| `npm test` | Vitest unit tests (crypto, protocol, feed) |
+| `npm test` | Vitest unit tests (crypto, protocol, feed, stores/pricing, messenger) |
 | `npm run test:e2e` | Playwright end-to-end tests (starts relay + Vite automatically) |
 | `npm run typecheck` | `vue-tsc --noEmit` |
 
@@ -208,7 +284,8 @@ cancelDownload()`. `identity`, `relays` and `hashtag` are locked while a room or
 
 `scripts/dev-relay.mjs` implements the relay subset the protocol needs: NIP-01 EVENT/REQ/CLOSE/EOSE/OK, replaceable
 (0, 3, 10000–19999) and addressable (30000–39999) events, ephemeral forwarding (20000–29999), author-checked NIP-09
-deletions, NIP-40 expiration pruning, and `#<tag>` filters. Dev-only HTTP endpoints on the same port:
+deletions, NIP-40 expiration pruning, and `#<tag>` filters (`#t`, `#p`, `#e`, `#a`, `#d`, etc.) — covering stores,
+store images, orders, contact lists and DMs in addition to rooms. Dev-only HTTP endpoints on the same port:
 
 - `GET /stats` — stored event counts, connections, subscriptions
 - `GET /events?kind=30069&t=nostr-webrtc&author=<hex>` — inspect stored events (handy for debugging encryption)
@@ -225,10 +302,14 @@ Defaults: `renewMs=45000`, `offerTtl=150` (seconds), `answerTtl=120` (seconds), 
 ## Testing
 
 - **Unit tests** (`tests/unit`, Vitest): encryption envelope round-trip/tampering, protocol builders/parsers for all
-  four kinds (public + private), tag/filter helpers, the live feed logic (replaceable semantics, author-checked
+  room kinds (public + private), tag/filter helpers, the live feed logic (replaceable semantics, author-checked
   deletions, expirations, hashtag re-subscription), binary file-frame encoding/decoding, shared-tree normalization,
   and the localStorage file system (folders, uploads, unique names, moves/cycles, recursive delete, hierarchical
-  sharing, quota rejection/rollback, reload persistence).
+  sharing, quota rejection/rollback, reload persistence). New suites cover the marketplace protocol (`store.test.ts`:
+  fiat→BTC conversion/formatting/payment URIs, store payload normalization, public/encrypted store + image event
+  builders/parsers, order/lock templates and validation, storeId offer association, cart metadata persistence) and
+  messenger protocol (`messenger.test.ts`: strong password generation, kind-3 contact list build/parse/validation,
+  NIP-04 DM template/peer resolution/encryption roundtrip, RoomInvite normalize/serialize/parse and validation).
 - **E2E tests** (`tests/e2e`, Playwright + `/usr/bin/google-chrome` with fake media devices):
   - `smoke.spec.ts` — public duplex room: feed listing, join, two-way media, chat, cleanup, room close.
   - `rooms.spec.ts` — multi-guest redistribution with track toggles and chat forwarding; private room encryption and
@@ -244,6 +325,17 @@ Defaults: `renewMs=45000`, `offerTtl=150` (seconds), `answerTtl=120` (seconds), 
   - `files.spec.ts` — host file manager (folders, uploads, rename, move, share/hide, delete, localStorage persistence
     across reloads), guests browsing the shared tree without receiving bytes, on-demand binary-exact downloads with
     concurrent guests, private data-only room file sharing + chat, mid-transfer cancel, and the file-system API.
+  - `store.spec.ts` — public store publishing with two products, compressed image upload (`kind 30071`), store/image
+    relay verification, buyer browsing/locking (kind 30072), seller orders view, Cart locked → paid → removed flow with
+    BTC/sats conversion and payment details, message-seller link; password-encrypted store hiding all metadata and
+    image data, wrong-password rejection and unlock/decrypt/image/cart flow.
+  - `messenger.spec.ts` — contacts (kind 3), NIP-04 DMs both ways with ciphertext checks and unread badge, generated
+    strong invite password, private room creation/reuse, encrypted invite DM/card, buyer joining from the invitation
+    and two-way room chat; seller public room under store name (storeId/store-room tags) visible in Offers and under
+    the store, viewer joining from the store page.
+  - `marketplace-api.spec.ts` — programmatic `window.NostrWebRTC` coverage for `fx`, `stores.save/lock/cart/
+    setOrderStatus/removeOrder/remove/unlock`, encrypted store rejection, `messenger.addContact/sendMessage/messages/
+    inviteToRoom/acceptInvite/generatePassword`, and cleanup via the API.
 
 Playwright uses `CHROME_PATH` if set (defaults to `/usr/bin/google-chrome`) and launches Chrome headless with
 `--use-fake-device-for-media-stream --use-fake-ui-for-media-stream`. `webServer` starts the dev relay and Vite on a
@@ -268,11 +360,18 @@ src/
   App.vue                    shell: top bar, hash routing (#/ and #/api), modals, footer
   components/
     OffersView.vue           hero + live offer feed with filters/search/countdowns
+    StoresView.vue           store directory, store detail, unlock, product cards, BTC payment info, seller orders,
+                             public seller room publish/join
+    StoreEditorModal.vue     publish/edit store: BTC payment method, fiat prices, products, compressed images,
+                             store password encryption
+    CartView.vue             locked + paid products, payment details, mark paid, cancel/remove, message seller
+    MessengerView.vue        contacts, conversations, NIP-04 DM threads, invite modal (generated strong password),
+                             invitation cards with join action
     CreateRoomModal.vue      mode, capabilities, pool size, private password
     JoinModal.vue            password unlock, name, initial media selection
     HostRoomView.vue         host workspace: stats, tiles, controls, guest list, chat
     GuestSessionView.vue     guest workspace: connection progress, tiles, controls, chat
-    ApiDocsView.vue          API & protocol reference + live console + relay activity
+    ApiDocsView.vue          API & protocol reference + live console + relay activity (rooms, stores, messenger)
     SettingsModal.vue        identity (npub/nsec/import), relays, hashtag, ICE servers
     MediaTile.vue            video/audio tile bound to a MediaStream
     ChatPanel.vue            chat UI
@@ -280,17 +379,23 @@ src/
     FileManagerModal.vue     host file-manager dialog (FileExplorer + localStorage usage)
     CodeBlock.vue, BaseModal.vue, Toasts.vue
   lib/
-    protocol.ts              kinds, templates, parsers, filters, validation
+    protocol.ts              room kinds, templates, parsers, filters, validation (incl. optional offer storeId)
+    storeProtocol.ts         store/image/order kinds 30070/30071/30072 payloads, templates, parsers, validation
+    storeService.ts          store + order feed, image cache/fetch, drafts, private unlock, cart enrichment
+    fx.ts                    EUR/USD/GBP/CHF → BTC rates (live + fallback), formatting, payment URIs
+    images.ts                client-side image compression for store product photos
+    messengerProtocol.ts     kind-3 contacts, kind-4 DM templates, strong passwords, RoomInvite codec
+    messengerService.ts      DM/contact subscriptions, NIP-04 encrypt/decrypt, unread/read state, invites
     crypto.ts                PBKDF2 + AES-256-GCM envelope helpers
-    nostr.ts                 identity (localStorage nsec), relays, publish/delete/subscribe, logs
+    nostr.ts                 identity (localStorage nsec), relays, publish/delete/subscribe/fetch, NIP-04, logs
     feed.ts                  live offer feed (replaceable semantics, NIP-09, NIP-40)
     hostRoom.ts              offer pool, renewal, answers, peer connections, relay, chat
     guestSession.ts          join flow, answer lifecycle, ephemeral signals, tracks, chat
     webrtc.ts                ICE gathering, media acquisition, ICE server parsing
     files.ts                 file names/sizes, binary chunk framing, shared-tree normalization
     localFs.ts               localStorage-backed virtual file system (folders, files, sharing, quota rollback)
-    app.ts                   shared controller (feed + active room/session)
-    api.ts                   window.NostrWebRTC facade (RoomHandle / SessionHandle)
+    app.ts                   shared controller (feed + active room/session + invites/public rooms)
+    api.ts                   window.NostrWebRTC facade (RoomHandle / SessionHandle / stores / messenger / fx)
     timings.ts, types.ts, ui.ts, emitter.ts
 scripts/dev-relay.mjs        local relay + HTTP inspection endpoints
 tests/unit, tests/e2e        Vitest + Playwright suites
@@ -314,6 +419,20 @@ tests/unit, tests/e2e        Vitest + Playwright suites
 - Chat is text only (max 4,000 characters per message). Files are limited by the host's `localStorage` budget (2 MiB
   total, base64-encoded on disk); guests cannot upload files into the host's file system in this version, and the host
   must keep the room open while guests download.
+- **Marketplace privacy & trust:** public stores expose the catalog, prices, product images and BTC payment
+  destination to anyone reading the hashtag; private stores encrypt the payload/images with the store password but
+  still reveal author, store id, update timing and event sizes. Orders (`kind 30072`) are buyer-authored plaintext
+  reservations: anyone can name any store/product, there is no escrow/arbitration/settlement, and payment is strictly
+  wallet-to-wallet in BTC. Two buyers locking the same product concurrently can both publish orders; the UI disables
+  further locks while any order exists but there is no server arbiter. Treat the browser profile (localStorage drafts,
+  cart metadata, contacts, read state, nsec) as the trust boundary.
+- **Messenger privacy:** NIP-04 encrypts DM content between the two keys but leaves sender/recipient pubkeys,
+  hashtag, timestamps and ciphertext lengths visible to relays, and provides no forward secrecy. Room invitation
+  passwords and titles are protected only by that DM encryption; do not reuse the generated password elsewhere.
+- **Public seller rooms:** the host must keep the hosting tab open. Store-linked public room offers carry the
+  store name, title, mode/caps and `storeId` in plaintext by design (even when the catalog itself is encrypted).
+  Private room invitations require the seller's host tab to remain online while the buyer joins; if the host closes
+  first, invites fail with a clear error (the invites do not create persistent rooms).
 - The UI supports Chromium/Firefox/Safari builds with WebRTC, WebCrypto and `RTCDataChannel`; the automated tests run
   against headless Google Chrome.
 

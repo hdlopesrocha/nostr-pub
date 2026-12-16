@@ -13,6 +13,7 @@ import {
   finalizeEvent,
   generateSecretKey,
   getPublicKey,
+  nip04,
   nip19,
   type Event,
   type EventTemplate,
@@ -269,6 +270,27 @@ export class NostrService {
    * offline relay never blocks signaling. Final delivery counts are logged once
    * every relay has responded.
    */
+  /** NIP-04 encrypt a direct message to a peer public key (hex). */
+  encryptDm(peerPubkey: string, plaintext: string): string {
+    return nip04.encrypt(this.secretKeyHex, peerPubkey, plaintext)
+  }
+
+  /** NIP-04 decrypt a direct message from a peer public key (hex). */
+  decryptDm(peerPubkey: string, content: string): string {
+    return nip04.decrypt(this.secretKeyHex, peerPubkey, content)
+  }
+
+  /** One-shot query (collect stored events until EOSE or timeout). */
+  async fetchEvents(filter: Filter, opts: { timeoutMs?: number } = {}): Promise<Event[]> {
+    const relays = [...this.relays.value]
+    if (!relays.length) return []
+    try {
+      return await this.pool.querySync(relays, filter, { maxWait: opts.timeoutMs ?? 4000 })
+    } catch {
+      return []
+    }
+  }
+
   async publishSigned(event: Event, label: string, _opts: { quiet?: boolean } = {}): Promise<{ ok: number; total: number }> {
     const relays = [...this.relays.value]
     const total = relays.length

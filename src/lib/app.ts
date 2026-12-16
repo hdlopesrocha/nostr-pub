@@ -9,9 +9,19 @@ import { OfferFeed } from './feed'
 import { GuestSession } from './guestSession'
 import { HostRoom } from './hostRoom'
 import { localFs } from './localFs'
-import { nostr, type LogEntry, type NostrService } from './nostr'
+import { LS_KEYS, loadStoredName, nostr, type LogEntry, type NostrService } from './nostr'
 import { groupOffersByRoom, offerRoomKey } from './offers'
-import type { CreateRoomOptions, JoinOptions, OfferSummary } from './types'
+import { loadStoreDraft, storeService, type StoreSummary } from './storeService'
+import { messengerService } from './messengerService'
+import {
+  buildRoomInvite,
+  generateStrongPassword,
+  normalizePubkeyInput,
+  normalizeRoomInvite,
+  type RoomInvite,
+} from './messengerProtocol'
+import { startFx } from './fx'
+import type { CreateRoomOptions, JoinOptions, OfferSummary, RoomGroup, RoomMode } from './types'
 
 export interface AppEvents extends Record<string, (...args: any[]) => void> {
   offers: (offers: OfferSummary[]) => void
@@ -21,11 +31,35 @@ export interface AppEvents extends Record<string, (...args: any[]) => void> {
   log: (entry: LogEntry) => void
 }
 
+export interface CreateInviteOptions {
+  title?: string
+  mode?: RoomMode
+  caps?: { audio?: boolean; video?: boolean; data?: boolean }
+  poolSize?: number
+  hostName?: string
+  password?: string
+}
+
+export interface PublishStorePublicRoomOptions {
+  title?: string
+  mode?: RoomMode
+  caps?: { audio?: boolean; video?: boolean; data?: boolean }
+  poolSize?: number
+}
+
+export interface CreatedInvite {
+  invite: RoomInvite
+  /** True when the invitation reuses the currently hosted private room. */
+  reusedRoom: boolean
+}
+
 export class AppController extends Emitter<AppEvents> {
   readonly nostr: NostrService = nostr
   readonly feed: OfferFeed
   readonly activeRoom = shallowRef<HostRoom | null>(null)
   readonly activeSession = shallowRef<GuestSession | null>(null)
+  /** Password of the active private room (used to build invitations for it). */
+  private activeRoomPassword = ''
   private started = false
 
   constructor() {
@@ -39,8 +73,11 @@ export class AppController extends Emitter<AppEvents> {
     this.started = true
     this.nostr.init()
     localFs.init()
+    if (typeof window !== 'undefined') startFx()
     this.feed.on('offers', (offers) => this.emit('offers', offers))
     this.feed.start()
+    storeService.start()
+    messengerService.start()
     watch(
       () => this.nostr.pubkey.value,
       (pubkey) => this.emit('identity', pubkey),
@@ -59,9 +96,11 @@ export class AppController extends Emitter<AppEvents> {
     if (this.activeSession.value) throw new Error('Leave the current session before hosting a room')
     const room = new HostRoom(this.nostr, options)
     this.activeRoom.value = room
+    this.activeRoomPassword = options.isPrivate ? options.password ?? '' : ''
     room.on('closed', () => {
       if (this.activeRoom.value === room) {
         this.activeRoom.value = null
+        this.activeRoomPassword = ''
         this.emit('room', null)
       }
     })
@@ -71,6 +110,7 @@ export class AppController extends Emitter<AppEvents> {
     } catch (err) {
       if (this.activeRoom.value === room) {
         this.activeRoom.value = null
+        this.activeRoomPassword = ''
         this.emit('room', null)
       }
       await room.close().catch(() => undefined)
@@ -136,6 +176,169 @@ export class AppController extends Emitter<AppEvents> {
   leaveSession(): void {
     const session = this.activeSession.value
     if (session) session.leave()
+  }
+
+  // -------------------------------------------------------------------------
+  // Store public rooms
+  // -------------------------------------------------------------------------
+
+  /** Open public room currently live for a seller store (published under the store name). */
+  publicRoomForStore(store: Pick<StoreSummary, 'pubkey' | 'storeId'>): RoomGroup | null {
+    const group = groupOffersByRoom(this.feed.offers.value).find(
+      (candidate) =>
+        candidate.pubkey === store.pubkey && !candidate.isPrivate && candidate.storeId === store.storeId,
+    )
+    return group ?? null
+  }
+
+  /** Publish a public room under the seller's store name; viewers can join it from the store. */
+  async publishStorePublicRoom(
+    storeAddress: string,
+    options: PublishStorePublicRoomOptions = {},
+  ): Promise<HostRoom> {
+    const store = storeService.storeByAddress(storeAddress)
+    if (!store) throw new Error('Store not found in the feed')
+    if (!store.isMine) throw new Error('Only the store owner can publish its public room')
+    const payload = storeService.payloadFor(store) ?? loadStoreDraft(store.pubkey)?.payload ?? null
+    const sellerName = (payload?.name ?? store.name).trim().slice(0, 32) || 'Seller'
+    const title =
+      (options.title ?? '').replace(/\s+/g, ' ').trim().slice(0, 80) || `${sellerName} · Public room`
+    const caps = {
+      audio: options.caps?.audio !== false,
+      video: options.caps?.video !== false,
+      data: options.caps?.data !== false,
+    }
+    return this.createRoom({
+      title,
+      mode: options.mode ?? 'duplex',
+      caps,
+      isPrivate: false,
+      poolSize: Math.min(6, Math.max(1, Math.floor(Number(options.poolSize) || 3))),
+      hostName: sellerName,
+      storeId: store.storeId,
+    })
+  }
+
+  /** Join the live public room of a seller store (no password). */
+  async joinPublicRoom(storeAddress: string, options: JoinOptions): Promise<GuestSession> {
+    this.assertCanJoin()
+    const store = storeService.storeByAddress(storeAddress)
+    if (!store) throw new Error('Store not found in the feed')
+    const room = this.publicRoomForStore(store)
+    if (!room) throw new Error('This seller has no live public room right now')
+    if (room.isMine) throw new Error('You cannot join your own public room')
+    return this.joinRoom(room.key, options)
+  }
+
+  // -------------------------------------------------------------------------
+  // Messenger room invitations
+  // -------------------------------------------------------------------------
+
+  /**
+   * Invite a buyer/peer to a private WebRTC room via an encrypted Nostr DM.
+   * Reuses the currently hosted private room, or creates a new private room
+   * with a generated strong password when idle.
+   */
+  async createRoomInvite(peerInput: string, options: CreateInviteOptions = {}): Promise<CreatedInvite> {
+    const peer = normalizePubkeyInput(peerInput)
+    if (!peer) throw new Error('Enter a valid buyer npub1… or hex public key')
+    const hostPubkey = this.nostr.pubkey.value
+    if (!hostPubkey) throw new Error('No Nostr identity available')
+    if (peer === hostPubkey) throw new Error('You cannot invite yourself to a room')
+    if (this.activeSession.value) {
+      throw new Error('Leave your current guest session before inviting someone to a room')
+    }
+
+    let invite: RoomInvite
+    let reusedRoom = false
+    if (this.activeRoom.value) {
+      const room = this.activeRoom.value
+      if (!room.state.isPrivate || !this.activeRoomPassword) {
+        throw new Error('Your current room is public. Close it to create a password-protected invite room.')
+      }
+      reusedRoom = true
+      invite = buildRoomInvite({
+        roomId: room.state.roomId,
+        hostPubkey,
+        hostName: room.state.hostName,
+        title: room.state.title,
+        password: this.activeRoomPassword,
+      })
+    } else {
+      const caps = {
+        audio: options.caps?.audio !== false,
+        video: options.caps?.video !== false,
+        data: options.caps?.data !== false,
+      }
+      if (!caps.audio && !caps.video && !caps.data) {
+        throw new Error('Enable at least one capability — video, audio or data (chat + files)')
+      }
+      const password =
+        typeof options.password === 'string' && options.password.trim().length >= 8
+          ? options.password.trim()
+          : generateStrongPassword()
+      const hostName =
+        (options.hostName ?? '').trim().slice(0, 32) || loadStoredName(LS_KEYS.hostName, 'Host') || 'Host'
+      const title = (options.title ?? '').replace(/\s+/g, ' ').trim().slice(0, 80) || 'Private room'
+      const room = await this.createRoom({
+        title,
+        mode: options.mode ?? 'duplex',
+        caps,
+        isPrivate: true,
+        password,
+        poolSize: Math.min(6, Math.max(1, Math.floor(Number(options.poolSize) || 2))),
+        hostName,
+      })
+      invite = buildRoomInvite({
+        roomId: room.state.roomId,
+        hostPubkey,
+        hostName: room.state.hostName,
+        title: room.state.title,
+        password,
+      })
+    }
+
+    try {
+      await messengerService.sendInvite(peer, invite)
+    } catch (err) {
+      if (!reusedRoom) await this.closeRoom().catch(() => undefined)
+      throw err
+    }
+    return { invite, reusedRoom }
+  }
+
+  /**
+   * Join a private room from a received invitation. Waits briefly for the
+   * host's open offer slots to arrive in the live feed, then joins with the
+   * invitation password.
+   */
+  async acceptRoomInvite(
+    inviteInput: RoomInvite,
+    options: { name?: string; tracks?: JoinOptions['tracks'] } = {},
+  ): Promise<GuestSession> {
+    const invite = normalizeRoomInvite(inviteInput)
+    this.assertCanJoin()
+    const findGroup = (): RoomGroup | undefined =>
+      groupOffersByRoom(this.feed.offers.value).find((candidate) => candidate.key === invite.roomKey)
+    let group = findGroup()
+    if (!group) {
+      const deadline = Date.now() + 5000
+      while (!group && Date.now() < deadline) {
+        await new Promise((resolve) => setTimeout(resolve, 100))
+        group = findGroup()
+      }
+    }
+    if (!group) {
+      throw new Error('Room offers are not live yet — ask the seller to keep the room open and try again')
+    }
+    if (group.isMine) throw new Error('You cannot join your own invited room')
+    const name =
+      (options.name ?? '').trim().slice(0, 32) || loadStoredName(LS_KEYS.guestName, 'Guest') || 'Guest'
+    return this.joinRoom(invite.roomKey, {
+      name,
+      password: invite.password,
+      tracks: options.tracks ?? { mic: false, cam: false, screen: false },
+    })
   }
 }
 

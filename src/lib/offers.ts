@@ -58,6 +58,7 @@ export function groupOffersByRoom(offers: OfferSummary[]): RoomGroup[] {
       hostName: primary.hostName,
       mode: primary.mode,
       caps: primary.caps,
+      storeId: primary.storeId ?? null,
       offers: sorted,
       primary,
       openSlots: sorted.length,
