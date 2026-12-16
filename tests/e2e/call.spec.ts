@@ -28,7 +28,7 @@ test.describe('Call mode', () => {
     await callee.page.evaluate(async (npub) => {
       await window.NostrWebRTC.messenger.addContact(npub, 'Alice')
     }, callerNpub)
-    await expect(callee.page.locator('.nav-tab', { hasText: 'Offers' })).toHaveClass(/active/)
+    await expect(callee.page.locator('.nav-tab', { hasText: 'P2P' })).toHaveClass(/active/)
 
     // Caller starts a video call from the thread header.
     await caller.page.locator('.call-video-btn').click()

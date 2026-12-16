@@ -11,6 +11,7 @@ import {
   LoaderCircle,
   LockKeyhole,
   LogIn,
+  MapPin,
   MessageSquare,
   MessagesSquare,
   Phone,
@@ -25,12 +26,15 @@ import {
   Mic,
 } from '@lucide/vue'
 import BaseModal from './BaseModal.vue'
+import OsmMap from './OsmMap.vue'
 import { app } from '../lib/app'
 import {
   messengerService,
   type ContactRecord,
   type MessengerMessage,
 } from '../lib/messengerService'
+import { liveLocationManager } from '../lib/liveLocation'
+import { formatCoords } from '../lib/geo'
 import {
   contactNpub,
   generateStrongPassword,
@@ -70,6 +74,7 @@ const activePeer = ref(peerFromLocation())
 const draft = ref('')
 const sending = ref(false)
 const startingCall = ref(false)
+const locationStarting = ref(false)
 const threadEl = ref<HTMLElement | null>(null)
 const peerActionError = ref('')
 
@@ -84,6 +89,8 @@ const activeName = computed(() =>
   activePeer.value ? messengerService.contactDisplayName(activePeer.value) : '',
 )
 const threadMessages = computed(() => (activePeer.value ? messengerService.messagesFor(activePeer.value) : []))
+const sharingLocation = computed(() => (activePeer.value ? liveLocationManager.isSharing(activePeer.value) : false))
+const activeLocationShare = computed(() => (activePeer.value ? liveLocationManager.shareFor(activePeer.value) : null))
 
 const joiningInviteId = ref('')
 
@@ -134,6 +141,25 @@ function formatClock(ts: number): string {
   } catch {
     return ''
   }
+}
+
+function formatLocationTime(ts: number): string {
+  try {
+    return new Date(ts).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' })
+  } catch {
+    return ''
+  }
+}
+
+function locationPoints(location: { lat: number; lng: number; label?: string }, fromMe: boolean) {
+  return [
+    {
+      lat: location.lat,
+      lng: location.lng,
+      label: location.label || (fromMe ? 'Your live location' : 'Live location'),
+      kind: fromMe ? ('user' as const) : ('primary' as const),
+    },
+  ]
 }
 
 function formatListTime(ts: number): string {
@@ -287,6 +313,33 @@ async function startCall(media: 'audio' | 'video'): Promise<void> {
   } finally {
     startingCall.value = false
   }
+}
+
+async function toggleLocationShare(): Promise<void> {
+  const peer = activePeer.value
+  if (!peer || locationStarting.value) return
+  peerActionError.value = ''
+  locationStarting.value = true
+  try {
+    if (liveLocationManager.isSharing(peer)) {
+      await liveLocationManager.stop(peer)
+      toast('Live location sharing stopped', 'info')
+    } else {
+      await liveLocationManager.start(peer)
+      toast('Sharing your live location in this encrypted chat', 'success')
+      scrollThread()
+    }
+  } catch (err) {
+    peerActionError.value = describeError(err)
+    toast(describeError(err), 'error')
+  } finally {
+    locationStarting.value = false
+  }
+}
+
+function stopLocationShare(): void {
+  if (!activePeer.value || locationStarting.value) return
+  void toggleLocationShare()
 }
 
 function openInviteModal(): void {
@@ -526,12 +579,18 @@ async function joinInvite(message: MessengerMessage): Promise<void> {
                 </span>
                 <span class="item-text">
                   <strong>{{ conversation.name }}</strong>
-                  <small :class="{ 'invite-preview': conversation.lastMessage.kind === 'invite' }">
+                  <small
+                    :class="{
+                      'invite-preview': conversation.lastMessage.kind === 'invite',
+                      'location-preview': conversation.lastMessage.kind === 'location',
+                    }"
+                  >
                     <component
                       v-if="conversation.lastMessage.kind === 'invite'"
                       :is="conversation.lastMessage.invite?.purpose === 'call' ? Phone : LockKeyhole"
                       :size="11"
                     />
+                    <MapPin v-if="conversation.lastMessage.kind === 'location'" :size="11" />
                     {{ previewFor(conversation.lastMessage) }}
                   </small>
                 </span>
@@ -595,6 +654,19 @@ async function joinInvite(message: MessengerMessage): Promise<void> {
                 >
                   <Video :size="14" /> Video call
                 </button>
+                <button
+                  type="button"
+                  class="btn btn-sm share-location-btn"
+                  :class="sharingLocation ? 'btn-primary is-on' : 'btn-soft'"
+                  :disabled="locationStarting"
+                  data-testid="share-location-btn"
+                  :title="sharingLocation ? 'Stop sharing your live location' : 'Share your live location in real time (encrypted NIP-04 DM)'"
+                  @click="toggleLocationShare"
+                >
+                  <LoaderCircle v-if="locationStarting" :size="14" class="spin" />
+                  <MapPin v-else :size="14" />
+                  {{ locationStarting ? 'Locating…' : sharingLocation ? 'Stop live location' : 'Share live location' }}
+                </button>
                 <button type="button" class="btn btn-soft btn-sm invite-btn" @click="openInviteModal">
                   <Radio :size="14" /> Invite to WebRTC room
                 </button>
@@ -611,13 +683,17 @@ async function joinInvite(message: MessengerMessage): Promise<void> {
                 <span class="thread-intro-icon"><KeyRound :size="22" /></span>
                 <h4>No messages with {{ activeName }} yet</h4>
                 <p>
-                  Say hello or invite them to a private WebRTC room — the invitation and its generated strong password
-                  travel encrypted inside the DM.
+                  Say hello, share your live location in real time, or invite them to a private WebRTC room — every
+                  message and update travels encrypted inside NIP-04 DMs.
                 </p>
               </div>
               <div
                 v-for="message in threadMessages"
-                :key="message.id"
+                :key="
+                  message.kind === 'location' && message.location
+                    ? `loc-${message.fromMe ? 'self' : 'peer'}-${message.location.sessionId}`
+                    : message.id
+                "
                 class="msg-row"
                 :class="{ self: message.fromMe }"
               >
@@ -688,6 +764,69 @@ async function joinInvite(message: MessengerMessage): Promise<void> {
                         <Check :size="12" />
                         {{ message.invite.purpose === 'call' ? 'Call invitation sent' : 'Invitation sent' }}
                       </span>
+                    </div>
+                  </div>
+
+                  <div
+                    v-else-if="message.kind === 'location' && message.location"
+                    class="location-card"
+                    :class="{ ended: !message.location.active, self: message.fromMe }"
+                    data-testid="location-card"
+                    :data-session-id="message.location.sessionId"
+                    :data-active="String(message.location.active)"
+                    :data-lat="message.location.lat"
+                    :data-lng="message.location.lng"
+                  >
+                    <div class="location-card-head">
+                      <span class="location-icon"><MapPin :size="16" /></span>
+                      <div class="location-title">
+                        <strong>
+                          {{
+                            message.location.active
+                              ? message.fromMe
+                                ? 'You are sharing live location'
+                                : `${activeName} is sharing live location`
+                              : 'Live location ended'
+                          }}
+                        </strong>
+                        <span class="location-status">
+                          <template v-if="message.location.active">
+                            <span class="location-live-dot"></span> Live · updates in real time
+                          </template>
+                          <template v-else>Sharing stopped</template>
+                          · {{ formatLocationTime(message.location.updatedAt) }}
+                        </span>
+                      </div>
+                      <span v-if="message.location.active" class="badge badge-green">
+                        <span class="location-live-dot"></span> Live
+                      </span>
+                      <span v-else class="badge">Ended</span>
+                    </div>
+                    <div class="location-map-holder" data-testid="location-map">
+                      <OsmMap
+                        :points="locationPoints(message.location, message.fromMe)"
+                        :fit="true"
+                        height="190px"
+                        :aria-label="`OpenStreetMap live location shared by ${message.fromMe ? 'you' : activeName}`"
+                      />
+                    </div>
+                    <div class="location-meta">
+                      <span class="mono">{{ formatCoords(message.location) }}</span>
+                      <span v-if="message.location.accuracy !== undefined" class="mono">
+                        ±{{ Math.round(message.location.accuracy) }} m
+                      </span>
+                      <span v-if="message.location.label">{{ message.location.label }}</span>
+                    </div>
+                    <div v-if="message.fromMe && message.location.active" class="location-actions">
+                      <button
+                        type="button"
+                        class="btn btn-outline btn-sm"
+                        data-testid="location-card-stop-btn"
+                        :disabled="locationStarting"
+                        @click="stopLocationShare"
+                      >
+                        <CircleX :size="14" /> Stop sharing
+                      </button>
                     </div>
                   </div>
 
@@ -824,7 +963,7 @@ async function joinInvite(message: MessengerMessage): Promise<void> {
             </button>
           </div>
           <p class="field-hint">
-            Creates an invite-only private WebRTC room (never listed in WebRTC rooms): offers, answers and signals are
+            Creates an invite-only private WebRTC room (never listed in WebRTC rooms): P2P offers, answers and signals are
             encrypted with AES-256-GCM using a key derived from this password (PBKDF2-SHA-256). Only the invitee
             receives the password, inside the NIP-04 encrypted DM.
           </p>
@@ -1091,6 +1230,9 @@ async function joinInvite(message: MessengerMessage): Promise<void> {
 .item-text small.invite-preview {
   color: #c4b5fd;
 }
+.item-text small.location-preview {
+  color: #99f6e4;
+}
 .item-side {
   display: flex;
   flex-direction: column;
@@ -1350,6 +1492,98 @@ async function joinInvite(message: MessengerMessage): Promise<void> {
   align-items: center;
   gap: 8px;
   padding-top: 3px;
+}
+.location-preview {
+  color: #99f6e4;
+}
+.location-card {
+  display: flex;
+  flex-direction: column;
+  gap: 9px;
+  width: min(390px, 100%);
+  padding: 12px;
+  border-radius: 15px;
+  border: 1px solid rgba(34, 211, 238, 0.32);
+  background:
+    radial-gradient(120% 90% at 0% 0%, rgba(34, 211, 238, 0.12), transparent 55%),
+    rgba(12, 20, 36, 0.88);
+}
+.location-card.ended {
+  border-color: var(--border);
+  background: rgba(12, 20, 36, 0.72);
+  opacity: 0.92;
+}
+.location-card-head {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+}
+.location-icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 34px;
+  height: 34px;
+  border-radius: 10px;
+  background: rgba(34, 211, 238, 0.16);
+  color: #a5f3fc;
+  flex: none;
+}
+.location-card.ended .location-icon {
+  background: rgba(148, 163, 184, 0.12);
+  color: var(--muted);
+}
+.location-title {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  min-width: 0;
+  flex: 1;
+}
+.location-title strong {
+  font-size: 12.5px;
+  font-weight: 700;
+}
+.location-status {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  flex-wrap: wrap;
+  font-size: 10.5px;
+  color: var(--muted);
+}
+.location-live-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--green);
+  box-shadow: 0 0 0 3px rgba(52, 211, 153, 0.16);
+  display: inline-block;
+  animation: locPulse 1.8s ease-in-out infinite;
+}
+@keyframes locPulse {
+  50% {
+    box-shadow: 0 0 0 5px rgba(52, 211, 153, 0.05);
+  }
+}
+.location-map-holder {
+  border-radius: 12px;
+  overflow: hidden;
+}
+.location-meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  font-size: 11px;
+  color: var(--muted);
+}
+.location-actions {
+  display: flex;
+  justify-content: flex-end;
+}
+.share-location-btn.is-on {
+  box-shadow: 0 0 0 2px rgba(52, 211, 153, 0.25);
 }
 .composer {
   display: flex;

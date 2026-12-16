@@ -33,6 +33,7 @@ import FileManagerModal from './FileManagerModal.vue'
 import MediaTile from './MediaTile.vue'
 import { formatBytes, percentOf } from '../lib/files'
 import type { HostRoom } from '../lib/hostRoom'
+import type { LocationShareData } from '../lib/geo'
 import { FS_LIMIT_BYTES, effectiveSharedNodes, localFs } from '../lib/localFs'
 import { shortNpub } from '../lib/protocol'
 import { MODE_LABELS, type RoomMode, type SlotName } from '../lib/types'
@@ -114,12 +115,16 @@ function sendChat(text: string): void {
   props.room.sendChat(text)
 }
 
+function sendLocation(location: LocationShareData): void {
+  props.room.sendLocation(location)
+}
+
 async function closeRoom(): Promise<void> {
   await props.room.close()
 }
 
 async function copyInvite(): Promise<void> {
-  const text = `Join my Nostr WebRTC room “${state.title}” — open the Nostr WebRTC app and look for #${state.hashtag} (room ${state.roomId}).${state.isPrivate ? ' Ask me for the password.' : ''}`
+  const text = `Join my P2P room “${state.title}” on Nostr Hall — look for #${state.hashtag} (room ${state.roomId}).${state.isPrivate ? ' Ask me for the password.' : ''}`
   try {
     await navigator.clipboard.writeText(text)
   } catch {
@@ -152,11 +157,11 @@ async function copyInvite(): Promise<void> {
 
       <div class="ws-stats">
         <div class="stat-box">
-          <span class="stat-label"><RefreshCw :size="11" /> Open offers</span>
+          <span class="stat-label"><RefreshCw :size="11" /> Open P2P slots</span>
           <span class="stat-value" data-testid="host-open-offers">{{ state.openOffers }}<small>/{{ state.poolSize }}</small></span>
           <span class="stat-sub">
             <LoaderCircle v-if="state.publishingOffers > 0" :size="10" class="spin" />
-            {{ state.publishingOffers > 0 ? `publishing ${state.publishingOffers}…` : 'single-use slots' }}
+            {{ state.publishingOffers > 0 ? `publishing ${state.publishingOffers} P2P…` : 'single-use slots' }}
           </span>
         </div>
         <div class="stat-box">
@@ -174,7 +179,7 @@ async function copyInvite(): Promise<void> {
 
     <div v-if="state.status === 'starting'" class="banner banner-info">
       <LoaderCircle :size="16" class="spin" />
-      <span>Publishing your first offers to Nostr relays. This usually takes a couple of seconds…</span>
+      <span>Publishing your first P2P slots to Nostr relays. This usually takes a couple of seconds…</span>
     </div>
 
     <div class="ws-grid">
@@ -254,7 +259,7 @@ async function copyInvite(): Promise<void> {
             <span class="count-pill">{{ state.peers.length }}</span>
           </header>
           <div v-if="!state.peers.length" class="peers-empty">
-            Waiting for guests. Your offers are listed under <code class="inline-code">#{{ state.hashtag }}</code> and
+            Waiting for guests. Your P2P room slots are listed under <code class="inline-code">#{{ state.hashtag }}</code> and
             renew automatically.
           </div>
           <ul v-else class="peers-list">
@@ -309,7 +314,7 @@ async function copyInvite(): Promise<void> {
           </div>
         </section>
 
-        <ChatPanel v-if="state.caps.data" :messages="state.messages" @send="sendChat" />
+        <ChatPanel v-if="state.caps.data" :messages="state.messages" @send="sendChat" @location="sendLocation" />
 
         <section v-else class="panel data-off">
           <Info :size="15" />

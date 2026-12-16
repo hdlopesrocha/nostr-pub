@@ -34,7 +34,7 @@ export async function relayStats(request: APIRequestContext): Promise<{ events: 
   return (await res.json()) as { events: number; byKind: Record<string, number> }
 }
 
-export async function newClient(browser: Browser, query: string = FAST): Promise<Client> {
+export async function newClient(browser: Browser, query: string = FAST, hash: string = '#/p2p'): Promise<Client> {
   const context = await browser.newContext()
   await context.addInitScript(() => {
     try {
@@ -50,7 +50,7 @@ export async function newClient(browser: Browser, query: string = FAST): Promise
   page.on('console', (msg) => {
     if (msg.type() === 'error') errors.push(`console: ${msg.text()}`)
   })
-  await page.goto(`/${query}`)
+  await page.goto(`/${query}${hash}`)
   await page.waitForSelector('.topbar')
   return { context, page, errors }
 }

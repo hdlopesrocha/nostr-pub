@@ -1,20 +1,24 @@
-# Nostr WebRTC
+# Nostr Hall
 
-Serverless WebRTC rooms, a Nostr marketplace and an encrypted messenger — built with **Vue 3 + Vite + TypeScript**
-and [`nostr-tools`](https://github.com/nbd-wtf/nostr-tools). No signaling server, no accounts, no payment processor:
-the client that creates a room **becomes the room's server**, stores and orders live on Nostr relays, buyers lock
-products in a cart and settle payment directly in BTC with the seller, a complete self-custodial 2-of-2 Bitcoin escrow
-payment system coordinates checkout/release/refund over Nostr, private room invitations travel as NIP-04 encrypted direct
-messages, and a 1:1 call mode rings an online Nostr contact with a dedicated call screen.
+Nostr Hall is a serverless P2P WebRTC, marketplace and encrypted messenger app — built with **Vue 3 + Vite +
+TypeScript** and [`nostr-tools`](https://github.com/nbd-wtf/nostr-tools). No signaling server, no accounts, no payment
+processor: the client that creates a P2P room **becomes the room's server**, stores and orders live on Nostr relays,
+buyers search every store's products by category or distance, lock products in a cart and settle payment directly in
+BTC with the seller, a complete self-custodial 2-of-2 Bitcoin escrow payment system coordinates checkout/release/refund
+over Nostr, private room invitations travel as NIP-04 encrypted direct messages, a 1:1 call mode rings an online Nostr
+contact with a dedicated call screen, and both Messenger peers can share their current location in real time in chat.
+The app was renamed from Nostr WebRTC: the main page (`#/`) links every tab, the old Offers tab is now **P2P**, and
+`window.NostrHall` is an alias of the backwards-compatible `window.NostrWebRTC` API.
 
 **Live demo:** <https://hdlopesrocha.github.io/nostr-webrtc/> (built to the `gh-pages` branch).
 
-The app includes a complete **API & Protocol** page (`#/api`) that documents every event kind, tag, encryption
-envelope, flow and the `window.NostrWebRTC` JavaScript API, plus a live console that evaluates real API calls.
+The app includes a complete **API & Protocol** page (`#/api`) that documents every event kind, tag, payload, encryption
+envelope, flow and the `window.NostrHall` (`window.NostrWebRTC`) JavaScript API, plus a live console that evaluates real
+API calls.
 
-| Open offers feed | Guest workspace with shared files |
+| P2P rooms feed | Guest workspace with shared files |
 | --- | --- |
-| ![Offers feed](docs/screenshot-offers.png) | ![Guest workspace](docs/screenshot-guest-room.png) |
+| ![P2P rooms feed](docs/screenshot-offers.png) | ![Guest workspace](docs/screenshot-guest-room.png) |
 | **Host workspace** | **File manager (localStorage folder explorer)** |
 | ![Host workspace](docs/screenshot-room.png) | ![File manager](docs/screenshot-files.png) |
 | **API & Protocol page** | **Create room** |
@@ -22,14 +26,43 @@ envelope, flow and the `window.NostrWebRTC` JavaScript API, plus a live console 
 
 ## Features
 
-- **Create WebRTC offers** for **data / video / audio** with freely combinable capabilities: video, audio and
+- **Nostr Hall main page & P2P rename** — the root route (`#/`) is a dashboard with cards linking every tab
+  (**P2P**, **Stores**, **Products**, **Messenger**, **Cart**, **API & Protocol**), live counts (open P2P rooms,
+  stores, products, unread messages, cart items) and previews of recent products, live P2P rooms and stores. The old
+  **Offers** tab is named **P2P** throughout the UI; the application is branded **Nostr Hall** (protocol identifier
+  remains `nostr-webrtc/1` for wire compatibility, and `window.NostrHall` aliases `window.NostrWebRTC`).
+- **Product catalog across all stores** — a dedicated **Products** tab aggregates every product from every public
+  store and every private store unlocked in this browser. Full-text search covers product names/descriptions,
+  categories, store names/npubs and location labels; category chips group results; sorting switches between **Most
+  recent** (`product.createdAt`, falling back to store update time) and **Nearest to me** (haversine distance from a
+  reference location). Reference location comes from browser geolocation (**Use my location**) or manual lat/lng and
+  persists locally (`nw.v1.geo.user`). Products from stores without a GPS location are listed after located stores.
+  The JS API exposes `stores.products(options)` and `stores.categories(query?)`.
+- **Categories & OpenStreetMap store locations** — every product has a `category` (free-form, suggestions like
+  Electronics / Clothing & Apparel / Home & Garden / Books & Media / Other) and `createdAt`. Stores can publish an
+  optional arbitrary GPS `location { lat, lng, label }`, set in the store editor on an interactive **OpenStreetMap**
+  (Leaflet) map: click the map or drag the marker, search a place/address via Nominatim, use browser geolocation, or
+  type coordinates manually. Store detail renders the saved point on an OSM map with an “Open in OSM” link, and store
+  cards show the location label/coordinates. Public store locations are public relay data; private stores encrypt them
+  with the catalog.
+- **Live location sharing in chat (both peers)** — in any Messenger thread, either peer (or both simultaneously) can
+  click **Share live location**. The browser watches geolocation and streams encrypted NIP-04 `live-location` DMs
+  (`{ lat, lng, accuracy, label, active, updatedAt, sessionId }`); the chat shows one updating OpenStreetMap card per
+  sender/session, with coordinates, accuracy, timestamp and a **Stop sharing** control. Updates are throttled by
+  distance/time (`?locMs=`, default 5 s) plus a heartbeat, and stopping sends `active: false`. Programmatic
+  `location.start/stop/sharing` and `messenger.sendLocation/stopLocation` APIs are available. The same real-time map
+  cards also work in **P2P room chat** for host and guests via `chat-location` WebRTC data-channel frames (no Nostr
+  events or relay metadata; host relays guest updates to others in duplex/relay modes) with the **Share location**
+  button in Chat and `room.sendLocation` / `session.sendLocation` handles.
+- **Create P2P WebRTC offers** for **data / video / audio** with freely combinable capabilities: video, audio and
   **data (chat + file sharing)** can each be toggled independently (data-only, audio-only, audio + video + data, …, at
   least one capability is required).
 - **Nostr store (marketplace)** — each client/identity can publish a store (`kind 30070`, addressable) from the
-  **Stores** tab: name, description, payment destination (Bitcoin wallet address or Lightning LNURL / Lightning address)
-  and products with prices in **EUR / USD / GBP / CHF**. The UI shows each fiat price with its approximate BTC and
-  satoshi amount from a live rate table (CoinGecko with conservative fallbacks); transfer/settlement is always in
-  **BTC** and happens directly between buyer and seller — the app never holds funds.
+  **Stores** tab: name, description, optional OpenStreetMap GPS location, payment destination (Bitcoin wallet address or
+  Lightning LNURL / Lightning address) and products with categories and prices in **EUR / USD / GBP / CHF**. The UI
+  shows each fiat price with its approximate BTC and satoshi amount from a live rate table (CoinGecko with conservative
+  fallbacks); transfer/settlement is always in **BTC** and happens directly between buyer and seller — the app never
+  holds funds.
 - **Password-encrypted stores + product images** — toggle encryption and set a password to encrypt the whole store
   payload (and every image) with **AES-256-GCM / PBKDF2-SHA-256**. Product photos are compressed in-browser
   (WebP/JPEG, ≤ 46,000 data-URL chars) and published as separate addressable `kind 30071` events, fetched on demand with
@@ -55,8 +88,8 @@ envelope, flow and the `window.NostrWebRTC` JavaScript API, plus a live console 
   (kinds 30073 and 1074), validated by a deterministic state fold with strict actor/role rules.
 - **Nostr Messenger tab** — a complete messenger UI on standard Nostr: NIP-02 kind-3 **contacts** (add by npub/hex,
   optional name, synced via kind-3 and cached locally) and NIP-04 **kind-4 encrypted DMs** (conversations, threads,
-  unread badges, sent/sending/failed status). Messages are encrypted between the two identities; relays only store
-  ciphertext.
+  unread badges, sent/sending/failed status, plus live-location map cards). Messages are encrypted between the two
+  identities; relays only store ciphertext.
 - **Call mode (1:1 audio/video calls)** — in any Messenger thread, click **Audio call** or **Video call** next to a
   Nostr contact. The caller generates a fresh **24-character strong password**, creates a single-slot private WebRTC
   room whose encrypted offers use that password, sends a `RoomInvite` with `purpose: "call"` (plus `media`) inside an
@@ -72,11 +105,11 @@ envelope, flow and the `window.NostrWebRTC` JavaScript API, plus a live console 
   24-character strong password (`crypto.getRandomValues`, 64-char unambiguous alphabet) and sends the invite as
   structured JSON inside a NIP-04 encrypted DM. The buyer clicks **Join private room** in the invitation card; their
   browser decrypts the host's private offer with the invite password and joins. The password never appears in plaintext
-  on relays. **Private rooms are invite-only and never shown in WebRTC rooms** — the Offers feed, `offers.list()` and
+  on relays. **Private rooms are invite-only and never shown in WebRTC rooms** — the P2P feed, `offers.list()` and
   `offers.rooms()` expose public rooms only (hidden private rooms remain resolvable by their invitation room key).
 - **Public seller rooms under the store name** — sellers can publish a public room linked to their store from the store
   page (`storeId` + `store-room` tags on the public kind-30069 offers, host name = store name). The room is listed in
-  the Offers feed and pinned on the store detail with a **Join public room** button, even for password-encrypted stores
+  the P2P feed and pinned on the store detail with a **Join public room** button, even for password-encrypted stores
   (store ids are derived from pubkeys). Viewers join like any public room — no password.
 - **Public or private rooms** — private rooms encrypt offers, answers and renegotiation signals with
   **AES-256-GCM** using a key derived from the room password via **PBKDF2-SHA-256** (210,000 iterations).
@@ -84,7 +117,7 @@ envelope, flow and the `window.NostrWebRTC` JavaScript API, plus a live console 
   WebRTC rooms** (invite-only through Messenger or a known room key + password).
 - **Nostr-native signaling** — every post is tagged with the app hashtag (default `#nostr-webrtc`, configurable) and a
   protocol marker, so all traffic is filtered through standard Nostr `#t` filters.
-- **Live "Open rooms" feed** — public WebRTC rooms only (private rooms are hidden/invite-only): one card per public
+- **Live "Open P2P rooms" feed** — public WebRTC rooms only (private rooms are hidden/invite-only): one card per public
   room, grouping all of its open single-use offer slots (slot count, media/mode badges, expiry countdown, search and
   filters). Joining a card picks an open slot and automatically retries another slot if someone else takes it first.
   Public seller rooms appear here under the seller/store name; private seller/invite rooms never appear.
@@ -162,11 +195,11 @@ work on `http://localhost` / `https://` (WebCrypto and media devices require a s
 | `1069`  | Answer | Regular, stored | Guest | Deleted by guest once connected / on leave or failure, NIP-40 expiry 120 s |
 | `20069` | Signal | Ephemeral (20000–29999), forwarded not stored | Host / Guest | Renegotiation offers and answers, idempotent via `renegId`, retried with fresh event ids |
 | `5`     | Delete | NIP-09 deletion request (author-signed only) | Author | `e` / `a` / `k` tags + `t <hashtag>` so feed subscriptions see removals |
-| `30070` | Store  | Parameterized replaceable (addressable), `d = storeId` (`store-<pubkey16>`) | Seller | Store payload (products, fiat prices, BTC payment LNURL/address). Plaintext JSON for public stores or AES-256-GCM envelope for private stores; replaced on save, deleted via kind 5 |
+| `30070` | Store  | Parameterized replaceable (addressable), `d = storeId` (`store-<pubkey16>`) | Seller | Store payload (products with `category` + `createdAt`, fiat prices, BTC payment LNURL/address, optional GPS `location {lat,lng,label?}`). Plaintext JSON for public stores or AES-256-GCM envelope for private stores; replaced on save, deleted via kind 5 |
 | `30071` | Store image | Parameterized replaceable (addressable), `d = imageId` | Seller | One compressed image data URL per event (`{v,type,imageId,mime,dataUrl}`), encrypted when the store is private; fetched on demand by author + `#d`; unreferenced images deleted |
 | `30072` | Order / lock | Parameterized replaceable (addressable), `d = orderId` | Buyer | Buyer-authored order `{orderId, storeId, storePubkey, productId, status: 'locked'|'paid', buyerName, timestamps}` with `p storePubkey` and `a 30070:...`; buyer replaces to mark paid, deletes to cancel/remove |
 | `3`     | Contacts | Replaceable (NIP-02), one per author | Identity owner | Contact list `p` tags (optional petname in 4th element) tagged with the app hashtag; synced on startup and cached locally |
-| `4`     | Direct message | Regular, stored (NIP-04) | Sender | `p` recipient + app hashtag + `nostr-dm`; content is NIP-04 AES-256-CBC ciphertext (`?iv=`) decrypting to text, a `RoomInvite` JSON object (optionally `purpose: 'call'` + `media: 'audio'|'video'`), a `call-signal` (`declined`/`busy`/`cancelled`/`ended`) JSON object, or an `escrow-request` JSON object |
+| `4`     | Direct message | Regular, stored (NIP-04) | Sender | `p` recipient + app hashtag + `nostr-dm`; content is NIP-04 AES-256-CBC ciphertext (`?iv=`) decrypting to text, a `RoomInvite` JSON object (optionally `purpose: 'call'` + `media: 'audio'|'video'`), a `call-signal` (`declined`/`busy`/`cancelled`/`ended`) JSON object, an `escrow-request` JSON object, or a `live-location` update (`{sessionId,lat,lng,accuracy?,label?,active,updatedAt}`) |
 | `30073` | Escrow contract | Parameterized replaceable (addressable), `d = orderId` | Buyer & seller | Both parties publish the identical 2-of-2 P2WSH multisig terms under their own pubkey; active only when both signed events match exactly. Contains both Bitcoin escrow keys, escrow address/witness script, refund/payout addresses, fiat + sats amount, fee and network; newer replaces that author's proposal |
 | `1074` | Escrow action | Regular, stored (immutable) | Buyer or seller | Signed JSON transition: `funded`, `delivered`, `release-psbt`, `released`, `refund-psbt`, `refunded`, `cancelled`, `disputed`. Tags `nostr-escrow` + `nostr-escrow-action`, `order <orderId>`, `p` buyer/seller; clients fold validated actions over the co-signed contract |
 
@@ -182,7 +215,11 @@ online and free; encrypted `call-signal` DMs (`declined` / `busy` / `cancelled` 
 cancel and hangup without appearing as chat messages. For store payments, `escrow-request` DMs + co-signed kind-30073
 contracts and immutable kind-1074 actions coordinate self-custodial 2-of-2 Bitcoin escrow: funding verification, delivery,
 partial PSBT signing (`release-psbt` / `refund-psbt`), co-signature/broadcast (`released` / `refunded`), cancellation and
-dispute flags. The buyer's client automatically marks the order paid after a release is broadcast.
+dispute flags. The buyer's client automatically marks the order paid after a release is broadcast. For chat location,
+`live-location` DMs update one map card per author/session in real time; both peers can share simultaneously and a
+stop update sets `active: false`. P2P room chat carries the same location updates as `chat-location` JSON frames on the
+encrypted WebRTC data channel (host + guests; host relays guest updates; no new Nostr kind). Store payloads carry optional categories, product timestamps and OSM locations used by
+the cross-store product catalog and distance sorting (purely derived from kind-30070 content; no extra event kinds).
 
 ```
 Host (browser = server)                     Relays                              Guest
@@ -203,8 +240,8 @@ Read the full specification with JSON examples in the app at **`#/api`** (source
 [`src/lib/protocol.ts`](src/lib/protocol.ts), [`src/lib/storeProtocol.ts`](src/lib/storeProtocol.ts) and
 [`src/lib/messengerProtocol.ts`](src/lib/messengerProtocol.ts)). The API & Protocol page documents every new kind, tag,
 payload, filter, encryption mode, invitation/public-room flow, fiat→BTC pricing helpers and the extended
-`window.NostrWebRTC` methods, and its live console can call `fx.get()`, `stores.list()`, `stores.cart()` and `messenger`
-conversations directly.
+`window.NostrHall` (`window.NostrWebRTC`) methods, and its live console can call `fx.get()`, `stores.list()`,
+`stores.cart()`, `stores.products()`, `location.sharing()`, `escrow.records()` and `messenger` conversations directly.
 
 ### Room modes
 
@@ -234,7 +271,7 @@ conversations directly.
   and total size, assembles a `Blob` and triggers the browser save. The host keeps a per-peer outgoing transfer and
   aborts it if the guest cancels, disconnects, or the file stops being effectively shared.
 
-## JavaScript API (`window.NostrWebRTC`)
+## JavaScript API (`window.NostrHall` / `window.NostrWebRTC`)
 
 ```js
 // Host
@@ -273,11 +310,16 @@ const saved = await NostrWebRTC.stores.save({
     name: 'Alice Gadgets', description: 'Paid in BTC',
     payment: { method: 'lnurl', value: 'alice@wallet.example' }, // or { method: 'btc', value: 'bc1q…' }
     defaultCurrency: 'EUR',
-    products: [{ id: 'prd-1', name: 'USB-C hub', description: 'Seven ports', price: 49.9, currency: 'EUR', images: [] }],
+    location: { lat: 52.52, lng: 13.405, label: 'Berlin HQ' },   // optional OSM store location
+    products: [{ id: 'prd-1', name: 'USB-C hub', description: 'Seven ports', category: 'Electronics',
+                 price: 49.9, currency: 'EUR', images: [], createdAt: Date.now() }],
     createdAt: Date.now(), updatedAt: Date.now(),
   },
   images: {}, isPrivate: false, password: '', publishedImageIds: [],
 })
+// Product catalog across all stores: search, categories, recent or nearest sorting
+const nearest = NostrWebRTC.stores.products({ query: 'hub', category: 'Electronics', sort: 'distance', lat: 52.52, lng: 13.405 })
+console.log(nearest[0]?.distanceKm, NostrWebRTC.stores.categories())
 const fx = NostrWebRTC.fx.convert(49.9, 'EUR')          // { btc, sats, fiatLabel, btcLabel, satsLabel }
 const order = await NostrWebRTC.stores.lock(saved.address, 'prd-1', 'Bob')  // status 'locked'
 await NostrWebRTC.stores.setOrderStatus(order.orderId, 'paid')              // buyer marks paid after sending BTC
@@ -290,6 +332,12 @@ await NostrWebRTC.messenger.sendMessage('npub1…', 'Your order is ready')    //
 const { invite } = await NostrWebRTC.messenger.inviteToRoom('npub1…', { title: 'Order handoff', poolSize: 2 })
 // invite contains a generated 24-char strong password; sent encrypted inside the DM.
 // Buyer: await NostrWebRTC.messenger.acceptInvite(invite) joins the private room.
+
+// Live location sharing in Messenger chat (both peers can share at once):
+const loc = await NostrWebRTC.location.start('npub1…', { label: 'Delivery' }) // watchPosition -> encrypted DMs
+await NostrWebRTC.location.stop('npub1…')
+await NostrWebRTC.messenger.sendLocation('npub1…', { sessionId: 'loc-van1234', lat: 52.52, lng: 13.405, accuracy: 12 })
+await NostrWebRTC.messenger.stopLocation('npub1…', 'loc-van1234')
 
 // Call mode: call a Nostr contact with a generated strong password sent via encrypted DM
 const call = await NostrWebRTC.calls.start('npub1…', { media: 'video' })   // 'video' | 'audio'
@@ -317,10 +365,12 @@ const publicRoom = await NostrWebRTC.stores.publishPublicRoom(saved.address, { t
 Also available: `identity.getPublicKey() / getNpub() / exportNsec() / importKey(key)`,
 `config.get() / set(patch)`, `offers.list() / rooms() / subscribe(cb) / refresh()`, `joinRoom(roomKey, options)`,
 `join(offerId, options)`, `room.current()`, `session.current()`, `logs.list()`, `fx.get() / refresh() / convert()`,
-`stores.list() / get() / payload() / unlock() / save() / remove() / orders() / cart() / lock() / setOrderStatus() /
-removeOrder() / publicRoom() / publishPublicRoom() / joinPublicRoom()`, `messenger.contacts() / addContact() /
-removeContact() / conversations() / messages() / sendMessage() / sendInvite() / inviteToRoom() / acceptInvite() /
-generatePassword()`, `calls.current() / start(peer, options?) / accept(options?) / joinInvite(invite, options?) /
+`stores.list() / get() / payload() / unlock() / save() / remove() / products(options?) / categories(query?) /
+orders() / cart() / lock() / setOrderStatus() / removeOrder() / publicRoom() / publishPublicRoom() / joinPublicRoom()`,
+`messenger.contacts() / addContact() / removeContact() / conversations() / messages() / sendMessage() / sendInvite() /
+inviteToRoom() / acceptInvite() / generatePassword() / sendLocation() / stopLocation()`,
+`location.start(peer, options?) / stop(peer) / sharing()`, room/session handles expose `sendChat() / sendLocation()`,
+`calls.current() / start(peer, options?) / accept(options?) / joinInvite(invite, options?) /
 decline() / hangup() / dismiss()`, `escrow.records() / get(orderId) / requests() / wallet(network?) /
 request(orderId, options?) / accept(orderId, options?) / sign(orderId) / confirmFunding(orderId) / markDelivered(orderId) /
 createRelease(orderId) / finalizeRelease(orderId) / requestRefund(orderId) / finalizeRefund(orderId) /
@@ -363,7 +413,8 @@ Query parameters override protocol timings, e.g.
 Defaults: `renewMs=45000`, `offerTtl=150` (seconds), `answerTtl=120` (seconds), `answerWaitMs≈75s`, `iceMs=3000`,
 `renegMs=10000`, `fileChunkMs=0` (delay between file chunks, useful to demo progress/cancel), `collisionMs=400`
 (host grace period before starting ICE/DTLS on a consumed slot so a rejected guest can close its competing attempt),
-`callRingMs=45000` (how long a call rings before timing out; also the freshness window for incoming call screens).
+`callRingMs=45000` (how long a call rings before timing out; also the freshness window for incoming call screens),
+`locMs=5000` (live-location update/heartbeat interval while sharing in Messenger).
 Self-escrow network configuration: by default the app uses Bitcoin mainnet and mempool.space's Esplora API. Override with
 `?btcApi=http://127.0.0.1:3000/api&btcNetwork=testnet` or persist `nw.v1.escrow.api` / `nw.v1.escrow.network` in
 localStorage. The dev/test suite mocks the Esplora endpoints with the `btcApi` query parameter.
@@ -379,7 +430,10 @@ localStorage. The dev/test suite mocks the Esplora endpoints with the `btcApi` q
   builders/parsers, order/lock templates and validation, storeId offer association, cart metadata persistence) and
   messenger protocol (`messenger.test.ts`: strong password generation, kind-3 contact list build/parse/validation,
   NIP-04 DM template/peer resolution/encryption roundtrip, RoomInvite normalize/serialize/parse and validation,
-  call-invite purpose/media fields and encrypted call-signal JSON codec/validation). The escrow suite
+  call-invite purpose/media fields, encrypted call-signal JSON codec/validation and live-location codec validation).
+  The catalog suite (`catalog.test.ts`) covers WGS84 normalization, haversine distance/formatting, category
+  normalization, cross-store catalog building, search/category filtering, recent/distance sorting and category counts.
+  The escrow suite
   (`escrow.test.ts`) covers deterministic per-order Bitcoin key/wallet derivation, 2-of-2 P2WSH multisig address/script
   derivation, PSBT creation/tamper rejection/co-signing/finalization for release and refund, Esplora UTXO/broadcast
   adapters, escrow request/contract/action validation, co-sign term matching and the deterministic escrow state reducer
@@ -407,13 +461,18 @@ localStorage. The dev/test suite mocks the Esplora endpoints with the `btcApi` q
     image data, wrong-password rejection and unlock/decrypt/image/cart flow.
   - `messenger.spec.ts` — contacts (kind 3), NIP-04 DMs both ways with ciphertext checks and unread badge, generated
     strong invite password, private room creation/reuse, encrypted invite DM/card, buyer joining from the invitation
-    and two-way room chat; seller public room under store name (storeId/store-room tags) visible in Offers and under
+    and two-way room chat; seller public room under store name (storeId/store-room tags) visible in P2P and under
     the store, viewer joining from the store page.
   - `call.spec.ts` — call mode from the Messenger thread: generated strong password in an encrypted NIP-04 call
     invite (`purpose:'call'`), hidden encrypted call room, online recipient's automatic incoming call screen on another
     tab, accept → both connected call screens with local + remote video tiles, hangup cleanup + encrypted `ended`
     signal, audio-call decline → caller ended screen / room deletion, and programmatic
     `calls.start / calls.accept / calls.hangup` via the JavaScript API.
+  - `hall.spec.ts` — Nostr Hall main page cards/links to every tab, brand + P2P rename, store editor OpenStreetMap
+    map-click picker and GPS location relay/store verification, cross-store product catalog search/categories/recent &
+    distance sorting with persisted reference location and store navigation, and live location sharing in Messenger
+    both ways in real time (geolocation watcher updates, simultaneous shares, stop cards, encrypted DMs, API location
+    methods), plus host + guest live-location map sharing in the P2P room Chat panel over the data channel.
   - `escrow.spec.ts` — full self-escrow store payment flow with a mocked Esplora chain API: encrypted escrow request DM,
     seller contract proposal + buyer co-sign of identical kind-30073 terms, UTXO funding verification, seller delivered,
     buyer-signed release PSBT, seller co-sign/finalize/broadcast, encrypted/real action events, automatic Cart Paid move
@@ -442,16 +501,23 @@ local `npm run dev` server on `5173` or silently reuses another app on the same 
 
 ```
 src/
-  App.vue                    shell: top bar, hash routing (#/ and #/api), modals, footer
+  App.vue                    shell: top bar, hash routing (#/, #/p2p, #/stores, #/products, #/messenger, #/cart,
+                             #/api), modals, footer; Nostr Hall branding
   components/
-    OffersView.vue           hero + live offer feed with filters/search/countdowns
-    StoresView.vue           store directory, store detail, unlock, product cards, BTC payment info, seller orders,
-                             public seller room publish/join
-    StoreEditorModal.vue     publish/edit store: BTC payment method, fiat prices, products, compressed images,
-                             store password encryption
+    HomeView.vue             main page: cards/links to every tab, live stats, recent products, live P2P rooms, stores
+    ProductsView.vue         cross-store product catalog: search, category chips, recent/distance sort, reference
+                             location + geolocation, product cards with distance/OSM location
+    OsmMap.vue               Leaflet + OpenStreetMap map: static markers, editable click/drag picker, fit/pan helpers
+    OffersView.vue           renamed P2P tab: hero + live P2P room feed with filters/search/countdowns
+    StoresView.vue           store directory, store detail, OSM location map, unlock, product cards with category,
+                             BTC payment info, seller orders, public seller room publish/join
+    StoreEditorModal.vue     publish/edit store: OSM map picker / Nominatim search / geolocation / lat-lng fields,
+                             BTC payment method, fiat prices, products with categories, compressed images, store
+                             password encryption
     CartView.vue             locked + paid products, payment details, mark paid, cancel/remove, message seller
-    MessengerView.vue        contacts, conversations, NIP-04 DM threads, audio/video call buttons, invite modal
-                             (generated strong password), invitation cards with join action
+    MessengerView.vue        contacts, conversations, NIP-04 DM threads, live-location map cards + share/stop button
+                             (both peers), audio/video call buttons, invite modal (generated strong password),
+                             invitation cards with join action
     CallView.vue             dedicated call screen: incoming/outgoing/connecting/connected/ended phases, media tiles,
                              mic/camera toggles, accept/decline/cancel/hangup and call timer
     EscrowPanel.vue          self-escrow checkout/workflow panel (Cart + seller store orders): request, contract
@@ -463,14 +529,18 @@ src/
     ApiDocsView.vue          API & protocol reference + live console + relay activity (rooms, stores, messenger)
     SettingsModal.vue        identity (npub/nsec/import), relays, hashtag, ICE servers
     MediaTile.vue            video/audio tile bound to a MediaStream
-    ChatPanel.vue            chat UI
+    ChatPanel.vue            room chat UI + live-location share/stop button and updating OSM map cards
     FileExplorer.vue         folder explorer: host CRUD/share controls + guest browse/download
     FileManagerModal.vue     host file-manager dialog (FileExplorer + localStorage usage)
     CodeBlock.vue, BaseModal.vue, Toasts.vue
   lib/
     protocol.ts              room kinds, templates, parsers, filters, validation (incl. optional offer storeId)
-    storeProtocol.ts         store/image/order kinds 30070/30071/30072 payloads, templates, parsers, validation
-    storeService.ts          store + order feed, image cache/fetch, drafts, private unlock, cart enrichment
+    storeProtocol.ts         store/image/order kinds 30070/30071/30072 payloads (category, createdAt, location),
+                             templates, parsers, validation
+    storeService.ts          store + order feed, image cache/fetch, drafts, private unlock, catalog(), cart
+                             enrichment
+    catalog.ts               category normalization/suggestions, cross-store catalog build/search/sort/counts
+    geo.ts                   WGS84 normalization, haversine distance/formatting, coordinates, saved user location
     fx.ts                    EUR/USD/GBP/CHF → BTC rates (live + fallback), formatting, payment URIs
     images.ts                client-side image compression for store product photos
     escrowBitcoin.ts         2-of-2 P2WSH multisig derivation, deterministic escrow keys/wallets, PSBT build/inspect/
@@ -478,21 +548,24 @@ src/
     escrowProtocol.ts        kinds 30073/1074 escrow contract/action payloads, DM escrow-request codec, state reducer
     escrowService.ts         relay subscription/indexing, request/accept/sign/funding/delivery/release/refund/cancel/
                              dispute workflows, chain verification/broadcast, automatic order-paid sync
-    messengerProtocol.ts     kind-3 contacts, kind-4 DM templates, strong passwords, RoomInvite + CallSignal codecs
+    messengerProtocol.ts     kind-3 contacts, kind-4 DM templates, strong passwords, RoomInvite + CallSignal +
+                             LiveLocationShare codecs
     messengerService.ts      DM/contact subscriptions, NIP-04 encrypt/decrypt, unread/read state, invites + call signals
-                             + escrow-request DMs
+                             + escrow-request DMs + live-location cards
+    hostRoom.ts / guestSession.ts  WebRTC rooms/sessions incl. chat + chat-location real-time map updates
+    liveLocation.ts          geolocation watchPosition manager, throttled live-location DM updates, stop handling
     crypto.ts                PBKDF2 + AES-256-GCM envelope helpers
     nostr.ts                 identity (localStorage nsec), relays, publish/delete/subscribe/fetch, NIP-04, logs
     feed.ts                  live offer feed (replaceable semantics, NIP-09, NIP-40)
-    hostRoom.ts              offer pool, renewal, answers, peer connections, relay, chat
-    guestSession.ts          join flow, answer lifecycle, ephemeral signals, tracks, chat
+    hostRoom.ts              offer pool, renewal, answers, peer connections, relay, chat + chat-location forwarding
+    guestSession.ts          join flow, answer lifecycle, ephemeral signals, tracks, chat + chat-location
     webrtc.ts                ICE gathering, media acquisition, ICE server parsing
     files.ts                 file names/sizes, binary chunk framing, shared-tree normalization
     localFs.ts               localStorage-backed virtual file system (folders, files, sharing, quota rollback)
     app.ts                   shared controller (feed, active room/session, invites/public rooms, call mode state +
                              incoming call watcher, call signals, timeouts, starts store/messenger/escrow services)
-    api.ts                   window.NostrWebRTC facade (RoomHandle / SessionHandle / stores / messenger / calls /
-                             escrow / fx)
+    api.ts                   window.NostrHall / window.NostrWebRTC facade (RoomHandle / SessionHandle / stores /
+                             messenger / location / calls / escrow / fx)
     timings.ts, types.ts, ui.ts, emitter.ts
 scripts/dev-relay.mjs        local relay + HTTP inspection endpoints
 tests/unit, tests/e2e        Vitest + Playwright suites
@@ -508,7 +581,7 @@ tests/unit, tests/e2e        Vitest + Playwright suites
 - Public relay support for custom kinds (`30069`, `1069`), ephemeral events (`20069`) and NIP-09/NIP-40 varies; use
   relays that accept them (the dev relay supports exactly the required subset). NIP-09 relays only honor deletion
   requests signed by the event author, which is why guests delete their own answers.
-- Private rooms are **invite-only and never shown in WebRTC rooms**: the Offers tab, `offers.list()` and
+- Private rooms are **invite-only and never shown in WebRTC rooms**: the P2P tab, `offers.list()` and
   `offers.rooms()` return public rooms only. Relays still see private offers as encrypted kind-30069 events (pubkeys,
   hashtag, offer ids, timestamps, correlation), so hiding is client/API-level; anyone who knows the room key and
   password (from a Messenger invitation or shared out of band) can join. Clients keep private offers internally only
@@ -527,9 +600,22 @@ tests/unit, tests/e2e        Vitest + Playwright suites
   concurrently can both publish orders; the UI disables further locks while any order exists but there is no server
   arbiter. Treat the browser profile (localStorage drafts,
   cart metadata, contacts, read state, nsec) as the trust boundary.
-- **Messenger privacy:** NIP-04 encrypts DM content between the two keys but leaves sender/recipient pubkeys,
-  hashtag, timestamps and ciphertext lengths visible to relays, and provides no forward secrecy. Room invitation
-  passwords and titles are protected only by that DM encryption; do not reuse the generated password elsewhere.
+- **Messenger & live-location privacy:** NIP-04 encrypts DM content between the two keys but leaves sender/recipient
+  pubkeys, hashtag, timestamps and ciphertext lengths visible to relays, and provides no forward secrecy. Room
+  invitation passwords and titles are protected only by that DM encryption; do not reuse the generated password
+  elsewhere. Live-location updates in Messenger are NIP-04 encrypted DMs, so relays see the update frequency/timing/size
+  and retain encrypted history; anyone with either secret key can decrypt past positions. In P2P room chat they travel
+  over the WebRTC data channel (no relay metadata) and disappear with the connection; the host forwards guest updates in
+  duplex/relay modes. Only share your location with
+  people you trust and stop the share when done. Map cards load OpenStreetMap tiles from `tile.openstreetmap.org`
+  (and place search contacts `nominatim.openstreetmap.org`), revealing the viewed area/search query and your IP to
+  those services. The browser geolocation permission is required; the saved reference location for catalog distance
+  sorting (`nw.v1.geo.user`) stays in localStorage and is never published.
+- **Store locations & catalog privacy:** public store payloads include categories, product timestamps and optional
+  GPS coordinates in plaintext on relays (private stores encrypt them with the store password). Store coordinates are
+  seller-chosen and self-reported; distance sorting is approximate (haversine from your chosen reference point), and
+  products from stores without a location sort after located ones. OpenStreetMap tiles/Nominatim see requests made by
+  the store editor/detail map. Treat locations as public unless the store is encrypted.
 - **Call mode:** the caller's tab hosts the private single-slot room, so both sides must stay online for the call to
   connect (the callee's incoming call screen appears automatically only while their app is open and the invite is
   fresh within `callRingTimeoutMs`; offline users see the encrypted call-invite card in Messenger when they return).

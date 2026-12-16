@@ -33,6 +33,15 @@ import {
 } from './storeProtocol'
 import { describeError } from './ui'
 import type { FiatCurrency } from './fx'
+import {
+  buildCatalogProducts,
+  catalogCategories,
+  filterCatalogProducts,
+  sortCatalogProducts,
+  type CatalogProduct,
+  type CatalogSort,
+} from './catalog'
+import type { GeoPoint } from './geo'
 
 export interface StoreSummary {
   address: string
@@ -538,6 +547,36 @@ export class StoreService {
 
   ordersForStore(storePubkey: string, storeId: string): OrderRecord[] {
     return this.orders.value.filter((o) => o.storePubkey === storePubkey && o.storeId === storeId)
+  }
+
+  /** Cross-store product catalog with search, category filter, recency and optional distance sorting. */
+  catalog(
+    options: {
+      query?: string
+      category?: string
+      sort?: CatalogSort
+      near?: GeoPoint | null
+    } = {},
+  ): CatalogProduct[] {
+    const base = buildCatalogProducts(
+      this.stores.value,
+      (store) => this.payloadFor(store as StoreSummary),
+      (pubkey, imageId) => this.imageFor(pubkey, imageId),
+      options.near ?? null,
+    )
+    const filtered = filterCatalogProducts(base, { query: options.query, category: options.category })
+    return sortCatalogProducts(filtered, options.sort ?? 'recent')
+  }
+
+  /** Category counts for the currently searchable catalog (optionally filtered by search query). */
+  catalogCategories(query = ''): { category: string; count: number }[] {
+    const base = buildCatalogProducts(
+      this.stores.value,
+      (store) => this.payloadFor(store as StoreSummary),
+      (pubkey, imageId) => this.imageFor(pubkey, imageId),
+      null,
+    )
+    return catalogCategories(filterCatalogProducts(base, { query }))
   }
 
   orderForProduct(storePubkey: string, storeId: string, productId: string): OrderRecord | undefined {

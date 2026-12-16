@@ -30,6 +30,7 @@ import ChatPanel from './ChatPanel.vue'
 import FileExplorer from './FileExplorer.vue'
 import MediaTile from './MediaTile.vue'
 import type { GuestSession } from '../lib/guestSession'
+import type { LocationShareData } from '../lib/geo'
 import { shortNpub } from '../lib/protocol'
 import { MODE_LABELS, type RoomMode, type SlotName } from '../lib/types'
 
@@ -168,6 +169,10 @@ function sendChat(text: string): void {
   props.session.sendChat(text)
 }
 
+function sendLocation(location: LocationShareData): void {
+  props.session.sendLocation(location)
+}
+
 function leave(): void {
   props.session.leave()
 }
@@ -224,7 +229,7 @@ function leave(): void {
             <p>{{ state.error || 'The session ended unexpectedly.' }}</p>
             <p class="status-note">Any answer post was deleted so the offer can expire cleanly.</p>
             <button type="button" class="btn btn-primary" @click="leave">
-              <ArrowLeft :size="16" /> Back to offers
+              <ArrowLeft :size="16" /> Back to P2P
             </button>
           </div>
 
@@ -312,7 +317,7 @@ function leave(): void {
           <div class="controls-right">
             <button type="button" class="btn btn-danger" data-testid="guest-leave" @click="leave">
               <component :is="failed ? ArrowLeft : PhoneOff" :size="16" />
-              {{ failed ? 'Back to offers' : 'Leave session' }}
+              {{ failed ? 'Back to P2P' : 'Leave session' }}
             </button>
           </div>
         </div>
@@ -354,6 +359,7 @@ function leave(): void {
           :disabled="chatDisabled"
           :disabled-reason="chatDisabledReason"
           @send="sendChat"
+          @location="sendLocation"
         />
 
         <section v-else class="panel data-off">

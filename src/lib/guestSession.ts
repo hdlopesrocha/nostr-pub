@@ -34,6 +34,7 @@ import {
   type TrackInfo,
 } from './protocol'
 import { LIMITS, TIMINGS } from './timings'
+import { locationShareText, normalizeLocationShareData, type LocationShareData } from './geo'
 import {
   SLOT_LABELS,
   emptyLocalTracks,
@@ -804,6 +805,21 @@ export class GuestSession extends Emitter<GuestSessionEvents> {
       }
       this.pushMessage(chat)
       this.emit('chat', chat)
+    } else if (msg.type === 'chat-location') {
+      if (!this.state.caps.data) return
+      const location = normalizeLocationShareData(msg)
+      if (!location) return
+      const from = String(msg.from ?? this.state.hostName).slice(0, LIMITS.maxNameLength) || this.state.hostName
+      const chat: ChatMessage = {
+        id: typeof msg.id === 'string' && msg.id ? msg.id.slice(0, 64) : randomId(6),
+        from,
+        text: locationShareText(location),
+        ts: Date.now(),
+        self: false,
+        location,
+      }
+      const stored = this.upsertLocationMessage(chat)
+      if (stored) this.emit('chat', stored)
     } else if (msg.type === 'track-removed') {
       const key = typeof msg.key === 'string' ? msg.key : ''
       if (!key) return
@@ -848,6 +864,73 @@ export class GuestSession extends Emitter<GuestSessionEvents> {
     this.pushMessage(chat)
     this.emit('chat', chat)
     return true
+  }
+
+  /** Share a live location update with the host (and, via relay, other guests) in room chat. */
+  sendLocation(input: LocationShareData): boolean {
+    if (this.closed || this.state.status !== 'connected') return false
+    if (!this.state.caps.data) {
+      toast('Data (chat + files) is disabled for this room', 'warning')
+      return false
+    }
+    if (this.state.mode === 'broadcast') {
+      toast('This is a send-only room — only the host can share location', 'warning')
+      return false
+    }
+    const location = normalizeLocationShareData(input)
+    if (!location) return false
+    const id = randomId(6)
+    const frame = { v: 1, type: 'chat-location', id, from: this.state.name, ...location }
+    if (!this.dc || this.dc.readyState !== 'open') {
+      this.dcQueue.push(frame)
+      const chat: ChatMessage = {
+        id,
+        from: this.state.name,
+        text: locationShareText(location),
+        ts: Date.now(),
+        self: true,
+        location,
+      }
+      this.upsertLocationMessage(chat)
+      this.emit('chat', chat)
+      return true
+    }
+    try {
+      this.dc.send(JSON.stringify(frame))
+    } catch {
+      toast('Could not send the location update', 'error')
+      return false
+    }
+    const chat: ChatMessage = {
+      id,
+      from: this.state.name,
+      text: locationShareText(location),
+      ts: Date.now(),
+      self: true,
+      location,
+    }
+    const stored = this.upsertLocationMessage(chat)
+    if (stored) this.emit('chat', stored)
+    return true
+  }
+
+  private upsertLocationMessage(message: ChatMessage): ChatMessage | null {
+    const location = message.location
+    if (!location) return null
+    const index = this.state.messages.findIndex(
+      (m) => !!m.location && m.from === message.from && m.location.sessionId === location.sessionId,
+    )
+    if (index >= 0) {
+      const existing = this.state.messages[index]
+      if (existing.location && existing.location.updatedAt > location.updatedAt) return null
+      const next = [...this.state.messages]
+      const stored: ChatMessage = { ...message, id: existing.id }
+      next[index] = stored
+      this.state.messages = next
+      return stored
+    }
+    this.pushMessage(message)
+    return message
   }
 
   private pushMessage(message: ChatMessage): void {

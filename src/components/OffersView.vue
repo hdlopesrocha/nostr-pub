@@ -59,7 +59,7 @@ onBeforeUnmount(() => {
 })
 
 const formatFilters: { value: typeof formatFilter.value; label: string; icon: unknown }[] = [
-  { value: 'all', label: 'All offers', icon: Sparkles },
+  { value: 'all', label: 'All P2P', icon: Sparkles },
   { value: 'video', label: 'Video', icon: Video },
   { value: 'audio', label: 'Audio', icon: Mic },
   { value: 'data', label: 'Data only', icon: MessageSquare },
@@ -157,14 +157,14 @@ function hostInitial(room: RoomGroup): string {
     <!-- Hero -->
     <section class="hero container">
       <div class="hero-copy">
-        <span class="eyebrow"><Sparkles :size="13" /> Serverless rooms on Nostr</span>
+        <span class="eyebrow"><Sparkles :size="13" /> P2P rooms on Nostr</span>
         <h1 class="hero-title">
           Share media.<br />
           <span class="grad-text">No signaling server.</span>
         </h1>
         <p class="hero-lead">
-          Create public WebRTC rooms that live entirely on Nostr relays, or password-protected private rooms that are
-          invite-only via Messenger and never listed here. Offers are single-use, auto-renewed and deleted when
+          Create public P2P WebRTC rooms that live entirely on Nostr relays, or password-protected private rooms that
+          are invite-only via Messenger and never listed here. P2P offers are single-use, auto-renewed and deleted when
           consumed. Share camera, microphone, screen, files — or just chat.
         </p>
         <div class="hero-actions">
@@ -179,7 +179,7 @@ function hostInitial(room: RoomGroup): string {
           <span class="stat-chip"><Wifi :size="13" /> <strong>{{ relayCount }}</strong> relay{{ relayCount === 1 ? '' : 's' }}</span>
           <span class="stat-chip"><Hash :size="13" /> #{{ hashtag }}</span>
           <span class="stat-chip">
-            <Antenna :size="13" /> <strong>{{ rooms.length }}</strong> open room{{ rooms.length === 1 ? '' : 's' }}
+            <Antenna :size="13" /> <strong>{{ rooms.length }}</strong> open P2P room{{ rooms.length === 1 ? '' : 's' }}
             <template v-if="offers.length > rooms.length"> · {{ offers.length }} slots</template>
           </span>
         </div>
@@ -228,9 +228,9 @@ function hostInitial(room: RoomGroup): string {
     <section class="feed container">
       <div class="feed-head">
         <div>
-          <h2 class="feed-title">Open rooms</h2>
+          <h2 class="feed-title">Open P2P rooms</h2>
           <p class="feed-sub">
-            Live public rooms from relays tagged <code class="inline-code">#{{ hashtag }}</code
+            Live public P2P rooms from relays tagged <code class="inline-code">#{{ hashtag }}</code
             >. One card per room — each room keeps single-use offer slots open, renews them and re-issues consumed slots.
             Private rooms are invite-only via Messenger and never listed here.
           </p>
@@ -261,8 +261,8 @@ function hostInitial(room: RoomGroup): string {
 
       <p class="filter-note">
         <LockKeyhole :size="13" />
-        Only public rooms appear in WebRTC rooms. Password-encrypted private rooms are invite-only — buyers join them
-        from encrypted Messenger invitations, and seller public rooms appear under the seller's store name.
+        Only public P2P rooms appear in WebRTC rooms. Password-encrypted private rooms are invite-only — buyers join
+        them from encrypted Messenger invitations, and seller public rooms appear under the seller's store name.
       </p>
 
       <!-- Loading skeleton -->
@@ -279,11 +279,11 @@ function hostInitial(room: RoomGroup): string {
       <!-- Empty: no offers at all -->
       <div v-else-if="rooms.length === 0" class="empty-card panel">
         <span class="empty-icon"><Antenna :size="26" /></span>
-        <h3>{{ loading ? 'Listening for rooms…' : `No open rooms on #${hashtag} yet` }}</h3>
+        <h3>{{ loading ? 'Listening for P2P rooms…' : `No open P2P rooms on #${hashtag} yet` }}</h3>
         <p>
-          Be the first: create a public room and your browser will publish its single-use offer slots straight to Nostr
-          relays. The room appears here once, with every open slot bundled into one card. Private rooms stay hidden —
-          invite buyers from Messenger instead.
+          Be the first: create a public P2P room and your browser will publish its single-use offer slots straight to
+          Nostr relays. The room appears here once, with every open slot bundled into one card. Private rooms stay
+          hidden — invite buyers from Messenger instead.
         </p>
         <div class="empty-actions">
           <button type="button" class="btn btn-primary" @click="emit('create')"><Plus :size="16" /> Create a room</button>
@@ -300,7 +300,7 @@ function hostInitial(room: RoomGroup): string {
       <!-- Empty: filters exclude everything -->
       <div v-else-if="filteredRooms.length === 0" class="empty-card panel">
         <span class="empty-icon"><Search :size="24" /></span>
-        <h3>No rooms match your filters</h3>
+        <h3>No P2P rooms match your filters</h3>
         <p>Try clearing the search or choosing another media type.</p>
         <div class="empty-actions">
           <button type="button" class="btn btn-outline" @click="clearFilters">Clear filters</button>
@@ -383,7 +383,7 @@ function hostInitial(room: RoomGroup): string {
       <div class="how-grid">
         <div class="how-card panel">
           <span class="how-num">01</span>
-          <h3><Server :size="16" /> Host publishes offers</h3>
+          <h3><Server :size="16" /> Host publishes P2P slots</h3>
           <p>
             Your browser opens one <code class="inline-code">RTCPeerConnection</code> per slot and publishes the SDP as
             a replaceable <code class="inline-code">kind 30069</code> event. The room card bundles all open slots; they

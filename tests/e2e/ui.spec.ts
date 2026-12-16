@@ -1,5 +1,6 @@
 import { expect, test } from '@playwright/test'
 import {
+  FAST,
   createRoom,
   expectGuestConnected,
   newClient,
@@ -12,24 +13,23 @@ import {
 test.describe('UI', () => {
   test('landing page, hash navigation, create form validation and filters', async ({ browser, request }) => {
     await resetRelay(request)
-    const client = await newClient(browser)
+    const client = await newClient(browser, FAST, '#/')
     const page = client.page
 
-    await expect(page.locator('.hero-title')).toContainText('Share media.')
-    await expect(page.locator('.hero-title')).toContainText('No signaling server.')
+    await expect(page.locator('.brand-text strong')).toHaveText('Nostr Hall')
+    await expect(page.locator('.home-view')).toBeVisible()
+    await expect(page.locator('.home-view .hero-title')).toContainText('Meet, chat & trade.')
     await expect(page.locator('.hero-stats')).toContainText('#nostr-webrtc')
     await expect(page.locator('.hero-stats')).toContainText('1 relay')
-    await expect(page.locator('.empty-card h3')).toContainText('No open rooms on #nostr-webrtc yet', {
-      timeout: 20_000,
-    })
+    await expect(page.locator('[data-testid="home-tab-card"]')).toHaveCount(6)
 
-    // Hash navigation between Offers and API & Protocol.
+    // Main page links to every tab; P2P is the renamed Offers feed.
     await page.locator('.nav-tab', { hasText: 'API & Protocol' }).click()
-    await expect(page.locator('.docs-hero h1')).toContainText('Nostr WebRTC protocol')
+    await expect(page.locator('.docs-hero h1')).toContainText('Nostr Hall protocol')
     expect(page.url()).toContain('#/api')
-    await page.locator('.nav-tab', { hasText: 'Offers' }).click()
-    await expect(page.locator('.hero-title')).toBeVisible()
-    await expect(page.locator('.empty-card h3')).toContainText('No open rooms', { timeout: 20_000 })
+    await page.locator('.nav-tab', { hasText: 'P2P' }).click()
+    await expect(page.locator('.offers-view .hero-title')).toBeVisible()
+    await expect(page.locator('.empty-card h3')).toContainText('No open P2P rooms on #nostr-webrtc yet', { timeout: 20_000 })
 
     // Create modal: private room requires a password of at least 4 characters.
     await page.getByRole('button', { name: /Create a room/i }).first().click()

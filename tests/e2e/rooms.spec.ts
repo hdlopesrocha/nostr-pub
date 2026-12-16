@@ -143,8 +143,8 @@ test.describe('rooms', () => {
     await expect(guest.page.locator('.offer-card')).toHaveCount(0)
     await expect(guest.page.locator('.offer-card', { hasText: 'Private room' })).toHaveCount(0)
     await expect(guest.page.locator('.offer-card', { hasText: 'Secret board' })).toHaveCount(0)
-    await expect(guest.page.locator('.empty-card h3')).toContainText('No open rooms on #nostr-webrtc yet')
-    await expect(guest.page.locator('.filter-note')).toContainText('Only public rooms appear in WebRTC rooms')
+    await expect(guest.page.locator('.empty-card h3')).toContainText('No open P2P rooms on #nostr-webrtc yet')
+    await expect(guest.page.locator('.filter-note')).toContainText('Only public P2P rooms appear in WebRTC rooms')
     expect(await guest.page.evaluate(() => window.NostrWebRTC.offers.list())).toEqual([])
     expect(await guest.page.evaluate(() => window.NostrWebRTC.offers.rooms())).toEqual([])
 

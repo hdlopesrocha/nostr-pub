@@ -6,6 +6,7 @@ import {
   buildCallSignal,
   buildContactListTemplate,
   buildDmTemplate,
+  buildLiveLocationShare,
   buildRoomInvite,
   cleanContactName,
   dmPeerForEvent,
@@ -13,11 +14,13 @@ import {
   isCallSignalStatus,
   normalizeCallSignal,
   normalizeContactInputs,
+  normalizeLiveLocationShare,
   normalizePubkeyInput,
   normalizeRoomInvite,
   parseContactListEvent,
   parseDmContent,
   serializeCallSignal,
+  serializeLiveLocationShare,
   serializeRoomInvite,
 } from '../../src/lib/messengerProtocol'
 import { ProtocolError } from '../../src/lib/protocol'
@@ -244,5 +247,57 @@ describe('room invitations inside DMs', () => {
     expect(encrypted).not.toContain(invite.password)
     const decrypted = nip04.decrypt(bobSk, alicePk, encrypted)
     expect(parseDmContent(decrypted)).toEqual({ kind: 'invite', invite })
+  })
+})
+
+describe('live location updates inside DMs', () => {
+  it('builds, normalizes, serializes and parses real-time location shares', () => {
+    const share = buildLiveLocationShare({
+      sessionId: 'loc-abc12345',
+      lat: 52.5200084,
+      lng: 13.4049541,
+      accuracy: 12.6,
+      label: '  Berlin   Mitte ',
+      updatedAt: 1_766_000_000_000,
+    })
+    expect(share).toEqual({
+      v: 1,
+      type: 'live-location',
+      sessionId: 'loc-abc12345',
+      lat: 52.520008,
+      lng: 13.404954,
+      accuracy: 13,
+      label: 'Berlin Mitte',
+      active: true,
+      updatedAt: 1_766_000_000_000,
+    })
+    const serialized = serializeLiveLocationShare(share)
+    expect(serialized).toContain('"type":"live-location"')
+    expect(parseDmContent(serialized)).toEqual({ kind: 'location', location: share })
+
+    const stopped = buildLiveLocationShare({
+      sessionId: 'loc-abc12345',
+      lat: 52.520008,
+      lng: 13.404954,
+      active: false,
+      updatedAt: 1_766_000_010_000,
+    })
+    expect(stopped.active).toBe(false)
+    expect(serializeLiveLocationShare(stopped)).not.toContain('accuracy')
+    expect(parseDmContent(serializeLiveLocationShare(stopped))).toEqual({ kind: 'location', location: stopped })
+  })
+
+  it('rejects malformed location shares and falls back to plain text', () => {
+    expect(() => normalizeLiveLocationShare({ v: 1, type: 'live-location' })).toThrow('session id')
+    expect(() =>
+      normalizeLiveLocationShare({ v: 1, type: 'live-location', sessionId: 'loc-abc123', lat: 95, lng: 0, active: true }),
+    ).toThrow('coordinates')
+    expect(() =>
+      normalizeLiveLocationShare({ v: 1, type: 'live-location', sessionId: 'loc-abc123', lat: 10, lng: 20 }),
+    ).toThrow('active flag')
+    expect(parseDmContent('{"v":1,"type":"live-location","lat":10}')).toEqual({
+      kind: 'text',
+      text: '{"v":1,"type":"live-location","lat":10}',
+    })
   })
 })

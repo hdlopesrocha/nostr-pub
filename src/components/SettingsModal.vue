@@ -209,7 +209,7 @@ function saveIce(): void {
         <span class="badge">{{ relaysCount }} relay{{ relaysCount === 1 ? '' : 's' }}</span>
       </header>
       <p class="sec-desc">
-        Offers, answers, signals and deletions are published to these relays. Everything in the app is filtered with
+        P2P offers, answers, signals and deletions are published to these relays. Everything in the app is filtered with
         your hashtag — change it to run an isolated signaling namespace.
       </p>
 

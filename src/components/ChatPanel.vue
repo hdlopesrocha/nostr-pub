@@ -1,7 +1,11 @@
 <script setup lang="ts">
-import { nextTick, onMounted, ref, watch } from 'vue'
-import { MessageSquare, Send } from '@lucide/vue'
+import { nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { MapPin, MessageSquare, Send } from '@lucide/vue'
+import OsmMap from './OsmMap.vue'
 import type { ChatMessage } from '../lib/types'
+import { haversineKm, type LocationShareData } from '../lib/geo'
+import { TIMINGS } from '../lib/timings'
+import { randomId } from '../lib/protocol'
 
 const props = withDefaults(
   defineProps<{
@@ -13,11 +17,131 @@ const props = withDefaults(
   { disabled: false, disabledReason: '', placeholder: 'Write a message…' },
 )
 
-const emit = defineEmits<{ (e: 'send', text: string): void }>()
+const emit = defineEmits<{
+  (e: 'send', text: string): void
+  (e: 'location', location: LocationShareData): void
+}>()
 
 const draft = ref('')
 const scrollEl = ref<HTMLElement | null>(null)
 const inputEl = ref<HTMLTextAreaElement | null>(null)
+const sharingLocation = ref(false)
+const locationError = ref('')
+let locationWatchId: number | null = null
+let locationTimer: number | null = null
+let locationSessionId = ''
+let locationLastPos: { lat: number; lng: number; accuracy?: number } | null = null
+let locationLastSentAt = 0
+
+function clearLocationWatchers(): void {
+  if (locationWatchId !== null) {
+    try {
+      navigator.geolocation.clearWatch(locationWatchId)
+    } catch {
+      /* ignore */
+    }
+    locationWatchId = null
+  }
+  if (locationTimer !== null) {
+    window.clearInterval(locationTimer)
+    locationTimer = null
+  }
+}
+
+function stopSharing(sendStop = true): void {
+  const sid = locationSessionId
+  const last = locationLastPos
+  clearLocationWatchers()
+  locationSessionId = ''
+  sharingLocation.value = false
+  locationLastPos = null
+  locationLastSentAt = 0
+  if (sendStop && sid && last) {
+    emit('location', {
+      sessionId: sid,
+      lat: last.lat,
+      lng: last.lng,
+      ...(last.accuracy !== undefined ? { accuracy: last.accuracy } : {}),
+      active: false,
+      updatedAt: Date.now(),
+    })
+  }
+}
+
+function geoErrorMessage(err: GeolocationPositionError): string {
+  if (err.code === 1) return 'Location permission denied — allow geolocation to share your live position.'
+  if (err.code === 2) return 'Your current location is unavailable.'
+  if (err.code === 3) return 'Getting your location timed out.'
+  return err.message || 'Could not determine your current location.'
+}
+
+function toggleLocation(): void {
+  if (props.disabled) return
+  locationError.value = ''
+  if (locationSessionId || sharingLocation.value) {
+    stopSharing(true)
+    return
+  }
+  if (typeof navigator === 'undefined' || !navigator.geolocation) {
+    locationError.value = 'Geolocation is not supported by this browser.'
+    return
+  }
+  const sid = `loc-${randomId(8)}`
+  locationSessionId = sid
+  locationLastPos = null
+  locationLastSentAt = 0
+  let initialized = false
+
+  const sendUpdate = (force: boolean): void => {
+    if (locationSessionId !== sid || !locationLastPos) return
+    const now = Date.now()
+    if (!force && now - locationLastSentAt < TIMINGS.locationIntervalMs) return
+    emit('location', {
+      sessionId: sid,
+      lat: locationLastPos.lat,
+      lng: locationLastPos.lng,
+      ...(locationLastPos.accuracy !== undefined ? { accuracy: locationLastPos.accuracy } : {}),
+      active: true,
+      updatedAt: now,
+    })
+    locationLastSentAt = now
+  }
+
+  try {
+    locationWatchId = navigator.geolocation.watchPosition(
+      (pos) => {
+        if (locationSessionId !== sid) return
+        const lat = pos.coords.latitude
+        const lng = pos.coords.longitude
+        const accuracy = Number.isFinite(pos.coords.accuracy) ? pos.coords.accuracy : undefined
+        const previous = locationLastPos
+        locationLastPos = { lat, lng, ...(accuracy !== undefined ? { accuracy } : {}) }
+        if (!initialized) {
+          initialized = true
+          sharingLocation.value = true
+          sendUpdate(true)
+          locationTimer = window.setInterval(() => {
+            if (locationSessionId !== sid) return
+            sendUpdate(true)
+          }, TIMINGS.locationIntervalMs)
+          return
+        }
+        const movedMeters = previous ? haversineKm(previous, { lat, lng }) * 1000 : Infinity
+        if (movedMeters >= 15 || Date.now() - locationLastSentAt >= TIMINGS.locationIntervalMs) sendUpdate(false)
+      },
+      (err) => {
+        if (locationSessionId !== sid) return
+        const message = geoErrorMessage(err)
+        locationError.value = message
+        if (!initialized) stopSharing(false)
+      },
+      { enableHighAccuracy: true, maximumAge: 5000, timeout: 20_000 },
+    )
+  } catch (err) {
+    locationError.value = err instanceof Error ? err.message : 'Could not start sharing your location.'
+    stopSharing(false)
+  }
+}
 
 function formatTime(ts: number): string {
   try {
@@ -79,14 +203,35 @@ watch(
 onMounted(() => {
   void scrollToBottom()
 })
+
+onBeforeUnmount(() => {
+  clearLocationWatchers()
+  locationSessionId = ''
+  sharingLocation.value = false
+})
 </script>
 
 <template>
   <section class="chat panel">
     <header class="chat-head">
       <span class="chat-title"><MessageSquare :size="16" /> Chat</span>
-      <span class="chat-count">{{ messages.filter((m) => !m.system).length }}</span>
+      <div class="chat-head-actions">
+        <button
+          type="button"
+          class="chat-loc-btn"
+          :class="{ active: sharingLocation }"
+          :disabled="disabled"
+          data-testid="room-share-location-btn"
+          :title="sharingLocation ? 'Stop sharing your live location' : 'Share your current location in real time in room chat'"
+          @click="toggleLocation"
+        >
+          <MapPin :size="13" />
+          {{ sharingLocation ? 'Stop location' : 'Share location' }}
+        </button>
+        <span class="chat-count">{{ messages.filter((m) => !m.system).length }}</span>
+      </div>
     </header>
+    <div v-if="locationError" class="chat-location-error">{{ locationError }}</div>
 
     <div ref="scrollEl" class="chat-messages">
       <div v-if="!messages.length" class="chat-empty">
@@ -104,7 +249,43 @@ onMounted(() => {
               <span class="chat-from">{{ m.self ? 'You' : m.from }}</span>
               <span class="chat-time">{{ formatTime(m.ts) }}</span>
             </div>
-            <div class="chat-bubble">{{ m.text }}</div>
+            <div
+              v-if="m.location"
+              class="chat-location-card"
+              :class="{ ended: !m.location.active, self: m.self }"
+              data-testid="room-location-card"
+              :data-session-id="m.location.sessionId"
+              :data-active="String(m.location.active)"
+              :data-lat="m.location.lat"
+              :data-lng="m.location.lng"
+              :data-from="m.from"
+            >
+              <div class="chat-loc-head">
+                <MapPin :size="14" />
+                <strong>{{ m.self ? 'You' : m.from }} · {{ m.location.active ? 'Live location' : 'Location ended' }}</strong>
+                <span v-if="m.location.active" class="chat-loc-live"><span></span> Live</span>
+                <span v-else class="chat-loc-ended">Ended</span>
+              </div>
+              <OsmMap
+                :points="[
+                  {
+                    lat: m.location.lat,
+                    lng: m.location.lng,
+                    label: m.location.label || (m.self ? 'Your live location' : m.from),
+                    kind: m.self ? 'user' : 'primary',
+                  },
+                ]"
+                :fit="true"
+                height="160px"
+                :aria-label="`OpenStreetMap live location shared by ${m.self ? 'you' : m.from}`"
+              />
+              <div class="chat-loc-meta mono">
+                {{ m.location.lat.toFixed(5) }}, {{ m.location.lng.toFixed(5) }}
+                <template v-if="m.location.accuracy !== undefined"> · ±{{ Math.round(m.location.accuracy) }} m</template>
+                <template v-if="m.location.label"> · {{ m.location.label }}</template>
+              </div>
+            </div>
+            <div v-else class="chat-bubble">{{ m.text }}</div>
           </div>
         </div>
       </template>
@@ -159,6 +340,108 @@ onMounted(() => {
   font-size: 13.5px;
   font-weight: 700;
   letter-spacing: 0.01em;
+}
+.chat-head-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+}
+.chat-loc-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 26px;
+  padding: 0 9px;
+  border-radius: 8px;
+  border: 1px solid var(--border);
+  background: rgba(255, 255, 255, 0.035);
+  color: var(--text-soft);
+  font-size: 11px;
+  font-weight: 650;
+  transition: background 0.15s ease, border-color 0.15s ease, color 0.15s ease;
+}
+.chat-loc-btn:hover:not(:disabled) {
+  color: var(--text);
+  border-color: rgba(34, 211, 238, 0.38);
+  background: rgba(34, 211, 238, 0.08);
+}
+.chat-loc-btn.active {
+  color: #fecdd3;
+  border-color: rgba(251, 113, 133, 0.45);
+  background: rgba(251, 113, 133, 0.12);
+}
+.chat-loc-btn:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+.chat-location-error {
+  padding: 7px 14px;
+  font-size: 11.5px;
+  color: var(--red);
+  border-bottom: 1px solid var(--border);
+}
+.chat-location-card {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+  width: 310px;
+  max-width: 100%;
+  padding: 9px;
+  border-radius: 13px;
+  border: 1px solid rgba(34, 211, 238, 0.3);
+  background: rgba(12, 20, 36, 0.86);
+}
+.chat-location-card.ended {
+  border-color: var(--border);
+  opacity: 0.92;
+}
+.chat-location-card.self {
+  border-color: rgba(139, 124, 255, 0.36);
+}
+.chat-loc-head {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+  font-size: 11.5px;
+}
+.chat-loc-head svg {
+  color: var(--accent-2);
+}
+.chat-loc-head strong {
+  font-size: 11.5px;
+  font-weight: 700;
+}
+.chat-loc-live {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  margin-left: auto;
+  padding: 2px 7px;
+  border-radius: 99px;
+  background: rgba(52, 211, 153, 0.14);
+  color: #a7f3d0;
+  font-size: 10px;
+  font-weight: 700;
+}
+.chat-loc-live span {
+  width: 5px;
+  height: 5px;
+  border-radius: 50%;
+  background: var(--green);
+  display: inline-block;
+}
+.chat-loc-ended {
+  margin-left: auto;
+  font-size: 10px;
+  color: var(--muted);
+  font-weight: 600;
+}
+.chat-loc-meta {
+  font-size: 10.5px;
+  color: var(--muted);
+  line-height: 1.4;
+  overflow-wrap: anywhere;
 }
 .chat-count {
   display: inline-flex;

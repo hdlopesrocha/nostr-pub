@@ -6,15 +6,19 @@ import {
   EyeOff,
   ImagePlus,
   LoaderCircle,
+  LocateFixed,
   LockKeyhole,
+  MapPin,
   Plus,
   RefreshCw,
   Save,
+  Search,
   ShieldCheck,
   Trash2,
   X,
 } from '@lucide/vue'
 import BaseModal from './BaseModal.vue'
+import OsmMap from './OsmMap.vue'
 import { storeService, loadStoreDraft, type StoreSummary } from '../lib/storeService'
 import {
   storeAddress,
@@ -23,6 +27,8 @@ import {
   type StorePayload,
   type StoreProduct,
 } from '../lib/storeProtocol'
+import { CATEGORY_SUGGESTIONS, normalizeCategory } from '../lib/catalog'
+import { formatCoords, normalizeGeoPoint } from '../lib/geo'
 import { CURRENCY_SYMBOLS, FIAT_CURRENCIES, formatBtc, type FiatCurrency } from '../lib/fx'
 import {
   MAX_IMAGES_PER_PRODUCT,
@@ -46,9 +52,11 @@ interface EditableProduct {
   id: string
   name: string
   description: string
+  category: string
   price: string
   currency: FiatCurrency
   images: EditableImageRef[]
+  createdAt: number
 }
 
 const me = nostr.pubkey.value
@@ -69,6 +77,30 @@ const form = reactive({
     (draftMatches ? ownDraft?.password ?? '' : ''),
 })
 
+const geoForm = reactive({
+  lat: basePayload?.location ? String(basePayload.location.lat) : '',
+  lng: basePayload?.location ? String(basePayload.location.lng) : '',
+  label: basePayload?.location?.label ?? '',
+})
+const placeQuery = ref('')
+const placeSearching = ref(false)
+const placeError = ref('')
+const locating = ref(false)
+const osmRef = ref<InstanceType<typeof OsmMap> | null>(null)
+
+const locationPoint = computed(() => {
+  if (!geoForm.lat.trim() || !geoForm.lng.trim()) return null
+  const lat = Number(geoForm.lat)
+  const lng = Number(geoForm.lng)
+  if (!Number.isFinite(lat) || !Number.isFinite(lng)) return null
+  return normalizeGeoPoint({ lat, lng, label: geoForm.label.trim() })
+})
+const locationPoints = computed(() =>
+  locationPoint.value
+    ? [{ lat: locationPoint.value.lat, lng: locationPoint.value.lng, label: locationPoint.value.label, kind: 'primary' as const }]
+    : [],
+)
+
 const images = reactive<Record<string, { mime: string; dataUrl: string }>>({})
 if (draftMatches && ownDraft) {
   for (const [id, img] of Object.entries(ownDraft.images)) images[id] = { ...img }
@@ -88,9 +120,11 @@ function blankProduct(currency: FiatCurrency): EditableProduct {
     id: `prd-${randomId(5)}`,
     name: '',
     description: '',
+    category: 'Other',
     price: '',
     currency,
     images: [],
+    createdAt: Date.now(),
   }
 }
 
@@ -100,9 +134,11 @@ const products = reactive<EditableProduct[]>(
         id: p.id,
         name: p.name,
         description: p.description,
+        category: normalizeCategory(p.category),
         price: String(p.price),
         currency: p.currency,
         images: p.images.map((img) => ({ id: img.id, alt: img.alt })),
+        createdAt: p.createdAt || Date.now(),
       }))
     : [blankProduct(form.defaultCurrency)],
 )
@@ -180,6 +216,87 @@ async function onPickImages(product: EditableProduct, event: Event): Promise<voi
   }
 }
 
+function applyGeoPoint(lat: number, lng: number, opts: { label?: string; pan?: boolean } = {}): void {
+  const normalized = normalizeGeoPoint({ lat, lng, ...(opts.label !== undefined ? { label: opts.label } : {}) })
+  if (!normalized) {
+    placeError.value = 'Enter a valid latitude (-90…90) and longitude (-180…180).'
+    return
+  }
+  placeError.value = ''
+  geoForm.lat = String(normalized.lat)
+  geoForm.lng = String(normalized.lng)
+  if (opts.label !== undefined) geoForm.label = normalized.label ?? ''
+  if (opts.pan !== false) osmRef.value?.panTo(normalized.lat, normalized.lng, 14)
+}
+
+function onMapPick(point: { lat: number; lng: number }): void {
+  applyGeoPoint(point.lat, point.lng, { pan: false })
+}
+
+function centerMapOnCoords(): void {
+  if (!locationPoint.value) return
+  osmRef.value?.panTo(locationPoint.value.lat, locationPoint.value.lng, 14)
+}
+
+function clearLocation(): void {
+  geoForm.lat = ''
+  geoForm.lng = ''
+  geoForm.label = ''
+  placeQuery.value = ''
+  placeError.value = ''
+}
+
+function useMyLocation(): void {
+  if (locating.value) return
+  placeError.value = ''
+  if (typeof navigator === 'undefined' || !navigator.geolocation) {
+    placeError.value = 'Geolocation is not supported by this browser.'
+    return
+  }
+  locating.value = true
+  navigator.geolocation.getCurrentPosition(
+    (pos) => {
+      locating.value = false
+      applyGeoPoint(pos.coords.latitude, pos.coords.longitude)
+    },
+    (err) => {
+      locating.value = false
+      placeError.value =
+        err.code === 1 ? 'Location permission was denied.' : err.code === 3 ? 'Location request timed out.' : 'Could not determine your current location.'
+    },
+    { enableHighAccuracy: true, timeout: 15_000, maximumAge: 60_000 },
+  )
+}
+
+async function searchPlace(): Promise<void> {
+  const q = placeQuery.value.trim()
+  if (!q || placeSearching.value) {
+    if (!q) placeError.value = 'Enter a place, address or landmark to search on OpenStreetMap.'
+    return
+  }
+  placeSearching.value = true
+  placeError.value = ''
+  try {
+    const res = await fetch(
+      `https://nominatim.openstreetmap.org/search?format=jsonv2&limit=1&addressdetails=0&q=${encodeURIComponent(q)}`,
+      { headers: { Accept: 'application/json' } },
+    )
+    if (!res.ok) throw new Error('OpenStreetMap search failed — pick the location on the map instead.')
+    const results = (await res.json()) as { lat?: string; lon?: string; display_name?: string }[]
+    const first = Array.isArray(results) ? results[0] : null
+    const lat = Number(first?.lat)
+    const lng = Number(first?.lon)
+    if (!first || !Number.isFinite(lat) || !Number.isFinite(lng)) {
+      throw new Error('No matching place found — try a more specific search or click the map.')
+    }
+    applyGeoPoint(lat, lng, { label: (first.display_name || q).slice(0, 100), pan: true })
+  } catch (err) {
+    placeError.value = describeError(err)
+  } finally {
+    placeSearching.value = false
+  }
+}
+
 function generatePassword(): void {
   form.password = generateStrongPassword(24)
   showPassword.value = true
@@ -210,6 +327,21 @@ async function submit(): Promise<void> {
     return
   }
 
+  let storeLocation = null as ReturnType<typeof normalizeGeoPoint>
+  if (geoForm.lat.trim() || geoForm.lng.trim() || geoForm.label.trim()) {
+    const lat = Number(geoForm.lat)
+    const lng = Number(geoForm.lng)
+    if (!geoForm.lat.trim() || !geoForm.lng.trim() || !Number.isFinite(lat) || !Number.isFinite(lng)) {
+      error.value = 'Store location needs both a latitude and longitude (or clear the location fields).'
+      return
+    }
+    storeLocation = normalizeGeoPoint({ lat, lng, label: geoForm.label.trim() })
+    if (!storeLocation) {
+      error.value = 'Store location coordinates are invalid (latitude -90…90, longitude -180…180).'
+      return
+    }
+  }
+
   const mapped: StoreProduct[] = []
   for (let i = 0; i < products.length; i++) {
     const product = products[i]
@@ -233,9 +365,11 @@ async function submit(): Promise<void> {
       id: product.id,
       name: productName,
       description: product.description.trim(),
+      category: normalizeCategory(product.category),
       price,
       currency: product.currency,
       images: product.images.map((img) => ({ id: img.id, alt: img.alt })),
+      createdAt: product.createdAt || Date.now(),
     })
   }
 
@@ -247,6 +381,7 @@ async function submit(): Promise<void> {
     description: form.description.trim().slice(0, 800),
     payment: { method: form.paymentMethod, value: paymentValue.slice(0, 300) },
     defaultCurrency: form.defaultCurrency,
+    ...(storeLocation ? { location: storeLocation } : {}),
     products: mapped,
     createdAt: props.store?.createdAt ?? basePayload?.createdAt ?? Date.now(),
     updatedAt: Date.now(),
@@ -378,6 +513,17 @@ async function submit(): Promise<void> {
             <input v-model="product.name" class="input" maxlength="100" placeholder="Product name" />
           </label>
           <label class="field">
+            <span class="field-label">Category</span>
+            <input
+              v-model="product.category"
+              class="input product-category"
+              list="hall-category-suggestions"
+              maxlength="40"
+              placeholder="e.g. Electronics"
+              data-testid="product-category-input"
+            />
+          </label>
+          <label class="field">
             <span class="field-label">Price</span>
             <input
               v-model="product.price"
@@ -447,6 +593,95 @@ async function submit(): Promise<void> {
           </div>
         </div>
       </article>
+    </div>
+
+    <datalist id="hall-category-suggestions">
+      <option v-for="category in CATEGORY_SUGGESTIONS" :key="category" :value="category">{{ category }}</option>
+    </datalist>
+
+    <div class="location-box">
+      <div class="location-head">
+        <div>
+          <div class="section-title"><MapPin :size="15" /> Store location on OpenStreetMap (optional)</div>
+          <p class="field-hint">
+            Set any GPS location by clicking the map, dragging the marker, searching an OSM place or entering
+            coordinates. The catalog can then sort your products by distance from the buyer.
+          </p>
+        </div>
+        <button v-if="locationPoint" type="button" class="btn btn-ghost btn-sm clear-location-btn" @click="clearLocation">
+          <X :size="14" /> Clear
+        </button>
+      </div>
+
+      <OsmMap
+        ref="osmRef"
+        :points="locationPoints"
+        :editable="true"
+        :height="'230px'"
+        aria-label="OpenStreetMap store location picker"
+        @pick="onMapPick"
+      />
+
+      <div class="location-search-row">
+        <input
+          v-model="placeQuery"
+          class="input"
+          placeholder="Search a place or address on OpenStreetMap…"
+          data-testid="store-location-search"
+          @keydown.enter.prevent="searchPlace"
+        />
+        <button type="button" class="btn btn-outline btn-sm" :disabled="placeSearching" @click="searchPlace">
+          <LoaderCircle v-if="placeSearching" :size="14" class="spin" />
+          <Search v-else :size="14" />
+          Search
+        </button>
+        <button type="button" class="btn btn-soft btn-sm" :disabled="locating" data-testid="use-my-location-btn" @click="useMyLocation">
+          <LoaderCircle v-if="locating" :size="14" class="spin" />
+          <LocateFixed v-else :size="14" />
+          Use my location
+        </button>
+      </div>
+
+      <div class="location-coords">
+        <label class="field">
+          <span class="field-label">Latitude</span>
+          <input
+            v-model="geoForm.lat"
+            class="input mono"
+            type="text"
+            inputmode="decimal"
+            placeholder="52.5200"
+            data-testid="store-location-lat"
+            @change="centerMapOnCoords"
+          />
+        </label>
+        <label class="field">
+          <span class="field-label">Longitude</span>
+          <input
+            v-model="geoForm.lng"
+            class="input mono"
+            type="text"
+            inputmode="decimal"
+            placeholder="13.4050"
+            data-testid="store-location-lng"
+            @change="centerMapOnCoords"
+          />
+        </label>
+        <label class="field location-label-field">
+          <span class="field-label">Place label</span>
+          <input
+            v-model="geoForm.label"
+            class="input"
+            maxlength="100"
+            placeholder="e.g. Berlin, Germany · pickup point"
+            data-testid="store-location-label"
+          />
+        </label>
+      </div>
+      <div v-if="locationPoint" class="location-picked mono">
+        <MapPin :size="12" /> {{ formatCoords(locationPoint) }}{{ locationPoint.label ? ` · ${locationPoint.label}` : '' }}
+      </div>
+      <p v-if="placeError" class="field-error" role="alert">{{ placeError }}</p>
     </div>
 
     <div class="private-box" :class="{ on: form.isPrivate }">
@@ -560,7 +795,51 @@ async function submit(): Promise<void> {
   letter-spacing: 0.08em;
 }
 .product-main {
-  grid-template-columns: 1.4fr 0.6fr 0.65fr;
+  grid-template-columns: 1.25fr 0.95fr 0.55fr 0.6fr;
+}
+.location-box {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 14px;
+  border-radius: 14px;
+  border: 1px solid var(--border);
+  background: rgba(34, 211, 238, 0.03);
+}
+.location-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 10px;
+}
+.location-head .field-hint {
+  margin-top: 4px;
+}
+.location-search-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 7px;
+  align-items: center;
+}
+.location-search-row .input {
+  flex: 1;
+  min-width: 180px;
+}
+.location-coords {
+  display: grid;
+  grid-template-columns: 0.8fr 0.8fr 1.4fr;
+  gap: 10px;
+}
+.location-picked {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 11.5px;
+  color: var(--accent-2);
+}
+.field-error {
+  font-size: 12px;
+  color: var(--red);
 }
 .product-images {
   display: flex;
@@ -673,7 +952,8 @@ async function submit(): Promise<void> {
 @media (max-width: 640px) {
   .form-grid.two,
   .payment-grid,
-  .product-main {
+  .product-main,
+  .location-coords {
     grid-template-columns: 1fr;
   }
 }

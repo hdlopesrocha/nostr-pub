@@ -111,7 +111,7 @@ async function submit(): Promise<void> {
 <template>
   <BaseModal
     title="Create a room"
-    subtitle="Your browser becomes the server: it publishes single-use WebRTC offers to Nostr and keeps them alive for guests."
+    subtitle="Your browser becomes the server: it publishes single-use P2P WebRTC slots to Nostr and keeps them alive for guests."
     size="lg"
     :close-disabled="submitting"
     @close="emit('close')"
@@ -181,7 +181,7 @@ async function submit(): Promise<void> {
             {{ n }}
           </button>
         </div>
-        <span class="field-hint">Single-use offers kept open in parallel. A consumed slot is re-issued immediately.</span>
+        <span class="field-hint">Single-use P2P slots kept open in parallel. A consumed slot is re-issued immediately.</span>
       </div>
     </div>
 
@@ -211,7 +211,7 @@ async function submit(): Promise<void> {
           </button>
         </div>
         <span class="field-hint">
-          Offers, answers and signals are encrypted with AES-256-GCM using a key derived from this password
+          P2P offers, answers and signals are encrypted with AES-256-GCM using a key derived from this password
           (PBKDF2-SHA-256). The password is never published and the offer hides its title and capabilities.
         </span>
       </div>
@@ -241,7 +241,7 @@ async function submit(): Promise<void> {
       <button type="button" class="btn btn-primary" :disabled="submitting" @click="submit">
         <LoaderCircle v-if="submitting" :size="16" class="spin" />
         <Plus v-else :size="16" />
-        <span>{{ submitting ? 'Publishing offers…' : 'Create & publish' }}</span>
+        <span>{{ submitting ? 'Publishing P2P slots…' : 'Create & publish' }}</span>
       </button>
     </template>
   </BaseModal>

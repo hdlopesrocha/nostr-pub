@@ -15,8 +15,11 @@ import {
   KeyRound,
   Layers,
   LockKeyhole,
+  MapPin,
   MessagesSquare,
+  Navigation,
   Network,
+  Package,
   Phone,
   Play,
   Radio,
@@ -41,14 +44,16 @@ const toc = [
   { id: 'console', label: 'Live console' },
   { id: 'kinds', label: 'Event kinds' },
   { id: 'filters', label: 'Hashtag & filters' },
-  { id: 'offer-event', label: 'Offer · kind 30069' },
+  { id: 'offer-event', label: 'P2P offer · kind 30069' },
   { id: 'answer-event', label: 'Answer · kind 1069' },
   { id: 'signal-event', label: 'Signal · kind 20069' },
   { id: 'delete-event', label: 'Deletion · kind 5' },
   { id: 'store-event', label: 'Stores & images · 30070 / 30071' },
+  { id: 'catalog', label: 'Catalog, categories & distance' },
   { id: 'store-order-event', label: 'Orders & cart · kind 30072' },
   { id: 'escrow', label: 'Self escrow payments' },
   { id: 'messenger-events', label: 'Contacts & DMs · kind 3 / 4' },
+  { id: 'live-location', label: 'Live location in chat' },
   { id: 'invites', label: 'Room invites & public rooms' },
   { id: 'calls', label: 'Call mode' },
   { id: 'pricing', label: 'Fiat pricing → BTC' },
@@ -156,30 +161,35 @@ const session = await window.NostrWebRTC.messenger.acceptInvite(invite, { name: 
 // Wrong password => reject with WrongPasswordError. Nothing was published.`
 
 
-const quickStore = `// Stores, product images, orders/cart — all on Nostr relays
-const nw = window.NostrWebRTC
+const quickStore = `// Nostr Hall: stores, categories, OSM location, images, orders/cart — all on relays
+const nw = window.NostrHall ?? window.NostrWebRTC
 const pubkey = nw.identity.getPublicKey()
 const storeId = 'store-' + pubkey.slice(0, 16)
 
 // Default rates (EUR/USD/GBP/CHF per BTC) — prices are fiat, settlement is always BTC
 console.log(nw.fx.get().rates, nw.fx.convert(120, 'EUR'))   // { btc, sats, fiatLabel, btcLabel, satsLabel }
 
-// Publish (or replace) your store: product prices in fiat, payment in BTC via LNURL or wallet address
+// Publish (or replace) your store: categories, optional arbitrary GPS location and BTC payment details
 const saved = await nw.stores.save({
   payload: {
     v: 1, type: 'store', storeId,
     name: 'Alice Gadgets', description: 'Small electronics paid in BTC.',
     payment: { method: 'lnurl', value: 'alice@wallet.example' },   // or method: 'btc', value: 'bc1q…'
     defaultCurrency: 'EUR',
+    location: { lat: 52.52, lng: 13.405, label: 'Berlin, Germany' },  // optional OpenStreetMap location
     products: [{
-      id: 'prd-1', name: 'USB-C hub', description: 'Seven ports', price: 49.9, currency: 'EUR',
-      images: [{ id: 'img-1', alt: 'front' }],
+      id: 'prd-1', name: 'USB-C hub', description: 'Seven ports', category: 'Electronics',
+      price: 49.9, currency: 'EUR', images: [{ id: 'img-1', alt: 'front' }], createdAt: Date.now(),
     }],
     createdAt: Date.now(), updatedAt: Date.now(),
   },
   images: { 'img-1': { mime: 'image/webp', dataUrl: 'data:image/webp;base64,…' } },  // published as kind 30071
   isPrivate: false, password: '', publishedImageIds: [],
 })
+
+// Search every store's products, filter by category and sort by recency or distance
+const nearest = nw.stores.products({ query: 'hub', category: 'Electronics', sort: 'distance', lat: 52.52, lng: 13.405 })
+console.log(nearest[0]?.distanceKm, nearest[0]?.storeLocation)
 
 // Private store: same payload encrypted with AES-256-GCM (password); unlock locally to read it
 await nw.stores.unlock(saved.address, 'store-password')
@@ -194,6 +204,39 @@ await nw.stores.removeOrder(order.orderId)   // cancel lock or clear a completed
 // Seller public room under the seller/store name (public kind 30069 offers tagged with the store id)
 const room = await nw.stores.publishPublicRoom(saved.address, { title: 'Alice Gadgets · Live' })
 console.log(nw.stores.publicRoom(saved.address)?.hostName)   // 'Alice Gadgets'`
+
+const quickCatalog = `// Nostr Hall product catalog: search all stores, categories, recent or distance sorting
+const nw = window.NostrHall ?? window.NostrWebRTC
+const all = nw.stores.products()                       // public + unlocked stores
+console.log(nw.stores.categories())                    // [{ category: 'Electronics', count: 2 }, …]
+const bikes = nw.stores.products({
+  query: 'bike', category: 'Sports', sort: 'distance', lat: 52.52, lng: 13.405,
+})
+console.log(bikes[0].distanceKm, bikes[0].storeLocation)   // km from the reference point (null if store has no GPS)
+// In the UI open the Products tab: search, category chips, “Most recent” / “Nearest to me”,
+// “Use my location” or manual lat/lng, persisted in localStorage nw.v1.geo.user.`
+
+const quickLocation = `// Live location sharing inside encrypted Messenger chat — both peers can share at once
+const nw = window.NostrHall ?? window.NostrWebRTC
+const bob = 'npub1…'
+
+// Browser geolocation path (wired to the “Share live location” button in a thread):
+const session = await nw.location.start(bob, { label: 'Delivery' })   // watchPosition → live-location DMs
+console.log(nw.location.sharing())                                     // active outgoing sessions
+await nw.location.stop(bob)                                            // sends active:false update
+
+// Fixed/API points (e.g. tests or external GPS hardware):
+await nw.messenger.sendLocation(bob, {
+  sessionId: 'loc-van1234', lat: 52.52, lng: 13.405, accuracy: 12, label: 'Berlin',
+})                                                                     // encrypted NIP-04 DM
+await nw.messenger.stopLocation(bob, 'loc-van1234')
+// Both sides see an OpenStreetMap live card that updates in place as new encrypted DMs arrive.
+
+// P2P room chat also supports real-time location for host + guests (WebRTC data channel frames):
+await nw.room.create({ title: 'Meetup', mode: 'duplex', caps: { audio: true, video: true, data: true },
+                       isPrivate: false, poolSize: 2, hostName: 'Alice' })
+nw.room.current().sendLocation({ sessionId: 'loc-room1234', lat: 52.52, lng: 13.405, active: true, updatedAt: Date.now() })
+// guest: nw.session.current().sendLocation({...})  — host relays updates to other guests`
 
 const quickEscrow = `// Self-custodial 2-of-2 Bitcoin escrow payment for a locked store order (buyer + seller)
 const nw = window.NostrWebRTC
@@ -474,11 +517,14 @@ type TrackInfo = {
   name: string, description: string,
   payment: { method: 'lnurl' | 'btc', value: string },
   defaultCurrency: 'EUR' | 'USD' | 'GBP' | 'CHF',
+  location?: { lat: number, lng: number, label?: string },  // arbitrary GPS point (OSM picker)
   products: {
     id: string, name: string, description: string,
+    category: string,              // default "Other"; free-form suggestions like Electronics
     price: number,                 // fiat price; always converted + settled in BTC
     currency: 'EUR' | 'USD' | 'GBP' | 'CHF',
-    images: { id: string, alt: string }[]
+    images: { id: string, alt: string }[],
+    createdAt: number              // product creation ms; 0 for legacy events (falls back to store.updatedAt)
   }[],
   createdAt: number, updatedAt: number
 }
@@ -521,6 +567,14 @@ type TrackInfo = {
   network: 'mainnet' | 'testnet',
   amountFiat: number, currency: 'EUR' | 'USD' | 'GBP' | 'CHF',
   amountSats: number, feeSats: number, createdAt: number
+} | {
+  v: 1, type: 'live-location',     // real-time location card in the DM thread (both peers can share)
+  sessionId: string,               // 6–64 chars [A-Za-z0-9_-]; reused by all updates + stop
+  lat: number, lng: number,        // rounded to 6 decimals, WGS84
+  accuracy?: number,               // metres
+  label?: string,
+  active: boolean,                 // false = sharing stopped
+  updatedAt: number
 }
 
 // EscrowContractPayload — kind 30073 addressable, d = orderId. Buyer and seller each publish
@@ -572,10 +626,12 @@ const storeEventSample = `// Store — kind 30070, d = storeId (one addressable 
 {"v":1,"type":"store","storeId":"store-3f2c41ab77e0d3c5","name":"Alice Gadgets",
  "description":"Small electronics paid in BTC.","defaultCurrency":"EUR",
  "payment":{"method":"lnurl","value":"alice@wallet.example"},
+ "location":{"lat":52.52,"lng":13.405,"label":"Berlin HQ"},
  "products":[
-   {"id":"prd-1","name":"USB-C hub","description":"Seven ports","price":49.9,"currency":"EUR",
-    "images":[{"id":"img-1","alt":"front"}]},
-   {"id":"prd-2","name":"Hoodie","description":"Heavyweight","price":59,"currency":"USD","images":[]}
+   {"id":"prd-1","name":"USB-C hub","description":"Seven ports","category":"Electronics",
+    "price":49.9,"currency":"EUR","images":[{"id":"img-1","alt":"front"}],"createdAt":1766000000000},
+   {"id":"prd-2","name":"Hoodie","description":"Heavyweight","category":"Clothing & Apparel",
+    "price":59,"currency":"USD","images":[],"createdAt":1766000000000}
  ],
  "createdAt":1766000000000,"updatedAt":1766000000000}
 
@@ -757,6 +813,8 @@ const dcMessages = `// Text frames are JSON control messages; binary frames are 
 
 // --- chat / presence / media control ---
 { v:1, type:"chat", id:"c1f9a2", from:"Bob", text:"hello", ts:1766000012345 }
+{ v:1, type:"chat-location", id:"l2", from:"Bob", sessionId:"loc-abc12345",
+  lat:52.52, lng:13.405, accuracy:12, label:"Berlin", active:true, updatedAt:1766000012345 }
 { v:1, type:"system", id:"9fa1", text:"Carol joined the room", ts:1766000012345 }
 { v:1, type:"slots", slots:{ mic:true, cam:false, screen:false } }        // guest -> host: active media slots
 { v:1, type:"track-removed", key:"local:cam" }                            // host -> guest: stop showing a track
@@ -804,6 +862,8 @@ const queries: { key: string; label: string }[] = [
   { key: 'fx', label: 'fx.get()' },
   { key: 'calls', label: 'calls.current()' },
   { key: 'escrow', label: 'escrow.records()' },
+  { key: 'catalog', label: 'stores.products()' },
+  { key: 'location', label: 'location.sharing()' },
 ]
 
 function runQuery(key: string): void {
@@ -907,6 +967,15 @@ function runQuery(key: string): void {
           nw.calls.current() ??
           'No active call. Call calls.start(npub, { media: "video" }) to send a protected call invitation.'
         break
+      case 'catalog':
+        result = {
+          categories: nw.stores.categories(),
+          products: nw.stores.products().slice(0, 20),
+        }
+        break
+      case 'location':
+        result = { sharing: nw.location.sharing() }
+        break
       case 'escrow':
         result = nw.escrow.records().map((r) => ({
           orderId: r.orderId,
@@ -965,12 +1034,14 @@ function onDocsClick(ev: MouseEvent): void {
   <div class="docs-page" @click="onDocsClick">
     <div class="container docs-hero">
       <span class="eyebrow"><BookOpen :size="13" /> API &amp; protocol reference</span>
-      <h1>Nostr WebRTC protocol <span class="grad-text">v1</span></h1>
+      <h1>Nostr Hall protocol <span class="grad-text">v1</span></h1>
       <p>
-        A small, standard-event protocol that uses ordinary Nostr relays as a serverless signaling layer for WebRTC,
-        plus a Nostr marketplace (stores, product images, orders/cart with BTC settlement), an encrypted messenger with
-        private room invitations and a 1:1 call mode with an automatic incoming call screen. Everything the UI does is
-        available through <code class="inline-code">window.NostrWebRTC</code>.
+        Nostr Hall is a small, standard-event protocol that uses ordinary Nostr relays as a serverless signaling layer
+        for P2P WebRTC, plus a Nostr marketplace (stores with categories and OpenStreetMap locations, a cross-store
+        product catalog, product images, orders/cart, self-custodial Bitcoin escrow), an encrypted messenger with live
+        location sharing, private room invitations and a 1:1 call mode. Everything the UI does is available through
+        <code class="inline-code">window.NostrHall</code> (alias of the backwards-compatible
+        <code class="inline-code">window.NostrWebRTC</code>).
       </p>
       <div class="hero-pills">
         <a class="pill" href="#quickstart"><Play :size="13" /> Quick start</a>
@@ -1035,10 +1106,10 @@ function onDocsClick(ev: MouseEvent): void {
             </div>
             <div class="principle">
               <strong>Private means encrypted content and invite-only.</strong>
-              A password derives an AES-256-GCM key (PBKDF2-SHA-256). Offers, answers and signals become ciphertext
+              A password derives an AES-256-GCM key (PBKDF2-SHA-256). P2P offers, answers and signals become ciphertext
               envelopes; private offers leak no title, mode, capability or guest name. Private rooms are never listed
               in WebRTC rooms: <code class="inline-code">offers.list()</code>/<code class="inline-code">offers.rooms()</code>
-              and the Offers feed return public rooms only; invited buyers resolve the hidden private room through their
+              and the P2P feed return public rooms only; invited buyers resolve the hidden private room through their
               invitation's room key and generated strong password (or <code class="inline-code">acceptInvite()</code>).
             </div>
             <div class="principle">
@@ -1072,6 +1143,19 @@ function onDocsClick(ev: MouseEvent): void {
               automatically opens their incoming call screen; accepting joins the hidden password-protected room. Call
               control signals (declined / busy / cancelled / ended) are encrypted DMs too.
             </div>
+            <div class="principle">
+              <strong>One catalog across every store.</strong>
+              Store payloads carry optional GPS coordinates (set on an OpenStreetMap picker or geolocation) and every
+              product carries a category and creation timestamp. The <strong>Products</strong> tab aggregates all
+              public and unlocked stores into one searchable catalog with category chips, newest-first ordering and
+              distance sorting from the reader's selected position.
+            </div>
+            <div class="principle">
+              <strong>Live location in encrypted chat.</strong>
+              Both Messenger peers can stream their current geolocation to each other as structured
+              <code class="inline-code">live-location</code> JSON inside NIP-04 DMs. The chat renders one updating
+              OpenStreetMap card per share; stopping sends an <code class="inline-code">active:false</code> update.
+            </div>
           </div>
         </section>
 
@@ -1079,7 +1163,8 @@ function onDocsClick(ev: MouseEvent): void {
         <section id="quickstart" class="doc-section">
           <h2><Play :size="20" /> Quick start</h2>
           <p>
-            Open the app, then call <code class="inline-code">window.NostrWebRTC</code> from the devtools console — or
+            Open the app, then call <code class="inline-code">window.NostrHall</code> or
+            <code class="inline-code">window.NostrWebRTC</code> from the devtools console — or
             from this page's <a href="#console" class="text-link">live console</a>. The UI and the API share the same
             state, so an API-created room appears in the normal workspace.
           </p>
@@ -1088,7 +1173,9 @@ function onDocsClick(ev: MouseEvent): void {
           <CodeBlock :code="quickPrivate" language="js" title="Private room — password-encrypted offers & answers" />
           <CodeBlock :code="quickFiles" language="js" title="Files — localStorage folder explorer, shared list & on-request downloads" />
           <CodeBlock :code="quickStore" language="js" title="Stores, images, BTC pricing, cart & seller public rooms" />
+          <CodeBlock :code="quickCatalog" language="js" title="Product catalog — all stores, categories, recent & distance sorting" />
           <CodeBlock :code="quickMessenger" language="js" title="Messenger — contacts, NIP-04 DMs & private room invitations" />
+          <CodeBlock :code="quickLocation" language="js" title="Live location — real-time encrypted sharing in chat (both peers)" />
           <CodeBlock :code="quickCalls" language="js" title="Call mode — call a Nostr contact & incoming call screen" />
           <CodeBlock :code="quickEscrow" language="js" title="Self escrow — 2-of-2 multisig payment workflow for a store order" />
           <div class="callout">
@@ -1105,7 +1192,8 @@ function onDocsClick(ev: MouseEvent): void {
         <section id="api" class="doc-section">
           <h2><Code :size="20" /> JavaScript API</h2>
           <p>
-            The entire API surface lives on <code class="inline-code">window.NostrWebRTC</code>. All methods are safe
+            The entire API surface lives on <code class="inline-code">window.NostrHall</code>, with
+            <code class="inline-code">window.NostrWebRTC</code> kept as an alias for compatibility. All methods are safe
             to call at any time after the page has loaded. Handle listeners return an unsubscribe function.
           </p>
 
@@ -1151,6 +1239,7 @@ function onDocsClick(ev: MouseEvent): void {
                 <tr><td><code>snapshot()</code></td><td>Plain JSON-safe copy of the state (without MediaStream objects), plus <code>transfers</code> and <code>filesystem: { nodes, sharedNodes, usedBytes, limitBytes }</code>.</td></tr>
                 <tr><td><code>share(slot)</code> / <code>unshare(slot)</code></td><td>Start or stop sharing <code>'mic' | 'cam' | 'screen'</code>. Tracks are pushed to every guest via one renegotiation per peer.</td></tr>
                 <tr><td><code>sendChat(text)</code></td><td>Sends a chat message to every connected guest. Returns <code>true</code> if queued/sent.</td></tr>
+                <tr><td><code>sendLocation(location)</code></td><td>Sends a <code>chat-location</code> data-channel frame (<code>{ sessionId, lat, lng, accuracy?, label?, active, updatedAt }</code>) to every connected guest; updates one map card per host session. Returns <code>true</code> if sent/queued.</td></tr>
                 <tr><td><code>renew()</code></td><td>Immediately republishes all open offers with fresh expiration (also runs automatically every <code>renewMs</code>).</td></tr>
                 <tr><td><code>addFiles(files, parentId?)</code></td><td>Reads <code>File</code> objects, stores bytes as base64 blobs + tree metadata in <code>localStorage</code> and broadcasts the updated shared tree (metadata only). Resolves <code>{ accepted: FsNode[], rejected: { name, reason }[] }</code>. New files are placed in <code>parentId</code> (default root), named uniquely and shared by default.</td></tr>
                 <tr><td><code>createFolder(parentId, name)</code></td><td>Creates a folder (shared by default). Returns the new <code>FsNode</code> or <code>null</code> with a toast on duplicate/invalid names.</td></tr>
@@ -1177,6 +1266,7 @@ function onDocsClick(ev: MouseEvent): void {
                 <tr><td><code>snapshot()</code></td><td>Plain JSON-safe copy of the session state (remote tracks as metadata), including <code>sharedNodes</code> (the host's shared tree) and <code>incomingFile</code> progress.</td></tr>
                 <tr><td><code>setTrack(slot, enabled)</code></td><td>Toggles <code>'mic' | 'cam' | 'screen'</code>. Uses <code>sender.replaceTrack()</code> on pre-negotiated guest slots, so no renegotiation is needed. Only when <code>state.canSend</code>.</td></tr>
                 <tr><td><code>sendChat(text)</code></td><td>Sends a chat message to the host (which forwards it to other guests in duplex/relay rooms). Disabled in broadcast rooms and when <code>caps.data</code> is false.</td></tr>
+                <tr><td><code>sendLocation(location)</code></td><td>Sends a <code>chat-location</code> frame to the host (forwarded to other guests in duplex/relay rooms); updates one map card per guest session. Disabled in broadcast rooms and when <code>caps.data</code> is false.</td></tr>
                 <tr><td><code>requestFile(fileId)</code></td><td>Asks the host for one file from <code>sharedNodes</code>. Nothing is transferred before this call. The browser saves the file when the stream completes; returns <code>true</code> if the request was sent.</td></tr>
                 <tr><td><code>cancelDownload()</code></td><td>Aborts the download in flight and tells the host to stop streaming.</td></tr>
                 <tr><td><code>leave()</code></td><td>Closes the connection, stops local media and deletes the answer post if it still exists.</td></tr>
@@ -1195,7 +1285,9 @@ function onDocsClick(ev: MouseEvent): void {
                 <tr><td><code>fx.get()</code></td><td>Current BTC reference rates <code>{ rates: { EUR, USD, GBP, CHF }, source: 'live' | 'fallback', updatedAt, loading, currencies }</code> — units of fiat per 1 BTC.</td></tr>
                 <tr><td><code>fx.refresh()</code></td><td>Re-fetches live rates (CoinGecko) and resolves when done; falls back silently when offline.</td></tr>
                 <tr><td><code>fx.convert(amount, currency)</code></td><td>Converts a fiat amount to <code>{ amount, currency, btc, sats, fiatLabel, btcLabel, satsLabel }</code>.</td></tr>
-                <tr><td><code>stores.list()</code> / <code>stores.get(address)</code></td><td>Stores from the live kind-30070 feed as summaries <code>{ address, storeId, pubkey, npub, isMine, isPrivate, name, description, productCount, unlocked, payload, eventId, createdAt, updatedAt, event }</code>. <code>payload</code> is null until a private store is unlocked.</td></tr>
+                <tr><td><code>stores.list()</code> / <code>stores.get(address)</code></td><td>Stores from the live kind-30070 feed as summaries <code>{ address, storeId, pubkey, npub, isMine, isPrivate, name, description, location, productCount, unlocked, payload, eventId, createdAt, updatedAt, event }</code>. <code>payload</code> is null until a private store is unlocked.</td></tr>
+                <tr><td><code>stores.products(options?)</code></td><td>Cross-store product catalog from public + unlocked stores. Options: <code>{ query?, category?, sort?: 'recent' | 'distance', lat?, lng?, near?: { lat, lng } }</code>. Returns summaries <code>{ key, productId, name, description, category, price, currency, createdAt, images, storeAddress, storeId, storePubkey, storeNpub, storeName, isMine, isPrivate, storeLocation, distanceKm, addedAt, image }</code>; distance-sorted entries with no store location go last.</td></tr>
+                <tr><td><code>stores.categories(query?)</code></td><td>Category counts across all searchable products, optionally filtered by a search query: <code>[{ category, count }]</code>.</td></tr>
                 <tr><td><code>stores.refresh()</code></td><td>Re-subscribes the store/order/deletion feed.</td></tr>
                 <tr><td><code>stores.payload(address)</code></td><td>Decrypted <code>StorePayload</code> (public or unlocked private) or <code>null</code>.</td></tr>
                 <tr><td><code>stores.unlock(address, password)</code></td><td>Decrypts a private store + caches the password for its images; rejects with <code>WrongPasswordError</code> on bad password.</td></tr>
@@ -1212,12 +1304,15 @@ function onDocsClick(ev: MouseEvent): void {
                 <tr><td><code>messenger.contacts()</code></td><td>Contact records <code>{ pubkey, npub, name }</code> (localStorage + kind-3 sync).</td></tr>
                 <tr><td><code>messenger.addContact(pubkeyOrNpub, name?)</code> / <code>removeContact(pubkeyOrNpub)</code></td><td>Updates contacts locally and publishes a kind-3 contact list.</td></tr>
                 <tr><td><code>messenger.conversations()</code></td><td>Threads sorted by latest message: <code>{ peerPubkey, peerNpub, name, lastMessage, lastTs, unread }</code>.</td></tr>
-                <tr><td><code>messenger.messages(peerPubkeyOrNpub)</code></td><td>Decrypted thread messages with one peer, oldest first: <code>{ id, peerPubkey, peerNpub, fromMe, kind: 'text' | 'invite', text, invite?, ts, status: 'sending' | 'sent' | 'failed' }</code>. Call invites appear as <code>invite</code> messages with <code>invite.purpose === 'call'</code>; call control signals are kept separately and not shown in the thread.</td></tr>
+                <tr><td><code>messenger.messages(peerPubkeyOrNpub)</code></td><td>Decrypted thread messages with one peer, oldest first: <code>{ id, peerPubkey, peerNpub, fromMe, kind: 'text' | 'invite' | 'location', text, invite?, location?, ts, status: 'sending' | 'sent' | 'failed' }</code>. Call invites appear as <code>invite</code> messages with <code>invite.purpose === 'call'</code>; call control signals are kept separately and not shown in the thread. Live-location cards collapse all updates for a <code>sessionId</code> per author into the latest <code>location</code> summary.</td></tr>
                 <tr><td><code>messenger.sendMessage(peer, text)</code></td><td>Encrypts with NIP-04, publishes kind 4 and returns the message summary. The peer receives it in the Messenger tab.</td></tr>
                 <tr><td><code>messenger.sendInvite(peer, invite)</code></td><td>Sends a prepared <code>RoomInvite</code> JSON inside an encrypted DM.</td></tr>
                 <tr><td><code>messenger.inviteToRoom(peer, options?)</code></td><td>Creates a private room with a generated strong password (or reuses the active private room) and sends the invite via DM → <code>{ invite, reusedRoom }</code>. Options: <code>{ title, mode, caps, poolSize, hostName, password? }</code>.</td></tr>
                 <tr><td><code>messenger.acceptInvite(invite, options?)</code></td><td>Waits briefly for the room's offers, then joins the private room with <code>invite.password</code>; returns a <code>SessionHandle</code>.</td></tr>
                 <tr><td><code>messenger.generatePassword(length?)</code></td><td>Cryptographically secure password (24 chars by default) used for invitations.</td></tr>
+                <tr><td><code>messenger.sendLocation(peer, input)</code></td><td>Sends one encrypted NIP-04 <code>live-location</code> update and returns the message card: <code>{ lat, lng, sessionId?, accuracy?, label?, active?, updatedAt? }</code>. Omit <code>sessionId</code> for a one-off point.</td></tr>
+                <tr><td><code>messenger.stopLocation(peer, sessionId?)</code></td><td>Sends an encrypted <code>active:false</code> update for the latest outgoing location share (or the given session id).</td></tr>
+                <tr><td><code>location.start(peer, options?)</code> / <code>location.stop(peer)</code></td><td>Starts/stops browser <code>geolocation.watchPosition</code> live sharing in a Messenger chat. Options: <code>{ label?, sessionId? }</code>. <code>location.sharing()</code> lists active outgoing sessions.</td></tr>
               </tbody>
             </table>
           </div>
@@ -1329,7 +1424,7 @@ function onDocsClick(ev: MouseEvent): void {
               <tbody>
                 <tr>
                   <td><code>30069</code></td>
-                  <td><strong>Offer</strong></td>
+                  <td><strong>P2P offer</strong></td>
                   <td>Parameterized replaceable (addressable): one event per <code>(pubkey, d)</code>; newer <code>created_at</code> replaces older.</td>
                   <td>Host</td>
                   <td>Renewed every 45s, deleted by host when consumed or room closed, expires after 150s without renewal (NIP-40). Public offers populate WebRTC rooms; private offers are encrypted and hidden from the rooms feed/API (invite-only).</td>
@@ -1464,7 +1559,7 @@ function onDocsClick(ev: MouseEvent): void {
 
         <!-- ============================ OFFER EVENT ============================ -->
         <section id="offer-event" class="doc-section">
-          <h2><Server :size="20" /> Offer event · kind 30069</h2>
+          <h2><Server :size="20" /> P2P offer event · kind 30069</h2>
           <p>
             Each open slot is its own addressable event: <code class="inline-code">kind 30069</code>,
             <code class="inline-code">d = offerId</code> where <code class="inline-code">offerId = "&lt;roomId&gt;-s&lt;seq&gt;"</code>.
@@ -1495,7 +1590,7 @@ function onDocsClick(ev: MouseEvent): void {
           <p>
             Tags contain only routing and privacy markers; the content is the encryption envelope. Private rooms are
             <strong>never shown in WebRTC rooms</strong> — <code class="inline-code">offers.list()</code> and
-            <code class="inline-code">offers.rooms()</code> return public rooms only, and the Offers tab has no private
+            <code class="inline-code">offers.rooms()</code> return public rooms only, and the P2P tab has no private
             cards. Clients still subscribe to kind-30069 events so an invitation's room key can resolve the hidden
             private group internally; title, mode and capabilities are revealed only after decrypting with the
             invitation password. Private offers are joinable only via a Messenger invitation
@@ -1622,7 +1717,8 @@ function onDocsClick(ev: MouseEvent): void {
             Every Nostr identity can publish one addressable store (<code class="inline-code">kind 30070</code>,
             <code class="inline-code">d = storeId = "store-" + pubkey.slice(0,16)</code>). The store payload carries the
             seller profile, one BTC payment destination (Lightning LNURL / Lightning address or an on-chain Bitcoin
-            wallet address), a default fiat currency and the product list. Each product has a fiat price in
+            wallet address), a default fiat currency, an optional arbitrary GPS <code class="inline-code">location</code>
+            and the product list. Each product has a category, creation timestamp and a fiat price in
             <code class="inline-code">EUR</code>, <code class="inline-code">USD</code>, <code class="inline-code">GBP</code>
             or <code class="inline-code">CHF</code>; the buyer always sees an approximate BTC / satoshi amount and
             settlement is always in BTC.
@@ -1644,6 +1740,20 @@ function onDocsClick(ev: MouseEvent): void {
             </table>
           </div>
           <ul class="doc-list">
+            <li>
+              <strong>Categories &amp; product timestamps.</strong> Every product carries <code class="inline-code">category</code>
+              (free-form up to 40 chars; case-insensitive known suggestions are canonicalized, empty defaults to
+              <code class="inline-code">Other</code>) and <code class="inline-code">createdAt</code> (ms). Legacy products
+              without these fields decode as <code class="inline-code">Other</code> / <code class="inline-code">createdAt: 0</code>
+              and fall back to the store's <code class="inline-code">updatedAt</code> when sorting by recency.
+            </li>
+            <li>
+              <strong>Optional store location.</strong> <code class="inline-code">location</code> is any WGS84 coordinate
+              <code class="inline-code">{ lat: -90…90, lng: -180…180, label? ≤ 100 chars }</code> rounded to 6 decimals.
+              Sellers set it in the store editor on an OpenStreetMap picker: click/drag the marker, search a place via
+              Nominatim, use browser geolocation or enter coordinates. Invalid coordinates are ignored on decode.
+              Public store locations are plaintext on relays; private store locations stay inside the AES-256-GCM envelope.
+            </li>
             <li>
               <strong>Private stores are encrypted locally with the store password.</strong> The store payload is
               wrapped in the same AES-256-GCM / PBKDF2-SHA-256 (210k iterations, fresh 16-byte salt + 12-byte IV) envelope
@@ -1678,9 +1788,49 @@ function onDocsClick(ev: MouseEvent): void {
             <TriangleExclamationPoint :size="16" />
             <span>
               <strong>Public stores are public.</strong> Anyone can read product names, prices, descriptions, images,
-              LNURL/wallet address and update timestamps. Use a private (password-encrypted) store when the catalog or
-              payment destination should not be public. Relays still see the seller pubkey, store id, event sizes and
-              timing.
+              categories, GPS coordinates, LNURL/wallet address and update timestamps. Use a private
+              (password-encrypted) store when the catalog, location or payment destination should not be public.
+              Relays still see the seller pubkey, store id, event sizes and timing.
+            </span>
+          </div>
+        </section>
+
+        <!-- ============================ CATALOG ============================ -->
+        <section id="catalog" class="doc-section">
+          <h2><Package :size="20" /> Product catalog, categories &amp; distance· OpenStreetMap</h2>
+          <p>
+            The <strong>Products</strong> tab aggregates every product from every public store and every private store
+            you have unlocked locally into one searchable overview. There is no central product index: the browser
+            builds the catalog live from the kind-30070 store feed (fetching product images on demand from kind 30071).
+            Search matches product name, description, category, store name, store npub and location label; category
+            chips group the results; sorting switches between <strong>Most recent</strong> and
+            <strong>Nearest to me</strong>.
+          </p>
+          <CodeBlock :code="quickCatalog" language="js" title="Cross-store product catalog via window.NostrHall" />
+          <div class="table-wrap">
+            <table class="api-table">
+              <thead>
+                <tr><th>Catalog feature</th><th>Rules</th></tr>
+              </thead>
+              <tbody>
+                <tr><td><strong>Sources</strong></td><td>All stores whose payload is readable: every public store plus private stores unlocked with their password in this browser. Locked private stores are excluded (and counted as hidden).</td></tr>
+                <tr><td><strong>Categories</strong></td><td>Each product has a free-form category (max 40 chars). Suggested defaults: Electronics, Clothing &amp; Apparel, Home &amp; Garden, Collectibles &amp; Art, Books &amp; Media, Food &amp; Drink, Services, Other. Matching is case-insensitive; empty/legacy values become <code class="inline-code">Other</code>.</td></tr>
+                <tr><td><strong>Most recent</strong></td><td><code class="inline-code">product.createdAt</code> descending (falling back to the store's <code class="inline-code">updatedAt</code> for legacy products), then product name.</td></tr>
+                <tr><td><strong>Distance</strong></td><td>Haversine distance between the reader's reference point and <code class="inline-code">StorePayload.location</code>. Requires a store GPS location; products from stores without one are listed after located stores in recency order. Distance labels are in metres/km.</td></tr>
+                <tr><td><strong>Reader location</strong></td><td>Entered manually (lat/lng) or via the browser <em>Use my location</em> button (Geolocation API). The last reference point is cached locally under <code class="inline-code">nw.v1.geo.user</code>; it is never published to relays.</td></tr>
+                <tr><td><strong>OpenStreetMap picker</strong></td><td>Store editor renders Leaflet with OSM raster tiles. Clicking the map or dragging the marker emits arbitrary coordinates, manual lat/lng fields sync the marker, place search queries Nominatim, and “Use my location” fills the browser position. The store detail page renders the saved point on an OSM map and links to openstreetmap.org.</td></tr>
+                <tr><td><strong>API</strong></td><td><code class="inline-code">stores.products(options)</code> accepts <code class="inline-code">{ query, category, sort: 'recent' | 'distance', lat, lng, near }</code>; <code class="inline-code">stores.categories(query?)</code> returns category counts. Both are documented in the <a href="#api" class="text-link">API table</a>.</td></tr>
+              </tbody>
+            </table>
+          </div>
+          <div class="callout">
+            <Info :size="16" />
+            <span>
+              <strong>Map network note.</strong> Rendering an OSM map requests map tiles from
+              <code class="inline-code">tile.openstreetmap.org</code>; searching a place requests
+              <code class="inline-code">nominatim.openstreetmap.org</code>. Those third-party services see your IP and
+              the viewed area/search text. Clicking a map does not require network tiles to set exact coordinates, and
+              coordinates can always be typed manually.
             </span>
           </div>
         </section>
@@ -1970,8 +2120,11 @@ function onDocsClick(ev: MouseEvent): void {
               (<code class="inline-code">{ v:1, type:"call-signal", callId, roomId, status:"declined" | "busy" | "cancelled" | "ended" }</code>)
               are encrypted DMs too but are tracked separately and never rendered as chat bubbles. Self-escrow requests
               (<code class="inline-code">{ v:1, type:"escrow-request", … }</code>) are also encrypted DMs tracked
-              separately from the thread. Any JSON starting with <code class="inline-code">{</code> that is not a valid
-              room invite, call signal or escrow request is shown as ordinary text.
+              separately from the thread. Live location updates
+              (<code class="inline-code">{ v:1, type:"live-location", sessionId, lat, lng, accuracy?, label?, active, updatedAt }</code>)
+              render as map cards; all updates for one author + session replace the same card in place. Any JSON
+              starting with <code class="inline-code">{</code> that is not a valid room invite, call signal, escrow
+              request or live-location update is shown as ordinary text.
             </li>
             <li>
               <strong>Contact sync.</strong> <code class="inline-code">p</code> tags carry the contact hex pubkey; the
@@ -1987,6 +2140,78 @@ function onDocsClick(ev: MouseEvent): void {
               this encrypted DM, not on relays in plaintext.
             </li>
           </ul>
+        </section>
+
+        <!-- ============================ LIVE LOCATION ============================ -->
+        <section id="live-location" class="doc-section">
+          <h2><MapPin :size="20" /> Live location in chat — real-time, encrypted, both peers</h2>
+          <p>
+            In any Messenger thread either peer — or both simultaneously — can click <strong>Share live location</strong>.
+            The browser asks for geolocation permission, watches the device position with
+            <code class="inline-code">navigator.geolocation.watchPosition</code> and publishes structured
+            <code class="inline-code">live-location</code> updates as NIP-04 encrypted kind-4 DMs to the other contact.
+            The chat renders one OpenStreetMap card per sender/session that updates in place to the newest coordinates,
+            accuracy and timestamp. A share is identified by a random <code class="inline-code">sessionId</code>
+            (<code class="inline-code">loc-…</code>); updates with the same session &amp; sender replace the previous
+            card, and stopping sends a final <code class="inline-code">active:false</code> update.
+          </p>
+          <CodeBlock :code="quickLocation" language="js" title="Live location sharing — browser geolocation or manual API points" />
+          <ul class="doc-list">
+            <li>
+              <strong>Wire payload (NIP-04 plaintext JSON).</strong>
+              <code class="inline-code">{ v:1, type:"live-location", sessionId, lat, lng, accuracy?, label?, active, updatedAt }</code>.
+              Coordinates are validated to lat −90…90, lng −180…180 and rounded to 6 decimals; <code class="inline-code">accuracy</code>
+              is metres; <code class="inline-code">active</code> is a boolean. The DM arrives in the normal kind-4
+              subscription (<code class="inline-code">#p</code> recipient / author); relays only see ciphertext,
+              sender/recipient pubkeys, hashtag and timestamps.
+            </li>
+            <li>
+              <strong>Update cadence.</strong> The first fix is sent immediately. While sharing, new updates are sent
+              when the device moves at least ~15 m or when the interval <code class="inline-code">TIMINGS.locationIntervalMs</code>
+              elapses (default 5000 ms, override with <code class="inline-code">?locMs=1000</code> for demos/tests), plus
+              a heartbeat with the latest position. Each update carries a fresh <code class="inline-code">updatedAt</code>.
+              Out-of-order older updates are ignored per session.
+            </li>
+            <li>
+              <strong>Both peers at once.</strong> Each author has independent sessions, so Alice → Bob and Bob → Alice
+              can both be active and appear as separate cards. The Messenger header button reflects only the active
+              thread's outgoing share; leaving the thread does not stop an active share. <code class="inline-code">Stop live location</code>
+              (header or card) clears the watch/timer and publishes an encrypted stop update.
+            </li>
+            <li>
+              <strong>API.</strong> <code class="inline-code">location.start(peer, { label?, sessionId? })</code> /
+              <code class="inline-code">location.stop(peer)</code> drive browser geolocation;
+              <code class="inline-code">location.sharing()</code> lists active sessions;
+              <code class="inline-code">messenger.sendLocation(peer, { lat, lng, … })</code> and
+              <code class="inline-code">messenger.stopLocation(peer, sessionId?)</code> send explicit encrypted updates.
+              Thread messages expose <code class="inline-code">kind:'location'</code> with the <code class="inline-code">location</code>
+              payload, and both <code class="inline-code">messages()</code> and <code class="inline-code">location.sharing()</code>
+              are in the live console.
+            </li>
+          </ul>
+          <h3>Room chat (P2P WebRTC data channel, host + guests)</h3>
+          <p>
+            The same live-location card also works inside a P2P room's <strong>Chat</strong> panel. The Chat header has a
+            <strong>Share location</strong> button for the host and every guest; positions travel over the room's
+            existing encrypted WebRTC data channel as <code class="inline-code">chat-location</code> frames instead of
+            Nostr events, so there is no relay metadata for room location updates and no new event kind. Each sender's
+            session updates one in-place OpenStreetMap card per room; the host forwards guest updates to other guests in
+            duplex/relay modes (broadcast rooms remain host-only). Programmatic handles expose
+            <code class="inline-code">room.sendLocation(location)</code> and <code class="inline-code">session.sendLocation(location)</code>
+            with <code class="inline-code">{ sessionId, lat, lng, accuracy?, label?, active, updatedAt }</code>; the button
+            and handle use the same watch/throttle/stop flow (<code class="inline-code">active:false</code> on stop).
+          </p>
+          <div class="callout callout-warn">
+            <TriangleExclamationPoint :size="16" />
+            <span>
+              <strong>Only share your live location with people you trust.</strong> Each update is a NIP-04 encrypted
+              DM (and in room chat a WebRTC data-channel frame to connected peers), but relays see sender/recipient,
+              timing, frequency and ciphertext size for DMs; anyone who obtains either private key can decrypt the
+              history. Recipients/peers can screenshot or forward coordinates, and room chat has no persistence once
+              peers disconnect. The map requests OpenStreetMap tiles, revealing the viewed area to OSM. Stop the share
+              when you no longer want to broadcast your position; the local watch is cleared immediately.
+            </span>
+          </div>
         </section>
 
         <!-- ============================ INVITES & PUBLIC ROOMS ============================ -->
@@ -2031,7 +2256,7 @@ function onDocsClick(ev: MouseEvent): void {
           <div class="callout callout-warn">
             <LockKeyhole :size="16" />
             <span>
-              <strong>Private rooms are invite-only and hidden from WebRTC rooms.</strong> Neither the Offers tab nor
+              <strong>Private rooms are invite-only and hidden from WebRTC rooms.</strong> Neither the P2P tab nor
               <code class="inline-code">offers.list()</code> / <code class="inline-code">offers.rooms()</code> will
               show a private room; there is no public “Private room” card. The encrypted kind-30069 offers still exist
               on relays so the invited guest (or anyone given the room key + password) can join, and
@@ -2448,7 +2673,7 @@ function onDocsClick(ev: MouseEvent): void {
           <h2><Code :size="20" /> Media slots &amp; data channel</h2>
           <h3>Guest-send slots (fixed, no renegotiation)</h3>
           <p>
-            Offers reserve ordered transceivers for the guest's outgoing media. The order is
+            P2P offers reserve ordered transceivers for the guest's outgoing media. The order is
             <code class="inline-code">guestSlots</code> in the offer payload: <code class="inline-code">mic</code> (audio)
             when <code class="inline-code">caps.audio</code>; <code class="inline-code">cam</code> and
             <code class="inline-code">screen</code> (video) when <code class="inline-code">caps.video</code>. The host
@@ -2485,6 +2710,8 @@ function onDocsClick(ev: MouseEvent): void {
             requested file content. Chat messages from guests are forwarded to the other guests by the host (except in
             broadcast rooms where chat is host-only). The guest announces its active media slots with
             <code class="inline-code">slots</code> and the host removes stale tiles with <code class="inline-code">track-removed</code>.
+            Live-location updates use <code class="inline-code">chat-location</code> JSON frames on the same channel and
+            update a single map card per sender/session in place.
           </p>
           <CodeBlock :code="dcMessages" language="json" title="Data channel messages (chat, media control, file sharing)" />
 
@@ -2600,7 +2827,8 @@ function onDocsClick(ev: MouseEvent): void {
             <li>The host file system lives unencrypted (files base64-encoded) in <code class="inline-code">localStorage</code> under <code class="inline-code">nw.v1.fs.tree</code> / <code class="inline-code">nw.v1.fs.blob.&lt;id&gt;</code>. Base64 is an encoding, not encryption: any script running on the same origin can read it. Only effectively shared files can be requested, and deleted files have their blob keys removed. Guests cannot upload files into the host's system in v1.</li>
             <li>Guests cannot tamper with the shared tree: the host only ever sends metadata to guests and validates every download request against its own file system and effective sharing rules.</li>
             <li>The UI supports one hosted room or one guest session per tab; the API enforces the same and throws a descriptive error otherwise.</li>
-            <li>Store and Messenger caches live in <code class="inline-code">localStorage</code>: <code class="inline-code">nw.v1.store.draft.&lt;pubkey&gt;</code> (payload, images, password for own private auto-unlock), <code class="inline-code">nw.v1.cart.meta.&lt;pubkey&gt;</code> (product snapshot fallback), <code class="inline-code">nw.v1.contacts.&lt;pubkey&gt;</code> and <code class="inline-code">nw.v1.messenger.read.&lt;pubkey&gt;</code>. Treat the browser profile as the trust boundary. Orders and public stores are visible on relays; private store content and NIP-04 DM content are not readable without the password or the private keys. Escrow Bitcoin keys and the default self-custodial wallet are deterministically derived from the Nostr secret key and order id — anyone who obtains the nsec can also derive those Bitcoin keys, so protect the nsec accordingly. Escrow contract/action events (kinds 30073/1074) are public plaintext JSON.</li>
+            <li>Store and Messenger caches live in <code class="inline-code">localStorage</code>: <code class="inline-code">nw.v1.store.draft.&lt;pubkey&gt;</code> (payload, images, password for own private auto-unlock), <code class="inline-code">nw.v1.cart.meta.&lt;pubkey&gt;</code> (product snapshot fallback), <code class="inline-code">nw.v1.contacts.&lt;pubkey&gt;</code>, <code class="inline-code">nw.v1.messenger.read.&lt;pubkey&gt;</code> and <code class="inline-code">nw.v1.geo.user</code> (the reader's chosen reference location for distance sorting; never published). Treat the browser profile as the trust boundary. Orders and public stores (including categories, product timestamps and GPS location) are visible on relays; private store content and NIP-04 DM content are not readable without the password or the private keys. Escrow Bitcoin keys and the default self-custodial wallet are deterministically derived from the Nostr secret key and order id — anyone who obtains the nsec can also derive those Bitcoin keys, so protect the nsec accordingly. Escrow contract/action events (kinds 30073/1074) are public plaintext JSON.</li>
+            <li>Store GPS coordinates and live location are sensitive: a public store's <code class="inline-code">location</code> is plaintext on relays (use a private encrypted store if the location should not be public), while live-location updates are encrypted NIP-04 DMs whose timing/metadata stays visible to relays and are retained as encrypted DMs. Geolocation requires browser permission; OpenStreetMap tiles and Nominatim place search contact third-party servers with your IP and viewed/search area. Never enter a home/work location you do not want exposed; use a coarse label or a nearby public point for stores that need distance sorting.</li>
             <li>Self escrow (2-of-2 P2WSH multisig) has <strong>no third-party custodian or arbitrator, no timeout/CSV refund path, and no platform recovery</strong>. Release/refund require both buyer and seller signatures via PSBT exchange; an unresponsive party or lost key can leave funds locked indefinitely. Fixed fee is 1,000 sats by default and outputs must exceed dust; the chain API (Esplora) sees addresses, UTXO queries and broadcasts; broadcasting raw transactions is irreversible. Verify contract terms, escrow address, network, amount, fee and payout/refund addresses before sending BTC; use testnet for experiments.</li>
             <li>Orders are buyer-authored and unauthenticated reservations: anyone can publish an order naming any store/product, and no funds move in-app. Verify payment and delivery with the counterparty (for example via encrypted Nostr messages) before fulfilling. Store owners must keep their hosting tab open for public rooms; guest invitations require the seller's host tab to remain online while the buyer joins.</li>
             <li>Room and call invitation passwords are generated with <code class="inline-code">crypto.getRandomValues</code> (24 chars, ≈144 bits) and delivered inside NIP-04 encrypted DMs. Anyone who obtains the DM plaintext (the invited buyer/contact, or anyone with the relevant secret key) can join while an offer slot is open; private offers still expire via NIP-40 if the host disappears. Private rooms — including call-mode rooms — are hidden from the WebRTC rooms UI/API, but relays still see their encrypted kind-30069 offer events (author, offer id, timing, ciphertext size) and encrypted DM/call-signal metadata — hiding is at the app/UI/API layer, not relay-level invisibility. Call mode rings only while the recipient's app is online and the call invite is within <code class="inline-code">callRingTimeoutMs</code>; stale stored invites are ignored.</li>
@@ -2610,10 +2838,12 @@ function onDocsClick(ev: MouseEvent): void {
         <footer class="docs-foot">
           <CircleCheck :size="15" />
           <span>
-            Protocol <code class="inline-code">nostr-webrtc/1</code> · event kinds 30069 / 1069 / 20069 / 5 / 30070 /
-            30071 / 30072 / 3 / 4 / 30073 / 1074 · source lives in <code class="inline-code">src/lib/protocol.ts</code>,
-            <code class="inline-code">storeProtocol.ts</code>, <code class="inline-code">escrowProtocol.ts</code>,
-            <code class="inline-code">messengerProtocol.ts</code>, <code class="inline-code">hostRoom.ts</code> and
+            Nostr Hall protocol <code class="inline-code">nostr-webrtc/1</code> · event kinds 30069 / 1069 / 20069 / 5 /
+            30070 / 30071 / 30072 / 3 / 4 / 30073 / 1074 · source lives in
+            <code class="inline-code">src/lib/protocol.ts</code>, <code class="inline-code">storeProtocol.ts</code>,
+            <code class="inline-code">catalog.ts</code>, <code class="inline-code">geo.ts</code>,
+            <code class="inline-code">escrowProtocol.ts</code>, <code class="inline-code">messengerProtocol.ts</code>,
+            <code class="inline-code">liveLocation.ts</code>, <code class="inline-code">hostRoom.ts</code> and
             <code class="inline-code">guestSession.ts</code>.
           </span>
         </footer>

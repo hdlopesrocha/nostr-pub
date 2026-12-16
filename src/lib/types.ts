@@ -1,4 +1,5 @@
 /** Shared domain types for the Nostr WebRTC app + protocol. */
+import type { LocationShareData } from './geo'
 
 export type RoomMode = 'duplex' | 'relay' | 'broadcast'
 export type SlotName = 'mic' | 'cam' | 'screen'
@@ -61,6 +62,8 @@ export interface ChatMessage {
   ts: number
   self: boolean
   system?: boolean
+  /** Live location update card rendered inside room chat (host + guests can share). */
+  location?: LocationShareData
 }
 
 export interface LocalTrackState {

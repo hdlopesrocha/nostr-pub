@@ -1,15 +1,17 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
-import { Antenna, BookOpen, MessagesSquare, Settings, ShoppingCart, Store } from '@lucide/vue'
+import { Antenna, BookOpen, House, MessagesSquare, Package, Settings, ShoppingCart, Store } from '@lucide/vue'
 import ApiDocsView from './components/ApiDocsView.vue'
 import CallView from './components/CallView.vue'
 import CartView from './components/CartView.vue'
 import CreateRoomModal from './components/CreateRoomModal.vue'
 import GuestSessionView from './components/GuestSessionView.vue'
+import HomeView from './components/HomeView.vue'
 import HostRoomView from './components/HostRoomView.vue'
 import JoinModal from './components/JoinModal.vue'
 import MessengerView from './components/MessengerView.vue'
 import OffersView from './components/OffersView.vue'
+import ProductsView from './components/ProductsView.vue'
 import SettingsModal from './components/SettingsModal.vue'
 import StoresView from './components/StoresView.vue'
 import Toasts from './components/Toasts.vue'
@@ -22,15 +24,17 @@ import type { OfferSummary, RoomGroup } from './lib/types'
 
 app.init()
 
-type Route = 'offers' | 'stores' | 'messenger' | 'cart' | 'api'
+type Route = 'home' | 'p2p' | 'stores' | 'products' | 'messenger' | 'cart' | 'api'
 
 function routeFromHash(): Route {
   const hash = location.hash
   if (hash.startsWith('#/api')) return 'api'
   if (hash.startsWith('#/stores')) return 'stores'
+  if (hash.startsWith('#/products')) return 'products'
   if (hash.startsWith('#/messenger')) return 'messenger'
   if (hash.startsWith('#/cart')) return 'cart'
-  return 'offers'
+  if (hash.startsWith('#/p2p') || hash.startsWith('#/offers')) return 'p2p'
+  return 'home'
 }
 
 const route = ref<Route>(routeFromHash())
@@ -57,7 +61,11 @@ const showSettings = ref(false)
 const joinTarget = ref<RoomGroup | null>(null)
 
 const showLivePill = computed(
-  () => !call.value && route.value !== 'offers' && (!!activeRoom.value || !!activeSession.value),
+  () =>
+    !call.value &&
+    route.value !== 'home' &&
+    route.value !== 'p2p' &&
+    (!!activeRoom.value || !!activeSession.value),
 )
 const livePillText = computed(() => {
   if (activeRoom.value) {
@@ -87,7 +95,7 @@ function openJoin(room: RoomGroup): void {
   <div class="app-shell">
     <header class="topbar">
       <div class="container topbar-inner">
-        <a class="brand" href="#/" aria-label="Nostr WebRTC home">
+        <a class="brand" href="#/" aria-label="Nostr Hall home">
           <span class="brand-mark" aria-hidden="true">
             <svg viewBox="0 0 32 32" width="22" height="22" fill="none">
               <rect x="3" y="8" width="15" height="16" rx="4.5" stroke="currentColor" stroke-width="2.4" />
@@ -96,17 +104,23 @@ function openJoin(room: RoomGroup): void {
             </svg>
           </span>
           <span class="brand-text">
-            <strong>Nostr WebRTC</strong>
-            <small>serverless rooms · no signaling server</small>
+            <strong>Nostr Hall</strong>
+            <small>P2P · Stores · Messenger</small>
           </span>
         </a>
 
         <nav class="nav" aria-label="Primary">
-          <a class="nav-tab" :class="{ active: route === 'offers' }" href="#/">
-            <Antenna :size="15" /> Offers
+          <a class="nav-tab" :class="{ active: route === 'home' }" href="#/">
+            <House :size="15" /> Home
+          </a>
+          <a class="nav-tab" :class="{ active: route === 'p2p' }" href="#/p2p">
+            <Antenna :size="15" /> P2P
           </a>
           <a class="nav-tab" :class="{ active: route === 'stores' }" href="#/stores">
             <Store :size="15" /> Stores
+          </a>
+          <a class="nav-tab" :class="{ active: route === 'products' }" href="#/products">
+            <Package :size="15" /> Products
           </a>
           <a class="nav-tab" :class="{ active: route === 'messenger' }" href="#/messenger">
             <MessagesSquare :size="15" /> Messenger
@@ -122,7 +136,7 @@ function openJoin(room: RoomGroup): void {
         </nav>
 
         <div class="topbar-right">
-          <a v-if="showLivePill" class="live-pill" href="#/" :title="`Return to your ${activeRoom ? 'room' : 'session'}`">
+          <a v-if="showLivePill" class="live-pill" href="#/p2p" :title="`Return to your ${activeRoom ? 'room' : 'session'}`">
             <span class="live-pill-dot" :class="{ on: livePillActive }"></span>
             <span class="live-pill-text">{{ livePillText }}</span>
           </a>
@@ -139,12 +153,13 @@ function openJoin(room: RoomGroup): void {
       <CallView v-if="call" :call="call" />
       <ApiDocsView v-else-if="route === 'api'" />
       <StoresView v-else-if="route === 'stores'" />
+      <ProductsView v-else-if="route === 'products'" />
       <MessengerView v-else-if="route === 'messenger'" />
       <CartView v-else-if="route === 'cart'" />
       <HostRoomView v-else-if="activeRoom" :room="activeRoom" />
       <GuestSessionView v-else-if="activeSession" :session="activeSession" />
       <OffersView
-        v-else
+        v-else-if="route === 'p2p'"
         :offers="offers"
         :loading="feedLoading"
         :hashtag="hashtag"
@@ -153,18 +168,21 @@ function openJoin(room: RoomGroup): void {
         @join="openJoin"
         @refresh="refreshFeed"
       />
+      <HomeView v-else @create="showCreate = true" @open-settings="showSettings = true" />
     </main>
 
     <footer class="site-foot">
       <div class="container site-foot-inner">
         <span class="foot-left">
-          <span class="foot-mark">nostr-webrtc/1</span>
+          <span class="foot-mark">Nostr Hall · nostr-webrtc/1</span>
           <span class="foot-sep">·</span>
-          <span>30069 offers / 30070 stores / 30071 images / 30072 orders / 1069 answers / 4 DMs / 3 contacts / 5 deletes</span>
+          <span>30069 P2P / 30070 stores / 30071 images / 30072 orders / 30073 escrow / 1074 actions / 1069 answers / 4 DMs / 3 contacts / 5 deletes</span>
         </span>
         <span class="foot-right">
-          <a href="#/">Offers</a>
+          <a href="#/">Home</a>
+          <a href="#/p2p">P2P</a>
           <a href="#/stores">Stores</a>
+          <a href="#/products">Products</a>
           <a href="#/messenger">Messenger</a>
           <a href="#/cart">Cart</a>
           <a href="#/api">API &amp; Protocol</a>

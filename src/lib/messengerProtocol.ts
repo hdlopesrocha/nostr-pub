@@ -7,6 +7,7 @@ import type { Event, EventTemplate } from 'nostr-tools'
 import { nip19 } from 'nostr-tools'
 import { CLIENT_TAG, KINDS, ProtocolError, cleanText, normalizeHashtag, nowSec, tagValues } from './protocol'
 import { normalizeEscrowRequestPayload, type EscrowRequestPayload } from './escrowProtocol'
+import { normalizeGeoPoint } from './geo'
 
 export const MESSENGER_MARKERS = {
   DM: 'nostr-dm',
@@ -52,11 +53,27 @@ export interface CallSignal {
   createdAt: number
 }
 
+/** Real-time location update sent inside an encrypted NIP-04 DM while sharing in Messenger chat. */
+export interface LiveLocationShare {
+  v: 1
+  type: 'live-location'
+  /** Sharing session id; all updates/stops for one share reuse it. */
+  sessionId: string
+  lat: number
+  lng: number
+  /** Horizontal accuracy in metres, when provided by the browser geolocation API. */
+  accuracy?: number
+  label?: string
+  active: boolean
+  updatedAt: number
+}
+
 export type MessengerContent =
   | { kind: 'text'; text: string }
   | { kind: 'invite'; invite: RoomInvite }
   | { kind: 'call-signal'; signal: CallSignal }
   | { kind: 'escrow-request'; request: EscrowRequestPayload }
+  | { kind: 'location'; location: LiveLocationShare }
 
 export interface ContactInput {
   pubkey: string
@@ -335,6 +352,65 @@ export function serializeCallSignal(signal: CallSignal): string {
   return JSON.stringify(normalizeCallSignal(signal))
 }
 
+const LOCATION_SESSION_RE = /^[A-Za-z0-9_-]{6,64}$/
+
+export function normalizeLiveLocationShare(input: unknown): LiveLocationShare {
+  const rec = input && typeof input === 'object' && !Array.isArray(input) ? (input as Record<string, unknown>) : null
+  if (!rec) throw new ProtocolError('Invalid live location share')
+  if (rec.v !== 1 || rec.type !== 'live-location') throw new ProtocolError('Not a v1 live-location share')
+  if (typeof rec.sessionId !== 'string' || !LOCATION_SESSION_RE.test(rec.sessionId)) {
+    throw new ProtocolError('Live location share has an invalid session id')
+  }
+  const point = normalizeGeoPoint(rec)
+  if (!point) throw new ProtocolError('Live location share has invalid coordinates')
+  if (typeof rec.active !== 'boolean') throw new ProtocolError('Live location share needs an active flag')
+  const share: LiveLocationShare = {
+    v: 1,
+    type: 'live-location',
+    sessionId: rec.sessionId,
+    lat: point.lat,
+    lng: point.lng,
+    active: rec.active,
+    updatedAt:
+      typeof rec.updatedAt === 'number' && Number.isFinite(rec.updatedAt) && rec.updatedAt > 0
+        ? Math.floor(rec.updatedAt)
+        : Date.now(),
+  }
+  if (typeof rec.accuracy === 'number' && Number.isFinite(rec.accuracy) && rec.accuracy >= 0) {
+    share.accuracy = Math.round(Math.min(rec.accuracy, 1_000_000))
+  }
+  if (point.label) share.label = point.label.slice(0, 100)
+  return share
+}
+
+export interface BuildLiveLocationInput {
+  sessionId: string
+  lat: number
+  lng: number
+  accuracy?: number
+  label?: string
+  active?: boolean
+  updatedAt?: number
+}
+
+export function buildLiveLocationShare(input: BuildLiveLocationInput): LiveLocationShare {
+  return normalizeLiveLocationShare({
+    v: 1,
+    type: 'live-location',
+    sessionId: input.sessionId,
+    lat: input.lat,
+    lng: input.lng,
+    ...(input.accuracy !== undefined ? { accuracy: input.accuracy } : {}),
+    ...(input.label !== undefined ? { label: input.label } : {}),
+    active: input.active !== false,
+    updatedAt: input.updatedAt ?? Date.now(),
+  })
+}
+
+export function serializeLiveLocationShare(share: LiveLocationShare): string {
+  return JSON.stringify(normalizeLiveLocationShare(share))
+}
+
 /** Interpret decrypted DM plaintext: call signal, structured invite JSON or plain text. */
 export function parseDmContent(plaintext: string): MessengerContent {
   const raw = typeof plaintext === 'string' ? plaintext : ''
@@ -350,6 +426,9 @@ export function parseDmContent(plaintext: string): MessengerContent {
       }
       if (parsed && parsed.v === 1 && parsed.type === 'escrow-request') {
         return { kind: 'escrow-request', request: normalizeEscrowRequestPayload(parsed) }
+      }
+      if (parsed && parsed.v === 1 && parsed.type === 'live-location') {
+        return { kind: 'location', location: normalizeLiveLocationShare(parsed) }
       }
     } catch {
       /* ordinary text that starts with a brace */

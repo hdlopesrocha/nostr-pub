@@ -26,6 +26,8 @@ import {
   tagValues,
 } from './protocol'
 import { FIAT_CURRENCIES, isFiatCurrency, type FiatCurrency } from './fx'
+import { normalizeGeoPoint, type GeoPoint } from './geo'
+import { normalizeCategory } from './catalog'
 
 export const STORE_MARKERS = {
   STORE: 'nostr-store',
@@ -52,9 +54,13 @@ export interface StoreProduct {
   id: string
   name: string
   description: string
+  /** Product category used by the cross-store product catalog. */
+  category: string
   price: number
   currency: FiatCurrency
   images: StoreImageRef[]
+  /** Creation timestamp (ms); 0 for legacy events that predate product timestamps. */
+  createdAt: number
 }
 
 export interface StorePayload {
@@ -65,6 +71,8 @@ export interface StorePayload {
   description: string
   payment: StorePayment
   defaultCurrency: FiatCurrency
+  /** Optional arbitrary GPS location of the store/seller for distance sorting. */
+  location?: GeoPoint
   products: StoreProduct[]
   createdAt: number
   updatedAt: number
@@ -170,13 +178,19 @@ export function normalizeProduct(v: unknown, fallbackCurrency: FiatCurrency): St
       if (ref && !images.some((i) => i.id === ref.id) && images.length < 6) images.push(ref)
     }
   }
+  const createdAt =
+    typeof rec.createdAt === 'number' && Number.isFinite(rec.createdAt) && rec.createdAt > 0
+      ? Math.floor(rec.createdAt)
+      : 0
   return {
     id: rec.id,
     name,
     description: cleanDescription(rec.description, 600),
+    category: normalizeCategory(rec.category),
     price: Math.round(price * 100) / 100,
     currency,
     images,
+    createdAt,
   }
 }
 
@@ -199,6 +213,7 @@ export function normalizeStorePayload(input: unknown): StorePayload {
     }
   }
   const now = Date.now()
+  const location = normalizeGeoPoint(rec.location)
   return {
     v: 1,
     type: 'store',
@@ -207,6 +222,7 @@ export function normalizeStorePayload(input: unknown): StorePayload {
     description: cleanDescription(rec.description, 800),
     payment: { method: payRec.method, value: paymentValue },
     defaultCurrency,
+    ...(location ? { location } : {}),
     products,
     createdAt: typeof rec.createdAt === 'number' && Number.isFinite(rec.createdAt) ? rec.createdAt : now,
     updatedAt: typeof rec.updatedAt === 'number' && Number.isFinite(rec.updatedAt) ? rec.updatedAt : now,

@@ -57,17 +57,21 @@ function makeStorePayload(overrides: Partial<StorePayload> = {}): StorePayload {
         id: 'prd-1',
         name: 'USB-C hub',
         description: 'Seven ports',
+        category: 'Electronics',
         price: 49.9,
         currency: 'EUR',
         images: [{ id: 'img-1', alt: 'front' }],
+        createdAt: 1_766_000_000_000,
       },
       {
         id: 'prd-2',
         name: 'Mechanical keyboard',
         description: 'Hot-swap switches',
+        category: 'Electronics',
         price: 120,
         currency: 'USD',
         images: [],
+        createdAt: 1_766_000_000_000,
       },
     ],
     createdAt: 1_766_000_000_000,
@@ -141,17 +145,35 @@ describe('store protocol payloads', () => {
       ...makeStorePayload(),
       name: '  Alice   Gadgets  ',
       defaultCurrency: 'GBP',
+      location: { lat: 52.520008, lng: 13.404954, label: '  Berlin, Germany  ' },
       products: [
-        { id: 'prd-1', name: '  Hub  ', price: 49.999, currency: 'CHF', images: [{ id: 'img-1', alt: 'x' }] },
+        {
+          id: 'prd-1',
+          name: '  Hub  ',
+          category: 'electronics',
+          price: 49.999,
+          currency: 'CHF',
+          images: [{ id: 'img-1', alt: 'x' }],
+          createdAt: 1_700_000_000_000,
+        },
         { id: 'bad', name: '', price: 10 },
-        { id: 'prd-2', name: 'No currency', price: 12, currency: 'JPY' },
+        { id: 'prd-2', name: 'No currency', category: '  custom   category ', price: 12, currency: 'JPY' },
       ],
     })
     expect(payload.name).toBe('Alice Gadgets')
     expect(payload.products).toHaveLength(2)
-    expect(payload.products[0]).toMatchObject({ name: 'Hub', price: 50, currency: 'CHF' })
-    // Unknown product currencies fall back to the store default.
-    expect(payload.products[1].currency).toBe('GBP')
+    expect(payload.products[0]).toMatchObject({
+      name: 'Hub',
+      category: 'Electronics',
+      price: 50,
+      currency: 'CHF',
+      createdAt: 1_700_000_000_000,
+    })
+    // Unknown product currencies fall back to the store default; legacy products get defaults.
+    expect(payload.products[1]).toMatchObject({ currency: 'GBP', category: 'Custom Category', createdAt: 0 })
+    expect(payload.location).toEqual({ lat: 52.520008, lng: 13.404954, label: 'Berlin, Germany' })
+    // Invalid coordinates are ignored rather than rejecting the store.
+    expect(normalizeStorePayload({ ...makeStorePayload(), location: { lat: 200, lng: 0 } }).location).toBeUndefined()
     expect(normalizeProduct({ id: 'p', name: 'x', price: -5 }, 'EUR')).toBeNull()
     expect(() => normalizeStorePayload({ ...makeStorePayload(), type: 'nope' })).toThrow()
     expect(() => normalizeStorePayload({ ...makeStorePayload(), payment: { method: 'cash', value: 'x' } })).toThrow()

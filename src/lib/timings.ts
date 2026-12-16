@@ -59,6 +59,8 @@ export const TIMINGS = {
   collisionGraceMs: paramNonNegative('collisionMs', 400),
   /** How long a 1:1 call rings before timing out (outgoing cancel / incoming screen dismiss). */
   callRingTimeoutMs: paramNum('callRingMs', 45_000),
+  /** Minimum interval between live-location DM updates while sharing (ms). */
+  locationIntervalMs: Math.max(250, paramNum('locMs', 5000)),
 }
 
 export const LIMITS = {

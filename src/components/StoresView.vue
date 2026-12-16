@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onMounted, reactive, ref, watch } from 'vue'
+import { computed, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
 import {
   ArrowLeft,
   BadgeCheck,
@@ -12,6 +12,7 @@ import {
   LoaderCircle,
   LockKeyhole,
   LockOpen,
+  MapPin,
   MessageSquare,
   Package,
   Pencil,
@@ -27,11 +28,13 @@ import {
 } from '@lucide/vue'
 import BaseModal from './BaseModal.vue'
 import JoinModal from './JoinModal.vue'
+import OsmMap from './OsmMap.vue'
 import EscrowPanel from './EscrowPanel.vue'
 import StoreEditorModal from './StoreEditorModal.vue'
 import { app } from '../lib/app'
 import { storeService, type OrderRecord, type StoreSummary } from '../lib/storeService'
 import { storeIdForPubkey, type StoreProduct } from '../lib/storeProtocol'
+import { formatCoords } from '../lib/geo'
 import {
   CURRENCY_SYMBOLS,
   formatBtc,
@@ -64,6 +67,11 @@ const detailName = computed(() => selectedPayload.value?.name ?? selectedStore.v
 const detailDescription = computed(
   () => selectedPayload.value?.description ?? selectedStore.value?.description ?? '',
 )
+const detailLocation = computed(() => selectedPayload.value?.location ?? null)
+
+function storeLocation(store: StoreSummary) {
+  return storeService.payloadFor(store)?.location ?? null
+}
 
 const showEditor = ref(false)
 const joinTarget = ref<RoomGroup | null>(null)
@@ -165,6 +173,18 @@ watch(
 )
 
 watch(
+  stores,
+  () => {
+    if (!pendingStoreAddress.value) return
+    const found = stores.value.find((store) => store.address === pendingStoreAddress.value)
+    if (found) {
+      selectedAddress.value = pendingStoreAddress.value
+      pendingStoreAddress.value = ''
+    }
+  },
+)
+
+watch(
   () => selectedAddress.value,
   () => {
     unlockPassword.value = ''
@@ -182,8 +202,32 @@ function openStore(store: StoreSummary): void {
   selectedAddress.value = store.address
 }
 
+function storeFromHash(): string {
+  try {
+    const q = location.hash.indexOf('?')
+    if (q < 0) return ''
+    return new URLSearchParams(location.hash.slice(q + 1)).get('store') ?? ''
+  } catch {
+    return ''
+  }
+}
+
+const pendingStoreAddress = ref('')
+
+function syncStoreFromHash(): void {
+  const address = storeFromHash()
+  if (!address) return
+  pendingStoreAddress.value = address
+  const found = stores.value.find((store) => store.address === address)
+  if (found) {
+    selectedAddress.value = address
+    pendingStoreAddress.value = ''
+  }
+}
+
 function backToList(): void {
   selectedAddress.value = ''
+  if (location.hash.includes('?')) history.replaceState(null, '', '#/stores')
 }
 
 function openEditor(): void {
@@ -350,7 +394,13 @@ async function messageBuyer(order: OrderRecord): Promise<void> {
 }
 
 onMounted(() => {
-  if (selectedAddress.value && !selectedStore.value) selectedAddress.value = ''
+  window.addEventListener('hashchange', syncStoreFromHash)
+  syncStoreFromHash()
+  if (selectedAddress.value && !selectedStore.value && !pendingStoreAddress.value) selectedAddress.value = ''
+})
+
+onBeforeUnmount(() => {
+  window.removeEventListener('hashchange', syncStoreFromHash)
 })
 </script>
 
@@ -419,6 +469,41 @@ onMounted(() => {
           </div>
         </div>
 
+        <!-- Store GPS location (optional, rendered on OpenStreetMap) -->
+        <div v-if="detailLocation" class="store-location-panel panel fade-up" data-testid="store-location-panel">
+          <div class="store-location-head">
+            <span class="payment-icon"><MapPin :size="19" /></span>
+            <div>
+              <h3>Store location</h3>
+              <p>
+                {{ detailLocation.label || 'Pinned store location' }} ·
+                <span class="mono">{{ formatCoords(detailLocation) }}</span>
+              </p>
+            </div>
+            <a
+              class="btn btn-outline btn-sm"
+              :href="`https://www.openstreetmap.org/?mlat=${detailLocation.lat}&mlon=${detailLocation.lng}#map=15/${detailLocation.lat}/${detailLocation.lng}`"
+              target="_blank"
+              rel="noopener"
+            >
+              <MapPin :size="14" /> Open in OSM
+            </a>
+          </div>
+          <OsmMap
+            :points="[
+              {
+                lat: detailLocation.lat,
+                lng: detailLocation.lng,
+                label: detailLocation.label || 'Store location',
+                kind: 'store',
+              },
+            ]"
+            :fit="true"
+            height="220px"
+            :aria-label="`OpenStreetMap location for ${detailName}`"
+          />
+        </div>
+
         <!-- Public seller room (published under the seller/store name) -->
         <div
           v-if="publicRoom || selectedStore.isMine"
@@ -437,7 +522,7 @@ onMounted(() => {
               — anyone viewing your store can join without a password.
             </p>
             <p v-else>
-              Create a public WebRTC room linked to this store. It appears on the Offers feed and right here under
+              Create a public WebRTC room linked to this store. It appears on the P2P feed and right here under
               <strong>{{ detailName }}</strong>, so viewers can join your room directly.
             </p>
           </div>
@@ -623,7 +708,10 @@ onMounted(() => {
               <div class="product-body">
                 <div class="product-top">
                   <h3 class="product-name">{{ card.product.name }}</h3>
-                  <span class="product-currency badge">{{ card.product.currency }} {{ CURRENCY_SYMBOLS[card.product.currency] }}</span>
+                  <div class="product-badges">
+                    <span v-if="card.product.category" class="badge product-cat">{{ card.product.category }}</span>
+                    <span class="product-currency badge">{{ card.product.currency }} {{ CURRENCY_SYMBOLS[card.product.currency] }}</span>
+                  </div>
                 </div>
                 <p v-if="card.product.description" class="product-desc">{{ card.product.description }}</p>
                 <div class="product-price">
@@ -677,13 +765,17 @@ onMounted(() => {
           <h1 class="page-title">Stores on Nostr.<br /><span class="grad-text">Paid in Bitcoin.</span></h1>
           <p class="page-lead">
             Anyone can publish a store to Nostr relays — public or encrypted with a password, with product images,
-            prices in EUR / USD / GBP / CHF and payment via your own Bitcoin wallet address or Lightning LNURL. Buyers
-            lock products in their cart and settle payment in BTC with the seller directly via encrypted Nostr messages.
+            prices in EUR / USD / GBP / CHF, categories, an optional OpenStreetMap GPS location and payment via your own
+            Bitcoin wallet address or Lightning LNURL. Buyers search every store's products or sort by distance, lock
+            products in their cart and settle in BTC via encrypted Nostr messages or self-custodial 2-of-2 escrow.
           </p>
           <div class="hero-actions">
             <button type="button" class="btn btn-primary btn-lg publish-store-btn" @click="openEditor">
               <Plus :size="18" /> {{ myStore ? 'Edit my store' : 'Publish a store' }}
             </button>
+            <a class="btn btn-outline btn-lg" href="#/products">
+              <Package :size="16" /> Browse product catalog
+            </a>
             <button type="button" class="btn btn-outline btn-lg" @click="refresh">
               <RefreshCw :size="16" /> Refresh
             </button>
@@ -796,6 +888,13 @@ onMounted(() => {
                   <Package :size="12" /> {{ store.productCount }} product{{ store.productCount === 1 ? '' : 's' }}
                 </span>
                 <span v-else><LockKeyhole :size="12" /> Locked</span>
+                <template v-if="storeLocation(store)">
+                  <span class="meta-sep">·</span>
+                  <span class="store-card-location">
+                    <MapPin :size="12" />
+                    {{ storeLocation(store)!.label || formatCoords(storeLocation(store)!) }}
+                  </span>
+                </template>
                 <span class="meta-sep">·</span>
                 <span>{{ formatWhen(store.updatedAt) }}</span>
               </div>
@@ -877,7 +976,7 @@ onMounted(() => {
             publicForm.poolSize === 1 ? '' : 's'
           }}
           tagged with your store id <code class="inline-code">{{ storeIdForPubkey(nostr.pubkey.value) }}</code>. The room
-          appears on the Offers feed and under your store name.
+          appears on the P2P feed and under your store name.
         </span>
       </div>
 
@@ -898,7 +997,7 @@ onMounted(() => {
         >
           <LoaderCircle v-if="publishingRoom" :size="16" class="spin" />
           <Radio v-else :size="16" />
-          <span>{{ publishingRoom ? 'Publishing offers…' : 'Publish public room' }}</span>
+          <span>{{ publishingRoom ? 'Publishing P2P room…' : 'Publish public room' }}</span>
         </button>
       </template>
     </BaseModal>
@@ -1550,6 +1649,32 @@ onMounted(() => {
   color: var(--muted);
 }
 
+.store-location-panel {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 16px;
+  border-radius: 16px;
+}
+.store-location-head {
+  display: flex;
+  align-items: center;
+  gap: 11px;
+  flex-wrap: wrap;
+}
+.store-location-head > div {
+  flex: 1;
+  min-width: 180px;
+}
+.store-location-head h3 {
+  font-size: 15px;
+  font-weight: 700;
+}
+.store-location-head p {
+  margin-top: 2px;
+  color: var(--muted);
+  font-size: 12.5px;
+}
 .products-head {
   margin-top: 8px;
 }
@@ -1630,6 +1755,16 @@ onMounted(() => {
   align-items: flex-start;
   justify-content: space-between;
   gap: 8px;
+}
+.product-badges {
+  display: inline-flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 5px;
+  flex: none;
+}
+.product-cat {
+  font-size: 10.5px;
 }
 .product-name {
   font-size: 16.5px;

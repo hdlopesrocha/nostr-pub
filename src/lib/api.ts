@@ -11,7 +11,7 @@ import type { HostRoomEvents, HostRoomState } from './hostRoom'
 import { FS_LIMIT_BYTES, effectiveSharedNodes, localFs } from './localFs'
 import { nostr } from './nostr'
 import { groupOffersByRoom } from './offers'
-import { KINDS, PROTOCOL_ID, PROTOCOL_VERSION } from './protocol'
+import { KINDS, PROTOCOL_ID, PROTOCOL_VERSION, randomId } from './protocol'
 import {
   storeService,
   type CartItem,
@@ -27,11 +27,15 @@ import {
 } from './storeProtocol'
 import { messengerService, type MessengerMessage } from './messengerService'
 import {
+  buildLiveLocationShare,
   generateStrongPassword,
   normalizePubkeyInput,
   normalizeRoomInvite,
   type RoomInvite,
 } from './messengerProtocol'
+import { liveLocationManager, type StartLiveLocationOptions } from './liveLocation'
+import { normalizeGeoPoint, type GeoPoint, type LocationShareData } from './geo'
+import type { CatalogProduct, CatalogSort } from './catalog'
 import {
   escrowService,
   type AcceptEscrowOptions,
@@ -138,6 +142,11 @@ export class RoomHandle {
     return this.room.sendChat(text)
   }
 
+  /** Share a live location update in room chat (renders/updates an OSM map card for peers). */
+  sendLocation(location: LocationShareData): boolean {
+    return this.room.sendLocation(location)
+  }
+
   /** Republish all open offers immediately with a fresh expiration. */
   renew(): Promise<void> {
     return this.room.renewNow()
@@ -237,6 +246,11 @@ export class SessionHandle {
   /** Send a chat message to the host (host relays it to other guests). */
   sendChat(text: string): boolean {
     return this.session.sendChat(text)
+  }
+
+  /** Share a live location update in room chat (host relays it to other guests). */
+  sendLocation(location: LocationShareData): boolean {
+    return this.session.sendLocation(location)
   }
 
   /** Request one shared file; the host streams it over the data channel and the browser saves it. */
@@ -346,6 +360,7 @@ export function summarizeStore(store: StoreSummary) {
     isPrivate: store.isPrivate,
     name: payload?.name ?? store.name,
     description: payload?.description ?? store.description,
+    location: payload?.location ? { ...payload.location } : null,
     productCount: payload ? payload.products.length : store.productCount,
     unlocked: !!payload,
     payload: payload ? JSON.parse(JSON.stringify(payload)) : null,
@@ -391,6 +406,31 @@ export function summarizeCartItem(item: CartItem) {
   }
 }
 
+export function summarizeCatalogProduct(entry: CatalogProduct) {
+  return {
+    key: entry.key,
+    productId: entry.product.id,
+    name: entry.product.name,
+    description: entry.product.description,
+    category: entry.category,
+    price: entry.product.price,
+    currency: entry.product.currency,
+    createdAt: entry.product.createdAt,
+    images: entry.product.images.map((img) => ({ ...img })),
+    storeAddress: entry.storeAddress,
+    storeId: entry.storeId,
+    storePubkey: entry.storePubkey,
+    storeNpub: entry.storeNpub,
+    storeName: entry.storeName,
+    isMine: entry.isMine,
+    isPrivate: entry.isPrivate,
+    storeLocation: entry.storeLocation ? { ...entry.storeLocation } : null,
+    distanceKm: entry.distanceKm,
+    addedAt: entry.addedAt,
+    image: entry.image ?? null,
+  }
+}
+
 export function summarizeMessage(message: MessengerMessage) {
   return {
     id: message.id,
@@ -400,6 +440,7 @@ export function summarizeMessage(message: MessengerMessage) {
     kind: message.kind,
     text: message.text,
     ...(message.invite ? { invite: { ...message.invite } } : {}),
+    ...(message.location ? { location: { ...message.location } } : {}),
     ts: message.ts,
     status: message.status,
   }
@@ -604,6 +645,33 @@ export const api = {
       const store = storeService.storeByAddress(address)
       return store ? summarizeStore(store) : null
     },
+    /** Cross-store product search/catalog with category filter, recent or distance sorting. */
+    products: (
+      options: {
+        query?: string
+        category?: string
+        sort?: CatalogSort
+        lat?: number
+        lng?: number
+        near?: GeoPoint | null
+      } = {},
+    ) => {
+      const near =
+        normalizeGeoPoint(options.near) ??
+        (typeof options.lat === 'number' && typeof options.lng === 'number'
+          ? normalizeGeoPoint({ lat: options.lat, lng: options.lng })
+          : null)
+      return storeService
+        .catalog({
+          query: options.query,
+          category: options.category,
+          sort: options.sort ?? 'recent',
+          near,
+        })
+        .map(summarizeCatalogProduct)
+    },
+    /** Category counts across all searchable products (optionally filtered by a search query). */
+    categories: (query = '') => storeService.catalogCategories(query),
     payload: (address: string): StorePayload | null => {
       const store = storeService.storeByAddress(address)
       return store ? storeService.payloadFor(store) : null
@@ -695,6 +763,53 @@ export const api = {
       summarizeMessage(await messengerService.sendMessage(peerPubkeyOrNpub, text)),
     sendInvite: async (peerPubkeyOrNpub: string, invite: RoomInvite) =>
       summarizeMessage(await messengerService.sendInvite(peerPubkeyOrNpub, normalizeRoomInvite(invite))),
+    /** Send one encrypted real-time location update (active or stop) as a NIP-04 DM. */
+    sendLocation: async (
+      peerPubkeyOrNpub: string,
+      input: {
+        lat: number
+        lng: number
+        sessionId?: string
+        accuracy?: number
+        label?: string
+        active?: boolean
+        updatedAt?: number
+      },
+    ) =>
+      summarizeMessage(
+        await messengerService.sendLocationShare(
+          peerPubkeyOrNpub,
+          buildLiveLocationShare({
+            sessionId: input.sessionId ?? `loc-${randomId(8)}`,
+            lat: input.lat,
+            lng: input.lng,
+            accuracy: input.accuracy,
+            label: input.label,
+            active: input.active !== false,
+            updatedAt: input.updatedAt ?? Date.now(),
+          }),
+        ),
+      ),
+    /** Stop an outgoing live location session by sending an encrypted active:false update. */
+    stopLocation: async (peerPubkeyOrNpub: string, sessionId?: string) => {
+      const peer = normalizePubkeyInput(peerPubkeyOrNpub)
+      if (!peer) throw new Error('Enter a valid npub1… or hex public key for the recipient')
+      const latest = messengerService.latestLocationMessage(peer, {
+        fromMe: true,
+        ...(sessionId ? { sessionId } : {}),
+      })
+      if (!latest?.location) throw new Error('No outgoing live location share found for this contact')
+      return summarizeMessage(
+        await messengerService.sendLocationShare(
+          peer,
+          buildLiveLocationShare({
+            ...latest.location,
+            active: false,
+            updatedAt: Date.now(),
+          }),
+        ),
+      )
+    },
     /** Create/reuse a private room with a generated strong password and send the invite via NIP-04 DM. */
     inviteToRoom: async (peerPubkeyOrNpub: string, options: CreateInviteApiOptions = {}) => {
       const created = await app.createRoomInvite(peerPubkeyOrNpub, options)
@@ -755,6 +870,18 @@ export const api = {
       summarizeEscrowRecord(await escrowService.finalizeRefund(orderId)),
   },
 
+  /** Browser geolocation live sharing in Messenger chats (both peers can share at once). */
+  location: {
+    /** Active outgoing live-location sessions. */
+    sharing: () => Object.values(liveLocationManager.shares).map((session) => ({ ...session })),
+    /** Start watching browser geolocation and streaming encrypted updates to a contact. */
+    start: async (peerPubkeyOrNpub: string, options: StartLiveLocationOptions = {}) => ({
+      ...(await liveLocationManager.start(peerPubkeyOrNpub, options)),
+    }),
+    /** Stop sharing with a contact and send an active:false update. */
+    stop: (peerPubkeyOrNpub: string): Promise<boolean> => liveLocationManager.stop(peerPubkeyOrNpub),
+  },
+
   /** 1:1 call mode: private WebRTC call + generated password delivered via encrypted Nostr DM. */
   calls: {
     /** Current incoming/outgoing/connecting/connected/ended call snapshot, or null. */
@@ -785,5 +912,7 @@ export type NostrWebRTCApi = typeof api
 declare global {
   interface Window {
     NostrWebRTC: NostrWebRTCApi
+    /** Alias for the renamed Nostr Hall app (same API object). */
+    NostrHall: NostrWebRTCApi
   }
 }

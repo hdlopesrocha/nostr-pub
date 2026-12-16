@@ -12,7 +12,7 @@ test.describe('API & protocol page + window.NostrWebRTC', () => {
 
     await page.goto(`/${FAST}#/api`)
     await page.waitForSelector('.docs-hero')
-    await expect(page.locator('.docs-hero h1')).toContainText('Nostr WebRTC protocol')
+    await expect(page.locator('.docs-hero h1')).toContainText('Nostr Hall protocol')
     await expect(page.locator('.docs-hero')).toContainText('window.NostrWebRTC')
 
     // All documented sections exist and mention the real event kinds.
@@ -28,9 +28,11 @@ test.describe('API & protocol page + window.NostrWebRTC', () => {
       'signal-event',
       'delete-event',
       'store-event',
+      'catalog',
       'store-order-event',
       'escrow',
       'messenger-events',
+      'live-location',
       'invites',
       'calls',
       'pricing',
@@ -56,6 +58,11 @@ test.describe('API & protocol page + window.NostrWebRTC', () => {
     await expect(page.locator('#store-event')).toContainText('30070')
     await expect(page.locator('#store-event')).toContainText('30071')
     await expect(page.locator('#store-event')).toContainText('AES-256-GCM')
+    await expect(page.locator('#store-event')).toContainText('location')
+    await expect(page.locator('#store-event')).toContainText('category')
+    await expect(page.locator('#catalog')).toContainText('OpenStreetMap')
+    await expect(page.locator('#catalog')).toContainText('stores.products')
+    await expect(page.locator('#catalog')).toContainText('Haversine')
     await expect(page.locator('#store-order-event')).toContainText('30072')
     await expect(page.locator('#store-order-event')).toContainText('Lock to buy')
     await expect(page.locator('#store-order-event')).toContainText('self escrow')
@@ -68,6 +75,16 @@ test.describe('API & protocol page + window.NostrWebRTC', () => {
     await expect(page.locator('#escrow')).toContainText('no arbitrator')
     await expect(page.locator('#messenger-events')).toContainText('NIP-04')
     await expect(page.locator('#messenger-events')).toContainText('escrow-request')
+    await expect(page.locator('#messenger-events')).toContainText('live-location')
+    await expect(page.locator('#live-location')).toContainText('live-location')
+    await expect(page.locator('#live-location')).toContainText('both')
+    await expect(page.locator('#live-location')).toContainText('watchPosition')
+    await expect(page.locator('#live-location')).toContainText('sessionId')
+    await expect(page.locator('#live-location')).toContainText('chat-location')
+    await expect(page.locator('#live-location')).toContainText('sendLocation')
+    await expect(page.locator('#payloads')).toContainText('live-location')
+    await expect(page.locator('#payloads')).toContainText('category')
+    await expect(page.locator('#payloads')).toContainText('location?')
     await expect(page.locator('#messenger-events')).toContainText('kind 3')
     await expect(page.locator('#invites')).toContainText('room-invite')
     await expect(page.locator('#invites')).toContainText('store-room')
@@ -88,10 +105,19 @@ test.describe('API & protocol page + window.NostrWebRTC', () => {
     await expect(page.locator('#api')).toContainText('escrow.request')
     await expect(page.locator('#api')).toContainText('escrow.finalizeRelease')
     await expect(page.locator('#api')).toContainText('2-of-2 P2WSH')
+    await expect(page.locator('#api')).toContainText('stores.products')
+    await expect(page.locator('#api')).toContainText('stores.categories')
+    await expect(page.locator('#api')).toContainText('messenger.sendLocation')
+    await expect(page.locator('#api')).toContainText('location.start')
+    await expect(page.locator('#api')).toContainText('sendLocation(location)')
+    await expect(page.locator('#api')).toContainText('window.NostrHall')
+    await expect(page.locator('#overview')).toContainText('Products')
+    await expect(page.locator('#overview')).toContainText('live-location')
     await expect(page.locator('#encryption')).toContainText('AES-256-GCM')
     await expect(page.locator('#encryption')).toContainText('PBKDF2')
     await expect(page.locator('#media')).toContainText('File sharing: list first, transfer on request')
     await expect(page.locator('#media')).toContainText('file-request')
+    await expect(page.locator('#media')).toContainText('chat-location')
     await expect(page.locator('#offer-event')).toContainText('kind 30069')
     await expect(page.locator('#answer-event')).toContainText('kind 1069')
     await expect(page.locator('#signal-event')).toContainText('kind 20069')
@@ -165,6 +191,12 @@ test.describe('API & protocol page + window.NostrWebRTC', () => {
 
     await page.locator('.console-btn', { hasText: 'escrow.records()' }).click()
     expect(JSON.parse(await out.innerText())).toEqual([])
+
+    await page.locator('.console-btn', { hasText: 'location.sharing()' }).click()
+    expect(JSON.parse(await out.innerText())).toEqual({ sharing: [] })
+
+    await page.locator('.console-btn', { hasText: 'stores.products()' }).click()
+    expect(JSON.parse(await out.innerText())).toEqual({ categories: [], products: [] })
 
     // Creating a room through the API while on the docs page updates the console.
     const created = await page.evaluate(async () => {

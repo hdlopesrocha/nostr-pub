@@ -37,6 +37,7 @@ import {
   type TrackInfo,
 } from './protocol'
 import { LIMITS, TIMINGS } from './timings'
+import { locationShareText, normalizeLocationShareData, type LocationShareData } from './geo'
 import {
   SLOT_LABELS,
   emptyLocalTracks,
@@ -1276,6 +1277,31 @@ export class HostRoom extends Emitter<HostRoomEvents> {
         }
       }
       this.emit('chat', chat)
+      return
+    }
+    if (msg.type === 'chat-location') {
+      if (!this.state.caps.data) return
+      const location = normalizeLocationShareData(msg)
+      if (!location) return
+      const id = typeof msg.id === 'string' && msg.id ? msg.id.slice(0, 64) : randomId(6)
+      const chat: ChatMessage = {
+        id,
+        from: peer.name,
+        text: locationShareText(location),
+        ts: Date.now(),
+        self: false,
+        location,
+      }
+      const stored = this.upsertLocationMessage(chat)
+      if (!stored) return
+      if (this.state.mode !== 'broadcast') {
+        for (const other of this.peers.values()) {
+          if (other !== peer && !other.closed) {
+            this.sendDC(other, { v: 1, type: 'chat-location', id: stored.id, from: peer.name, ...location })
+          }
+        }
+      }
+      this.emit('chat', stored)
     }
   }
 
@@ -1291,6 +1317,50 @@ export class HostRoom extends Emitter<HostRoomEvents> {
     }
     this.emit('chat', chat)
     return true
+  }
+
+  /** Share a live location update with every connected guest (rendered as an updating map card). */
+  sendLocation(input: LocationShareData): boolean {
+    if (this.closed || this.state.status !== 'live') return false
+    if (!this.state.caps.data) return false
+    const location = normalizeLocationShareData(input)
+    if (!location) return false
+    const chat: ChatMessage = {
+      id: randomId(6),
+      from: this.state.hostName,
+      text: locationShareText(location),
+      ts: Date.now(),
+      self: true,
+      location,
+    }
+    const stored = this.upsertLocationMessage(chat)
+    if (!stored) return false
+    for (const peer of this.peers.values()) {
+      if (!peer.closed) {
+        this.sendDC(peer, { v: 1, type: 'chat-location', id: stored.id, from: this.state.hostName, ...location })
+      }
+    }
+    this.emit('chat', stored)
+    return true
+  }
+
+  private upsertLocationMessage(message: ChatMessage): ChatMessage | null {
+    const location = message.location
+    if (!location) return null
+    const index = this.state.messages.findIndex(
+      (m) => !!m.location && m.from === message.from && m.location.sessionId === location.sessionId,
+    )
+    if (index >= 0) {
+      const existing = this.state.messages[index]
+      if (existing.location && existing.location.updatedAt > location.updatedAt) return null
+      const next = [...this.state.messages]
+      const stored: ChatMessage = { ...message, id: existing.id }
+      next[index] = stored
+      this.state.messages = next
+      return stored
+    }
+    this.pushMessage(message)
+    return message
   }
 
   private pushMessage(message: ChatMessage): void {

@@ -16,14 +16,17 @@ import {
   dmPeerForEvent,
   normalizeCallSignal,
   normalizeContactInputs,
+  normalizeLiveLocationShare,
   normalizePubkeyInput,
   normalizeRoomInvite,
   parseContactListEvent,
   parseDmContent,
   serializeCallSignal,
+  serializeLiveLocationShare,
   serializeRoomInvite,
   type CallSignal,
   type ContactInput,
+  type LiveLocationShare,
   type RoomInvite,
 } from './messengerProtocol'
 import {
@@ -47,10 +50,12 @@ export interface MessengerMessage {
   peerPubkey: string
   peerNpub: string
   fromMe: boolean
-  kind: 'text' | 'invite'
-  /** Display text, or “WebRTC invite · <title>” for invitations. */
+  kind: 'text' | 'invite' | 'location'
+  /** Display text, or “WebRTC invite · <title>” / location preview for structured messages. */
   text: string
   invite?: RoomInvite
+  /** Latest real-time location update for this sharing session. */
+  location?: LiveLocationShare
   ts: number
   status: MessageStatus
 }
@@ -82,6 +87,17 @@ export interface EscrowRequestRecord {
   fromMe: boolean
   request: EscrowRequestPayload
   ts: number
+}
+
+function locationText(location: LiveLocationShare): string {
+  if (!location.active) return 'Live location ended'
+  const place = location.label ? `${location.label} · ` : ''
+  return `Live location · ${place}${location.lat.toFixed(5)}, ${location.lng.toFixed(5)}`
+}
+
+function isNewerLocation(incoming: LiveLocationShare, current: LiveLocationShare): boolean {
+  if (incoming.updatedAt !== current.updatedAt) return incoming.updatedAt > current.updatedAt
+  return true
 }
 
 export function contactsStorageKey(pubkey: string): string {
@@ -130,6 +146,8 @@ export class MessengerService {
   private messageMap = new Map<string, MessengerMessage>()
   private callSignalMap = new Map<string, CallSignalRecord>()
   private escrowRequestMap = new Map<string, EscrowRequestRecord>()
+  /** Maps peer + direction + location sessionId to the current message id in messageMap. */
+  private locationSlots = new Map<string, string>()
   private contactsUpdatedAt = 0
   private lastContactEventSec = 0
   private unsub: (() => void) | null = null
@@ -209,6 +227,7 @@ export class MessengerService {
     this.callSignals.value = []
     this.escrowRequestMap.clear()
     this.escrowRequests.value = []
+    this.locationSlots.clear()
   }
 
   private resubscribe(): void {
@@ -310,6 +329,10 @@ export class MessengerService {
       this.publishEscrowRequests()
       return
     }
+    if (content.kind === 'location') {
+      this.indexLocationMessage(event, peer, fromMe, content.location)
+      return
+    }
     const existing = this.messageMap.get(event.id)
     if (existing && existing.status === 'sent') return
     const message: MessengerMessage = {
@@ -328,6 +351,59 @@ export class MessengerService {
     }
     this.messageMap.set(event.id, message)
     this.publishMessages()
+  }
+
+  private locationSlotKey(peer: string, fromMe: boolean, sessionId: string): string {
+    return `${peer}:${fromMe ? 'me' : 'peer'}:${sessionId}`
+  }
+
+  private replaceLocationMessage(
+    peer: string,
+    fromMe: boolean,
+    sessionId: string,
+    message: MessengerMessage,
+  ): void {
+    const slot = this.locationSlotKey(peer, fromMe, sessionId)
+    const previousId = this.locationSlots.get(slot)
+    if (previousId && previousId !== message.id) this.messageMap.delete(previousId)
+    this.locationSlots.set(slot, message.id)
+    this.messageMap.set(message.id, message)
+    this.publishMessages()
+  }
+
+  private indexLocationMessage(event: Event, peer: string, fromMe: boolean, location: LiveLocationShare): void {
+    const slot = this.locationSlotKey(peer, fromMe, location.sessionId)
+    const previousId = this.locationSlots.get(slot)
+    const previous = previousId ? this.messageMap.get(previousId) : undefined
+    if (previous?.location && previous.id !== event.id && !isNewerLocation(location, previous.location)) return
+    const message: MessengerMessage = {
+      id: event.id,
+      peerPubkey: peer,
+      peerNpub: contactNpub(peer),
+      fromMe,
+      kind: 'location',
+      text: locationText(location),
+      location: { ...location },
+      ts: event.created_at * 1000,
+      status: 'sent',
+    }
+    this.replaceLocationMessage(peer, fromMe, location.sessionId, message)
+  }
+
+  /** Latest location message in a thread (optionally filtered by author or session id). */
+  latestLocationMessage(
+    peerPubkey: string,
+    opts: { fromMe?: boolean; sessionId?: string } = {},
+  ): MessengerMessage | undefined {
+    const matches = this.messages.value.filter(
+      (m) =>
+        m.peerPubkey === peerPubkey &&
+        m.kind === 'location' &&
+        !!m.location &&
+        (opts.fromMe === undefined || m.fromMe === opts.fromMe) &&
+        (opts.sessionId === undefined || m.location.sessionId === opts.sessionId),
+    )
+    return matches[matches.length - 1]
   }
 
   private publishMessages(): void {
@@ -604,6 +680,46 @@ export class MessengerService {
     const { ok } = await this.nostr.publishSigned(event, `escrow-request→${peer.slice(0, 8)}…`)
     if (ok === 0) throw new Error('No relay accepted the escrow request — check Settings → Relays')
     return record
+  }
+
+  /** Publish one encrypted live-location update (active or stop) as a NIP-04 DM. */
+  async sendLocationShare(peerInput: string, shareInput: LiveLocationShare): Promise<MessengerMessage> {
+    const me = this.nostr.pubkey.value
+    if (!me) throw new Error('No Nostr identity available')
+    const peer = normalizePubkeyInput(peerInput)
+    if (!peer) throw new Error('Enter a valid npub1… or hex public key for the recipient')
+    if (peer === me) throw new Error('You cannot share a location with yourself')
+    const location = normalizeLiveLocationShare(shareInput)
+    const hashtag = this.hashtag || normalizeHashtag(this.nostr.hashtag.value)
+    const ciphertext = this.nostr.encryptDm(peer, serializeLiveLocationShare(location))
+    const template = buildDmTemplate(ciphertext, { recipient: peer, hashtag })
+    const event = this.nostr.sign(template)
+    const message: MessengerMessage = {
+      id: event.id,
+      peerPubkey: peer,
+      peerNpub: contactNpub(peer),
+      fromMe: true,
+      kind: 'location',
+      text: locationText(location),
+      location: { ...location },
+      ts: event.created_at * 1000,
+      status: 'sending',
+    }
+    const slot = this.locationSlotKey(peer, true, location.sessionId)
+    const prev = this.locationSlots.get(slot)
+    const prevMsg = prev ? this.messageMap.get(prev) : undefined
+    if (!prevMsg?.location || prevMsg.id === event.id || isNewerLocation(location, prevMsg.location)) {
+      this.replaceLocationMessage(peer, true, location.sessionId, message)
+    }
+    const { ok } = await this.nostr.publishSigned(event, `live-location→${peer.slice(0, 8)}…`)
+    const currentKey = this.locationSlots.get(slot)
+    const current = currentKey ? this.messageMap.get(currentKey) : undefined
+    if (!current || current.id !== event.id) return current ?? message
+    const next: MessengerMessage = { ...current, status: ok > 0 ? 'sent' : 'failed' }
+    this.messageMap.set(event.id, next)
+    this.publishMessages()
+    if (ok === 0) throw new Error('No relay accepted the live location update — check Settings → Relays')
+    return next
   }
 
   private async sendPlaintext(
