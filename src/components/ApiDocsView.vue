@@ -67,6 +67,7 @@ const toc = [
   { id: 'modes', label: 'Room modes' },
   { id: 'media', label: 'Media, data & files' },
   { id: 'android', label: 'Android APK' },
+  { id: 'releases', label: 'Releases & versioning' },
   { id: 'interop', label: 'Interoperability & security' },
 ]
 
@@ -2961,6 +2962,53 @@ function onDocsClick(ev: MouseEvent): void {
           </div>
         </section>
 
+        <!-- ============================ RELEASES & VERSIONING ============================ -->
+        <section id="releases" class="doc-section">
+          <h2><Route :size="20" /> Releases, versions &amp; GitHub release protocol</h2>
+          <p>
+            Nostr Hall uses <strong>Semantic Versioning</strong> with a single source of truth:
+            <code class="inline-code">package.json</code> → <code class="inline-code">version</code>. The current app
+            version is <strong>v{{ ANDROID_APP_VERSION }}</strong>. Vite injects it as
+            <code class="inline-code">__APP_VERSION__</code> into the web UI/footer and
+            <code class="inline-code">window.NostrHall.version</code>; Gradle reads the same file for the Android
+            <code class="inline-code">versionName</code> and <code class="inline-code">versionCode</code>
+            (<code class="inline-code">MAJOR*10000 + MINOR*100 + PATCH</code>, e.g. 1.1.0 → 10100).
+          </p>
+          <div class="table-wrap">
+            <table class="api-table">
+              <thead>
+                <tr><th>Release element</th><th>Protocol / rule</th></tr>
+              </thead>
+              <tbody>
+                <tr><td><strong>Version source</strong></td><td><code class="inline-code">package.json</code> + matching <code class="inline-code">package-lock.json</code> root version. Bump with <code class="inline-code">npm run version:patch / version:minor / version:major</code> or <code class="inline-code">node scripts/set-version.mjs X.Y.Z</code>; check with <code class="inline-code">npm run release:check</code>.</td></tr>
+                <tr><td><strong>Tags</strong></td><td>Annotated immutable git tags <code class="inline-code">vX.Y.Z</code> (strict semver). Tag version must equal <code class="inline-code">package.json</code>. Never move, delete or reuse a published tag/version. Create with <code class="inline-code">npm run release:tag</code> (or <code class="inline-code">release:tag:push</code>), which requires a clean tree, matching lockfile and built <code class="inline-code">public/NostrHall-android.apk</code>.</td></tr>
+                <tr><td><strong>Android versionCode</strong></td><td><code class="inline-code">MAJOR*10000 + MINOR*100 + PATCH</code> derived automatically in <code class="inline-code">android/app/build.gradle</code>. Must strictly increase across releases so APKs update in place.</td></tr>
+                <tr><td><strong>Local release build</strong></td><td><code class="inline-code">npm run typecheck &amp;&amp; npm test &amp;&amp; npm run build &amp;&amp; npm run test:e2e &amp;&amp; npm run android:apk</code>, commit the version bump + signed APK, push <code class="inline-code">main</code>, then push the <code class="inline-code">vX.Y.Z</code> tag. The APK is signed with the git-ignored local keystore (<code class="inline-code">scripts/gen-android-keystore.sh</code> creates one).</td></tr>
+                <tr><td><strong>CI workflow</strong></td><td><code class="inline-code">.github/workflows/ci.yml</code> runs on pushes to <code class="inline-code">main</code>, pull requests and manual dispatch: web typecheck + unit tests + production build; Android debug build; Playwright E2E suite.</td></tr>
+                <tr><td><strong>Release workflow</strong></td><td><code class="inline-code">.github/workflows/release.yml</code> triggers on pushed <code class="inline-code">v*.*.*</code> tags or manual <code class="inline-code">workflow_dispatch</code> with an existing tag. It validates tag==package version with <code class="inline-code">scripts/release-check.mjs</code>, runs typecheck/unit tests/web build, verifies the signed APK (<code class="inline-code">apksigner</code>) and that its <code class="inline-code">versionName</code> matches the tag (or rebuilds it when signing secrets are configured), packages assets, publishes the GitHub Release and deploys <code class="inline-code">dist</code> to the <code class="inline-code">gh-pages</code> branch.</td></tr>
+                <tr><td><strong>Optional signing secrets</strong></td><td><code class="inline-code">ANDROID_KEYSTORE_BASE64</code>, <code class="inline-code">ANDROID_KEYSTORE_PASSWORD</code>, <code class="inline-code">ANDROID_KEY_ALIAS</code> (default <code class="inline-code">nostrhall</code>), <code class="inline-code">ANDROID_KEY_PASSWORD</code>. Without them the workflow releases the committed signed <code class="inline-code">public/NostrHall-android.apk</code> after verification. Secret keystore must be the same key as previous releases for update compatibility.</td></tr>
+                <tr><td><strong>Release assets</strong></td><td><code class="inline-code">NostrHall-android.apk</code>, <code class="inline-code">NostrHall-web-vX.Y.Z.zip</code> (production <code class="inline-code">dist/</code>) and <code class="inline-code">SHA256SUMS.txt</code> attached to GitHub Release <code class="inline-code">Nostr Hall vX.Y.Z</code> (auto-generated notes). The same build + APK is deployed to GitHub Pages.</td></tr>
+                <tr><td><strong>Hotfix &amp; rollback</strong></td><td>Hotfix: bump <code class="inline-code">patch</code>, rebuild/verify APK, push higher tag. Never reuse tags/versionCode. Roll back Pages by running the Release workflow (<code class="inline-code">workflow_dispatch</code>) on the previous existing tag — tags stay immutable and newer Android versions remain newer. Full protocol: <a class="text-link" href="https://github.com/hdlopesrocha/nostr-webrtc/blob/main/docs/RELEASE_PROTOCOL.md" target="_blank" rel="noopener">docs/RELEASE_PROTOCOL.md</a>.</td></tr>
+              </tbody>
+            </table>
+          </div>
+          <div class="callout">
+            <Info :size="16" />
+            <span>
+              <strong>GitHub Releases:</strong>
+              <a class="text-link" href="https://github.com/hdlopesrocha/nostr-webrtc/releases" target="_blank" rel="noopener">
+                github.com/hdlopesrocha/nostr-webrtc/releases
+              </a>
+              — every published release/APK/web bundle/checksums lives there. The live app is
+              <a class="text-link" href="https://hdlopesrocha.github.io/nostr-webrtc/" target="_blank" rel="noopener">
+                hdlopesrocha.github.io/nostr-webrtc
+              </a>
+              and the current Android download is
+              <a class="text-link" :href="ANDROID_APK_URL">NostrHall-android.apk</a>.
+            </span>
+          </div>
+        </section>
+
         <!-- ============================ INTEROP ============================ -->
         <section id="interop" class="doc-section">
           <h2><ShieldCheck :size="20" /> Interoperability &amp; security</h2>
@@ -3034,7 +3082,7 @@ function onDocsClick(ev: MouseEvent): void {
             <code class="inline-code">src/lib/protocol.ts</code>, <code class="inline-code">storeProtocol.ts</code>,
             <code class="inline-code">catalog.ts</code>, <code class="inline-code">geo.ts</code>,
             <code class="inline-code">reportProtocol.ts</code>, <code class="inline-code">reportService.ts</code>,
-            <code class="inline-code">escrowProtocol.ts</code>, <code class="inline-code">messengerProtocol.ts</code>,
+            <code class="inline-code">version.ts</code>, <code class="inline-code">escrowProtocol.ts</code>, <code class="inline-code">messengerProtocol.ts</code>,
             <code class="inline-code">liveLocation.ts</code>, <code class="inline-code">hostRoom.ts</code> and
             <code class="inline-code">guestSession.ts</code>.
           </span>

@@ -89,7 +89,7 @@ test.describe('Nostr Hall main page, OSM store location & product catalog', () =
     // Download Android APK buttons (main page hero, top bar, footer) + served APK binary.
     const apkBtn = page.locator('[data-testid="download-apk-btn"]')
     await expect(apkBtn).toContainText('Download Android APK')
-    await expect(apkBtn).toContainText('v1.0.0')
+    await expect(apkBtn).toContainText(/v\d+\.\d+\.\d+/)
     expect(await apkBtn.getAttribute('href')).toMatch(/\/NostrHall-android\.apk$/)
     expect(await apkBtn.getAttribute('download')).toBe('NostrHall-android.apk')
     expect(await page.locator('[data-testid="topbar-apk-btn"]').getAttribute('href')).toMatch(/\/NostrHall-android\.apk$/)

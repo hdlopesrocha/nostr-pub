@@ -6,11 +6,13 @@
  * the hosted site, local dev and any self-hosted deployment under the Vite
  * base path. Override with VITE_ANDROID_APK_URL when hosting the APK elsewhere.
  */
+import { APP_VERSION } from './version'
+
 const basePath = (import.meta.env.BASE_URL || '/').replace(/\/+$/, '/')
 
 export const ANDROID_APK_URL: string =
   (import.meta.env.VITE_ANDROID_APK_URL as string | undefined)?.trim() || `${basePath}NostrHall-android.apk`
 
-export const ANDROID_APP_VERSION = '1.0.0'
-export const ANDROID_APK_SIZE = '~0.4 MB'
+export const ANDROID_APP_VERSION = APP_VERSION
+export const ANDROID_APK_SIZE = '~0.5 MB'
 export const ANDROID_MIN_SDK = 'Android 8.0+'

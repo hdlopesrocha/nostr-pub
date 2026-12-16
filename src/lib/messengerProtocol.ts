@@ -86,9 +86,23 @@ export interface ContactInput {
 
 // 58 unambiguous letters/digits + dash/underscore avoids look-alikes (0/O, 1/l/I).
 const PASSWORD_ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz23456789-_'
+const PASSWORD_CLASSES = [
+  'ABCDEFGHJKLMNPQRSTUVWXYZ',
+  'abcdefghijkmnopqrstuvwxyz',
+  '23456789',
+] as const
 export const STRONG_PASSWORD_DEFAULT_LENGTH = 24
 
-/** Cryptographically random password (unbiased rejection sampling over a 64-char alphabet). */
+function randomInt(max: number): number {
+  const limit = 0x1_0000_0000 - (0x1_0000_0000 % max)
+  const buf = new Uint32Array(1)
+  do {
+    crypto.getRandomValues(buf)
+  } while (buf[0] >= limit)
+  return buf[0] % max
+}
+
+/** Cryptographically random password with guaranteed upper/lower/digit classes (unbiased sampling). */
 export function generateStrongPassword(length: number = STRONG_PASSWORD_DEFAULT_LENGTH): string {
   const size = Math.max(12, Math.min(128, Math.floor(Number.isFinite(length) ? length : STRONG_PASSWORD_DEFAULT_LENGTH)))
   const out: string[] = []
@@ -101,6 +115,16 @@ export function generateStrongPassword(length: number = STRONG_PASSWORD_DEFAULT_
       out.push(PASSWORD_ALPHABET[value % PASSWORD_ALPHABET.length])
       if (out.length === size) break
     }
+  }
+  // Guarantee every password contains at least one uppercase, lowercase and digit.
+  for (const required of PASSWORD_CLASSES) {
+    if (out.some((ch) => required.includes(ch))) continue
+    let replaceAt = out.findIndex((ch) => {
+      const owner = PASSWORD_CLASSES.find((group) => group.includes(ch))
+      return !owner || out.filter((other) => owner.includes(other)).length > 1
+    })
+    if (replaceAt < 0) replaceAt = randomInt(size)
+    out[replaceAt] = required[randomInt(required.length)]
   }
   return out.join('')
 }

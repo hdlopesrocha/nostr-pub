@@ -200,7 +200,13 @@ public class CallListenerService extends Service {
                 info.put("callListener", true);
                 info.put("model", Build.MANUFACTURER + " " + Build.MODEL);
                 info.put("sdkInt", Build.VERSION.SDK_INT);
-                info.put("appVersion", "1.0.0");
+                String version = "0.0.0";
+                try {
+                    version = getPackageManager().getPackageInfo(getPackageName(), 0).versionName;
+                } catch (Exception ignored) {
+                    // keep fallback
+                }
+                info.put("appVersion", version);
                 return info.toString();
             } catch (Exception e) {
                 return "{\"platform\":\"android\",\"callListener\":true}";

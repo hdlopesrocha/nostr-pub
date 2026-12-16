@@ -45,6 +45,7 @@ import {
   type ReportCategory,
 } from './reportProtocol'
 import { TIMINGS } from './timings'
+import { APP_VERSION } from './version'
 import {
   escrowService,
   type AcceptEscrowOptions,
@@ -557,7 +558,7 @@ function assertConfigEditable(): void {
 }
 
 export const api = {
-  version: '1.0.0',
+  version: APP_VERSION,
   protocol: PROTOCOL_ID,
   protocolVersion: PROTOCOL_VERSION,
   kinds: { ...KINDS },

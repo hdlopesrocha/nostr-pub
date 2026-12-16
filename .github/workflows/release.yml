@@ -1,0 +1,155 @@
+name: Release
+
+on:
+  push:
+    tags:
+      - 'v*.*.*'
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: 'Existing release tag to publish/redeploy (strict vX.Y.Z)'
+        required: true
+        type: string
+
+permissions:
+  contents: write
+
+concurrency:
+  group: release-${{ github.event_name == 'workflow_dispatch' && github.event.inputs.tag || github.ref_name }}
+  cancel-in-progress: false
+
+jobs:
+  release:
+    name: Verify · package · GitHub Release · Pages
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event_name == 'workflow_dispatch' && github.event.inputs.tag || github.ref }}
+          fetch-depth: 0
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 21
+
+      - uses: android-actions/setup-android@v3
+
+      - name: Resolve and validate release version
+        id: version
+        env:
+          REQUESTED_TAG: ${{ github.event_name == 'workflow_dispatch' && github.event.inputs.tag || github.ref_name }}
+        run: |
+          set -euo pipefail
+          TAG="$REQUESTED_TAG"
+          if ! echo "$TAG" | grep -Eq '^v[0-9]+\.[0-9]+\.[0-9]+$'; then
+            echo "Release tags must be strict semver vX.Y.Z (got: $TAG)" >&2
+            exit 1
+          fi
+          node scripts/release-check.mjs "$TAG"
+          echo "tag=$TAG" >> "$GITHUB_OUTPUT"
+          echo "version=${TAG#v}" >> "$GITHUB_OUTPUT"
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Typecheck
+        run: npm run typecheck
+
+      - name: Unit tests
+        run: npm test
+
+      - name: Build web app
+        run: npm run build
+
+      - name: Install Android SDK packages
+        run: |
+          set -euo pipefail
+          SDK="${ANDROID_SDK_ROOT:-${ANDROID_HOME:-$HOME/android-sdk}}"
+          SDKMGR="$(command -v sdkmanager || echo "$SDK/cmdline-tools/latest/bin/sdkmanager")"
+          yes | "$SDKMGR" --licenses >/dev/null || true
+          "$SDKMGR" "platforms;android-35" "build-tools;35.0.0" >/dev/null
+
+      - name: Build or verify signed Android APK
+        env:
+          ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+          VERSION: ${{ steps.version.outputs.version }}
+        run: |
+          set -euo pipefail
+          APK="public/NostrHall-android.apk"
+          if [ -n "${ANDROID_KEYSTORE_BASE64:-}" ]; then
+            echo "Rebuilding signed release APK with repository signing secrets…"
+            mkdir -p android/keystore
+            printf '%s' "$ANDROID_KEYSTORE_BASE64" | base64 -d > android/keystore/nostrhall-release.jks
+            cat > android/keystore.properties <<PROPS
+          storeFile=keystore/nostrhall-release.jks
+          storePassword=${ANDROID_KEYSTORE_PASSWORD}
+          keyAlias=${ANDROID_KEY_ALIAS:-nostrhall}
+          keyPassword=${ANDROID_KEY_PASSWORD}
+          PROPS
+            bash scripts/android-gradle.sh assembleRelease -PskipWebBuild
+            cp android/app/build/outputs/apk/release/app-release.apk "$APK"
+            npm run build
+          else
+            echo "No ANDROID_KEYSTORE_BASE64 secret configured — verifying the committed signed APK."
+            test -f "$APK"
+          fi
+          SDK="${ANDROID_SDK_ROOT:-${ANDROID_HOME:-$HOME/android-sdk}}"
+          APKSIGNER="$(find "$SDK/build-tools" -name apksigner -type f | sort -V | tail -1)"
+          AAPT2="$(dirname "$APKSIGNER")/aapt2"
+          "$APKSIGNER" verify --verbose "$APK" >/dev/null
+          BADGING="$("$AAPT2" dump badging "$APK" | head -1)"
+          echo "$BADGING"
+          echo "$BADGING" | grep -q "versionName='$VERSION'" || {
+            echo "APK versionName does not match release version $VERSION" >&2
+            exit 1
+          }
+          cp "$APK" dist/NostrHall-android.apk
+
+      - name: Create release assets and checksums
+        env:
+          TAG: ${{ steps.version.outputs.tag }}
+        run: |
+          set -euo pipefail
+          mkdir -p release-assets
+          cp public/NostrHall-android.apk release-assets/NostrHall-android.apk
+          (cd dist && zip -qr "../release-assets/NostrHall-web-${TAG}.zip" .)
+          (cd release-assets && sha256sum NostrHall-android.apk "NostrHall-web-${TAG}.zip" > SHA256SUMS.txt)
+          ls -lh release-assets
+          cat release-assets/SHA256SUMS.txt
+
+      - name: Publish GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ steps.version.outputs.tag }}
+        run: |
+          set -euo pipefail
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release upload "$TAG" release-assets/* --clobber
+          else
+            if [ -f "docs/releases/${TAG}.md" ]; then
+              gh release create "$TAG" release-assets/* --title "Nostr Hall $TAG" --notes-file "docs/releases/${TAG}.md"
+            else
+              gh release create "$TAG" release-assets/* --title "Nostr Hall $TAG" --generate-notes
+            fi
+          fi
+          gh release view "$TAG" --json url,assets --jq '{url: .url, assets: [.assets[].name]}'
+
+      - name: Deploy web app + APK to GitHub Pages
+        uses: peaceiris/actions-gh-pages@v4
+        with:
+          github_token: ${{ secrets.GITHUB_TOKEN }}
+          publish_dir: ./dist
+          publish_branch: gh-pages
+          force_orphan: true
+          user_name: github-actions[bot]
+          user_email: 41898282+github-actions[bot]@users.noreply.github.com
+          commit_message: 'Deploy Nostr Hall ${{ steps.version.outputs.tag }}'

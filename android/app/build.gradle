@@ -6,6 +6,28 @@ def webRoot = rootProject.projectDir.parentFile
 def webDist = new File(webRoot, 'dist')
 def generatedAssetsDir = file("$buildDir/generated/nostrHallAssets")
 
+// package.json is the single source of truth for the app version.
+def appVersionName = '0.0.0'
+def appVersionCode = 1
+def packageJsonFile = new File(webRoot, 'package.json')
+if (packageJsonFile.exists()) {
+    def versionMatcher = (packageJsonFile.text =~ /"version"\s*:\s*"([^"]+)"/)
+    if (versionMatcher.find()) {
+        appVersionName = versionMatcher.group(1)
+        def versionParts = appVersionName.split(/[.]/)
+        if (versionParts.length >= 3) {
+            try {
+                def major = versionParts[0].replaceAll(/[^0-9].*$/, '').toInteger()
+                def minor = versionParts[1].replaceAll(/[^0-9].*$/, '').toInteger()
+                def patch = versionParts[2].replaceAll(/[^0-9].*$/, '').toInteger()
+                appVersionCode = major * 10000 + minor * 100 + patch
+            } catch (Exception ignored) {
+                appVersionCode = 1
+            }
+        }
+    }
+}
+
 // Local release signing via android/keystore.properties + a keystore under android/keystore/
 // (both git-ignored). Without them release output is unsigned.
 def keystoreProperties = new Properties()
@@ -23,8 +45,8 @@ android {
         applicationId 'com.nostrhall.app'
         minSdk 26
         targetSdk 34
-        versionCode 1
-        versionName '1.0.0'
+        versionCode appVersionCode
+        versionName appVersionName
         resourceConfigurations += ['en']
     }
 

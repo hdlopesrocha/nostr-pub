@@ -440,6 +440,9 @@ a room or session is active. See the
 | `npm run android:release` | Build the web app + signed release Android APK |
 | `npm run android:apk` | Build, sign and publish the release APK to `public/NostrHall-android.apk` |
 | `npm run android:install` | Install the debug APK on a connected device/emulator via adb |
+| `npm run version:show` / `version:patch` / `version:minor` / `version:major` | Show or bump the single-source `package.json`/lock version |
+| `npm run release:check [vX.Y.Z]` | Verify package/lock/tag version consistency |
+| `npm run release:tag` / `release:tag:push` | Verify clean tree/lock/APK and create (or push) annotated `vX.Y.Z` tag |
 
 ### Dev relay
 
@@ -467,11 +470,40 @@ Self-escrow network configuration: by default the app uses Bitcoin mainnet and m
 `?btcApi=http://127.0.0.1:3000/api&btcNetwork=testnet` or persist `nw.v1.escrow.api` / `nw.v1.escrow.network` in
 localStorage. The dev/test suite mocks the Esplora endpoints with the `btcApi` query parameter.
 
+## Releases & versioning
+
+Versions and releases are managed through **GitHub Actions + GitHub Releases** using Semantic Versioning.
+The full protocol is in [`docs/RELEASE_PROTOCOL.md`](docs/RELEASE_PROTOCOL.md) and in the app at `#/releases`.
+
+- **Single source of truth:** `package.json` `version` (+ matching `package-lock.json`). Vite injects it into the
+  web UI/`window.NostrHall.version`; `android/app/build.gradle` derives Android `versionName` and
+  `versionCode = major*10000 + minor*100 + patch`.
+- **Bump & verify locally:**
+  ```bash
+  npm run version:minor          # or version:patch / version:major / explicit semver
+  npm run release:check
+  npm run typecheck && npm test && npm run build && npm run test:e2e
+  npm run android:apk            # signed APK with the new versionName/versionCode
+  git add -A && git commit -m "chore(release): vX.Y.Z" && git push origin main
+  npm run release:tag:push       # annotated immutable tag vX.Y.Z
+  ```
+- **GitHub Actions:**
+  - `.github/workflows/ci.yml` — web typecheck/unit tests/build, Android debug build and Playwright E2E on pushes to
+    `main`, PRs and manual dispatch.
+  - `.github/workflows/release.yml` — triggered by pushed `v*.*.*` tags or manual `workflow_dispatch` with an existing
+    tag: validates tag == package version, runs tests/build, verifies the signed APK (or rebuilds it with optional
+    `ANDROID_KEYSTORE_BASE64` / password / alias secrets) and checks `versionName`, packages
+    `NostrHall-android.apk`, `NostrHall-web-vX.Y.Z.zip`, `SHA256SUMS.txt`, creates/updates the GitHub Release with
+    generated notes and deploys `dist` to the `gh-pages` branch (site + APK download).
+- **Governance:** tags and versions are immutable — never reuse a version/tag or lower Android `versionCode`; hotfix
+  by bumping `patch`; roll back Pages by re-running the Release workflow (`workflow_dispatch`) on an existing older tag.
+- **Releases:** <https://github.com/hdlopesrocha/nostr-webrtc/releases>
+
 ## Android app
 
 The Android project lives in [`android/`](android/) (pure Android framework Java, no AndroidX dependency):
 
-- **Package / SDK:** `com.nostrhall.app`, version 1.0.0, minSdk 26 (Android 8.0+), targetSdk 34, compileSdk 35.
+- **Package / SDK:** `com.nostrhall.app`, version from `package.json` (`versionName` + derived `versionCode = major*10000 + minor*100 + patch`), minSdk 26 (Android 8.0+), targetSdk 34, compileSdk 35.
 - **Bundled app:** `npm run build` output is synced into `android/app/src/main/assets/www` and served by
   `MainActivity` from `https://appassets.androidplatform.net/nostr-webrtc/` (secure context, offline app shell).
   All features — P2P WebRTC rooms, calls, stores, OSM maps, product catalog, Messenger, live-location sharing and

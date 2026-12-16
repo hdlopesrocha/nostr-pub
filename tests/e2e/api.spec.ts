@@ -43,6 +43,7 @@ test.describe('API & protocol page + window.NostrWebRTC', () => {
       'modes',
       'media',
       'android',
+      'releases',
       'interop',
     ]) {
       await expect(page.locator(`#${id}`)).toHaveCount(1)
@@ -145,6 +146,13 @@ test.describe('API & protocol page + window.NostrWebRTC', () => {
     await expect(page.locator('#android')).toContainText('CallListenerService')
     await expect(page.locator('#android')).toContainText('callListener=1')
     await expect(page.locator('#android')).toContainText('BOOT_COMPLETED')
+    await expect(page.locator('#releases')).toContainText('Semantic Versioning')
+    await expect(page.locator('#releases')).toContainText('vX.Y.Z')
+    await expect(page.locator('#releases')).toContainText('versionCode')
+    await expect(page.locator('#releases')).toContainText('workflow_dispatch')
+    await expect(page.locator('#releases')).toContainText('SHA256SUMS.txt')
+    await expect(page.locator('#releases')).toContainText('docs/RELEASE_PROTOCOL.md')
+    await expect(page.locator('#releases')).toContainText('releases')
     await expect(page.locator('#calls')).toContainText('Android incoming calls')
     await expect(page.locator('#calls')).toContainText('CallListenerService')
     await expect(page.locator('#offer-event')).toContainText('kind 30069')

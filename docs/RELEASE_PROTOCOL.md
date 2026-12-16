@@ -1,0 +1,148 @@
+# Nostr Hall Release Protocol
+
+This document defines how Nostr Hall versions, Android APKs, GitHub Releases and
+GitHub Pages deployments are managed. The protocol is enforced by scripts,
+GitHub Actions workflows and the in-app **Releases & versioning** section
+(`#/api` → `#releases`).
+
+## 1. Version single source of truth
+
+- **Semantic Versioning:** `MAJOR.MINOR.PATCH` stored in `package.json` (`version`).
+- `package-lock.json` root version must match `package.json`.
+- **Git tags:** annotated tags named `vX.Y.Z` (for example `v1.1.0`). Tags are
+  immutable; never move, delete or reuse a published tag/version.
+- **Web app:** Vite injects `__APP_VERSION__` from `package.json` at build time
+  (`src/lib/version.ts`), so the footer, `window.NostrHall.version`,
+  `NostrHall.version` and Android docs all show the same version.
+- **Android APK:** `android/app/build.gradle` reads `package.json`:
+  - `versionName = X.Y.Z`
+  - `versionCode = MAJOR * 10000 + MINOR * 100 + PATCH`
+    (e.g. `1.1.0` → `10100`, `1.1.1` → `10101`, `1.2.0` → `10200`).
+  - Android requires the `versionCode` to be strictly increasing for updates;
+    never lower it or reuse a published version for a different APK.
+- `npm run release:check [vX.Y.Z]` validates the package/lock/tag version contract.
+
+## 2. Version bump commands
+
+```bash
+npm run version:show          # print current package.json version
+npm run version:patch         # 1.1.0 -> 1.1.1
+npm run version:minor         # 1.1.0 -> 1.2.0
+npm run version:major         # 1.1.0 -> 2.0.0
+node scripts/set-version.mjs 1.5.0   # explicit semver
+```
+
+The script updates `package.json` and `package-lock.json` only. Android and web
+versions derive automatically from `package.json` during the next build.
+
+## 3. Maintainer release procedure (canonical)
+
+1. Start from a clean, up-to-date `main` branch and ensure CI is green.
+2. Bump the version:
+   ```bash
+   npm run version:minor        # or version:patch / version:major / explicit
+   ```
+3. Build and run the full local verification suite:
+   ```bash
+   npm run typecheck
+   npm test
+   npm run build
+   npm run test:e2e
+   ```
+4. Build the signed Android APK from the new version and copy it to
+   `public/NostrHall-android.apk`:
+   ```bash
+   npm run android:apk
+   ```
+   Requires `android/keystore/nostrhall-release.jks` and
+   `android/keystore.properties` (create once with
+   `bash scripts/gen-android-keystore.sh`; both files are git-ignored). Keep the
+   keystore safe: all future APKs must be signed with the same key to install as
+   updates. The build writes `versionName`/`versionCode` from `package.json`.
+5. Commit the version bump + rebuilt APK, then push `main`:
+   ```bash
+   git add -A
+   git commit -m "chore(release): v1.1.0"
+   git push origin main
+   ```
+6. Create and push the annotated release tag:
+   ```bash
+   npm run release:tag          # verifies clean tree, lock version + APK; creates tag
+   git push origin v1.1.0
+   # or: npm run release:tag:push
+   ```
+7. The **Release** GitHub Actions workflow runs on the pushed tag and:
+   - validates the tag is strict `vX.Y.Z` and matches `package.json`/lock;
+   - runs `npm ci`, `npm run typecheck`, `npm test`, `npm run build`;
+   - verifies the signed APK (or rebuilds it if repository signing secrets are
+     configured — see §4) and checks `versionName` matches the tag;
+   - packages release assets:
+     - `NostrHall-android.apk`
+     - `NostrHall-web-vX.Y.Z.zip` (production web build)
+     - `SHA256SUMS.txt`
+   - creates the GitHub Release `Nostr Hall vX.Y.Z` with release notes from
+     `docs/releases/vX.Y.Z.md` when present (otherwise auto-generated notes) and
+     uploads the assets (or re-uploads assets with `--clobber` when re-run);
+   - deploys the production web build + APK to the `gh-pages` branch, which
+     updates https://hdlopesrocha.github.io/nostr-webrtc/ and
+     https://hdlopesrocha.github.io/nostr-webrtc/NostrHall-android.apk.
+
+## 4. GitHub Actions workflows and signing secrets
+
+### `CI` (`.github/workflows/ci.yml`)
+Runs on pushes to `main`, pull requests and manual dispatch:
+- `web`: `npm ci`, `release:check`, typecheck, unit tests, web build; uploads dist.
+- `android`: debug Android build (`assembleDebug`) and artifact upload.
+- `e2e`: Playwright suite against the local dev relay + Vite using Chrome.
+
+### `Release` (`.github/workflows/release.yml`)
+Runs on `v*.*.*` tag pushes and manual `workflow_dispatch` with an existing
+strict `vX.Y.Z` tag. The manual dispatch is used to re-publish/redeploy an
+existing release without moving its tag.
+
+**Signing:** By default the workflow verifies and releases the signed APK
+committed at `public/NostrHall-android.apk` (built locally with the release
+keystore in step 4). Optional repository secrets let GitHub rebuild the APK:
+
+| Secret | Meaning |
+|---|---|
+| `ANDROID_KEYSTORE_BASE64` | Base64 of the release `.jks` keystore (must be the same key as previous releases for update compatibility) |
+| `ANDROID_KEYSTORE_PASSWORD` | Keystore password |
+| `ANDROID_KEY_ALIAS` | Key alias (defaults to `nostrhall`) |
+| `ANDROID_KEY_PASSWORD` | Key password |
+
+If `ANDROID_KEYSTORE_BASE64` is unset, the workflow uses the committed signed APK
+after verifying its signature and `versionName`. Do **not** replace the keystore
+between releases unless you intentionally start a new signing identity (existing
+installs would need uninstalling).
+
+## 5. GitHub Release assets and checksums
+
+Each GitHub Release contains:
+- `NostrHall-android.apk` — signed Android APK (same file deployed to Pages);
+- `NostrHall-web-vX.Y.Z.zip` — static production web build (`dist/`);
+- `SHA256SUMS.txt` — SHA-256 checksums for both archives.
+
+Verify downloads locally:
+```bash
+sha256sum -c SHA256SUMS.txt
+apksigner verify --verbose NostrHall-android.apk
+```
+GitHub Releases page: https://github.com/hdlopesrocha/nostr-webrtc/releases
+
+## 6. Hotfixes, rollback and pre-releases
+
+- **Hotfix:** branch from `main` (or the affected tag), apply the fix, run
+  `npm run version:patch`, rebuild APK (`npm run android:apk`), run local
+  verification, commit, tag `vX.Y.(Z+1)`, push. Never reuse a tag or versionCode.
+- **Rollback of the live site:** run the **Release** workflow manually
+  (`workflow_dispatch`) with the previous existing tag `vX.Y.Z`; it verifies that
+  tag's build and redeploys `gh-pages` + refresh release assets. Do not delete
+  newer tags; Android users stay on the higher versionCode until a new higher
+  patch release ships.
+- **Pre-releases:** the canonical protocol only releases strict `vMAJOR.MINOR.PATCH`
+  tags. If release candidates are needed, test from a branch/CI artifact first
+  (or add a new protocol revision) rather than reusing a final version number.
+- **Protocol versioning:** the Nostr wire protocol id (`nostr-webrtc/1`,
+  `protocolVersion: 1`) is independent from the app release version; app
+  releases `1.x` remain wire-compatible unless a documented protocol bump is made.

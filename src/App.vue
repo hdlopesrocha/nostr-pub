@@ -16,6 +16,7 @@ import SettingsModal from './components/SettingsModal.vue'
 import StoresView from './components/StoresView.vue'
 import Toasts from './components/Toasts.vue'
 import { app } from './lib/app'
+import { APP_VERSION } from './lib/version'
 import { ANDROID_APK_SIZE, ANDROID_APK_URL, ANDROID_APP_VERSION } from './lib/appLinks'
 import { messengerService } from './lib/messengerService'
 import { nostr } from './lib/nostr'
@@ -188,7 +189,7 @@ function openJoin(room: RoomGroup): void {
     <footer class="site-foot">
       <div class="container site-foot-inner">
         <span class="foot-left">
-          <span class="foot-mark">Nostr Hall · nostr-webrtc/1</span>
+          <span class="foot-mark">Nostr Hall v{{ APP_VERSION }} · nostr-webrtc/1</span>
           <span class="foot-sep">·</span>
           <span>30069 P2P / 30070 stores / 30071 images / 30072 orders / 30073 escrow / 1074 actions / 1069 answers / 4 DMs / 3 contacts / 5 deletes</span>
         </span>

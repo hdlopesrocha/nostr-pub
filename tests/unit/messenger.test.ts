@@ -43,6 +43,13 @@ describe('strong password generator', () => {
     expect(generateStrongPassword(32)).toHaveLength(32)
     expect(generateStrongPassword(3)).toHaveLength(12)
     expect(generateStrongPassword(999)).toHaveLength(128)
+    for (let i = 0; i < 200; i++) {
+      const password = generateStrongPassword()
+      expect(password).toHaveLength(STRONG_PASSWORD_DEFAULT_LENGTH)
+      expect(password).toMatch(/[A-Z]/)
+      expect(password).toMatch(/[a-z]/)
+      expect(password).toMatch(/[2-9]/)
+    }
   })
 })
 
