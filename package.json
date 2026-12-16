@@ -1,0 +1,31 @@
+{
+  "name": "nostr-webrtc",
+  "private": true,
+  "version": "1.0.0",
+  "type": "module",
+  "description": "Serverless WebRTC rooms over Nostr — Vue 3 app + protocol + JS API",
+  "scripts": {
+    "dev": "vite",
+    "build": "vue-tsc --noEmit && vite build",
+    "preview": "vite preview",
+    "typecheck": "vue-tsc --noEmit",
+    "test": "vitest run",
+    "test:e2e": "playwright test",
+    "relay": "node scripts/dev-relay.mjs"
+  },
+  "dependencies": {
+    "@lucide/vue": "^1.93.0",
+    "nostr-tools": "^2.26.1",
+    "vue": "^3.5.47"
+  },
+  "devDependencies": {
+    "@playwright/test": "^1.66.0",
+    "@types/ws": "^8.18.1",
+    "@vitejs/plugin-vue": "^6.1.1",
+    "typescript": "~5.9.3",
+    "vite": "^8.4.4",
+    "vitest": "^5.1.2",
+    "vue-tsc": "^3.4.2",
+    "ws": "^8.23.3"
+  }
+}
