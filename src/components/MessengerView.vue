@@ -751,9 +751,9 @@ async function joinInvite(message: MessengerMessage): Promise<void> {
             </button>
           </div>
           <p class="field-hint">
-            Creates a private WebRTC room: offers, answers and signals are encrypted with AES-256-GCM using a key
-            derived from this password (PBKDF2-SHA-256). Only the invitee receives the password, inside the NIP-04
-            encrypted DM.
+            Creates an invite-only private WebRTC room (never listed in WebRTC rooms): offers, answers and signals are
+            encrypted with AES-256-GCM using a key derived from this password (PBKDF2-SHA-256). Only the invitee
+            receives the password, inside the NIP-04 encrypted DM.
           </p>
         </div>
       </template>

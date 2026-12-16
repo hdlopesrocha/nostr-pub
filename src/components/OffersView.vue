@@ -72,15 +72,15 @@ const modeBadgeClass: Record<RoomMode, string> = {
   relay: 'badge-cyan',
 }
 
-const rooms = computed(() => groupOffersByRoom(props.offers))
-const privateRooms = computed(() => rooms.value.filter((room) => room.isPrivate))
-const hiddenPrivateCount = computed(() => (formatFilter.value === 'all' ? 0 : privateRooms.value.length))
+// WebRTC rooms lists PUBLIC rooms only. Private/password rooms are invite-only
+// (delivered through Messenger) and are never shown here.
+const rooms = computed(() => groupOffersByRoom(props.offers).filter((room) => !room.isPrivate))
 
 const filteredRooms = computed(() => {
   const q = search.value.trim().toLowerCase()
   return rooms.value.filter((room) => {
     if (formatFilter.value !== 'all') {
-      if (room.isPrivate || !room.caps) return false
+      if (!room.caps) return false
       if (formatFilter.value === 'video' && !room.caps.video) return false
       if (formatFilter.value === 'audio' && !room.caps.audio) return false
       if (formatFilter.value === 'data' && (room.caps.video || room.caps.audio || !room.caps.data)) return false
@@ -93,7 +93,7 @@ const filteredRooms = computed(() => {
       room.npub,
       room.pubkey,
       room.mode ?? '',
-      room.isPrivate ? 'private' : 'public',
+      'public',
       ...room.offers.map((offer) => offer.offerId),
     ]
       .join(' ')
@@ -163,8 +163,9 @@ function hostInitial(room: RoomGroup): string {
           <span class="grad-text">No signaling server.</span>
         </h1>
         <p class="hero-lead">
-          Create public or password-encrypted WebRTC rooms that live entirely on Nostr relays. Offers are single-use,
-          auto-renewed and deleted when consumed. Share camera, microphone, screen, files — or just chat.
+          Create public WebRTC rooms that live entirely on Nostr relays, or password-protected private rooms that are
+          invite-only via Messenger and never listed here. Offers are single-use, auto-renewed and deleted when
+          consumed. Share camera, microphone, screen, files — or just chat.
         </p>
         <div class="hero-actions">
           <button type="button" class="btn btn-primary btn-lg" @click="emit('create')">
@@ -229,8 +230,9 @@ function hostInitial(room: RoomGroup): string {
         <div>
           <h2 class="feed-title">Open rooms</h2>
           <p class="feed-sub">
-            Live from relays tagged <code class="inline-code">#{{ hashtag }}</code
+            Live public rooms from relays tagged <code class="inline-code">#{{ hashtag }}</code
             >. One card per room — each room keeps single-use offer slots open, renews them and re-issues consumed slots.
+            Private rooms are invite-only via Messenger and never listed here.
           </p>
         </div>
         <button type="button" class="btn btn-outline btn-sm" @click="refresh">
@@ -257,10 +259,10 @@ function hostInitial(room: RoomGroup): string {
         </div>
       </div>
 
-      <p v-if="hiddenPrivateCount > 0" class="filter-note">
+      <p class="filter-note">
         <LockKeyhole :size="13" />
-        {{ hiddenPrivateCount }} private room{{ hiddenPrivateCount === 1 ? '' : 's' }} hidden while filtering by media
-        type — private rooms keep their capabilities encrypted. Switch to “All offers” to see them.
+        Only public rooms appear in WebRTC rooms. Password-encrypted private rooms are invite-only — buyers join them
+        from encrypted Messenger invitations, and seller public rooms appear under the seller's store name.
       </p>
 
       <!-- Loading skeleton -->
@@ -279,8 +281,9 @@ function hostInitial(room: RoomGroup): string {
         <span class="empty-icon"><Antenna :size="26" /></span>
         <h3>{{ loading ? 'Listening for rooms…' : `No open rooms on #${hashtag} yet` }}</h3>
         <p>
-          Be the first: create a room and your browser will publish its single-use offer slots straight to Nostr relays.
-          The room appears here once, with every open slot bundled into one card.
+          Be the first: create a public room and your browser will publish its single-use offer slots straight to Nostr
+          relays. The room appears here once, with every open slot bundled into one card. Private rooms stay hidden —
+          invite buyers from Messenger instead.
         </p>
         <div class="empty-actions">
           <button type="button" class="btn btn-primary" @click="emit('create')"><Plus :size="16" /> Create a room</button>

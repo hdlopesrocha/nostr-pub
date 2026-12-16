@@ -47,19 +47,22 @@ envelope, flow and the `window.NostrWebRTC` JavaScript API, plus a live console 
   24-character strong password (`crypto.getRandomValues`, 64-char unambiguous alphabet) and sends the invite as
   structured JSON inside a NIP-04 encrypted DM. The buyer clicks **Join private room** in the invitation card; their
   browser decrypts the host's private offer with the invite password and joins. The password never appears in plaintext
-  on relays.
+  on relays. **Private rooms are invite-only and never shown in WebRTC rooms** — the Offers feed, `offers.list()` and
+  `offers.rooms()` expose public rooms only (hidden private rooms remain resolvable by their invitation room key).
 - **Public seller rooms under the store name** — sellers can publish a public room linked to their store from the store
   page (`storeId` + `store-room` tags on the public kind-30069 offers, host name = store name). The room is listed in
   the Offers feed and pinned on the store detail with a **Join public room** button, even for password-encrypted stores
   (store ids are derived from pubkeys). Viewers join like any public room — no password.
 - **Public or private rooms** — private rooms encrypt offers, answers and renegotiation signals with
   **AES-256-GCM** using a key derived from the room password via **PBKDF2-SHA-256** (210,000 iterations).
-  Private offers leak no title, mode, capabilities, host name or guest name.
+  Private offers leak no title, mode, capabilities, host name or guest name, and private rooms are **not listed in
+  WebRTC rooms** (invite-only through Messenger or a known room key + password).
 - **Nostr-native signaling** — every post is tagged with the app hashtag (default `#nostr-webrtc`, configurable) and a
   protocol marker, so all traffic is filtered through standard Nostr `#t` filters.
-- **Live "Open rooms" feed** — one card per room, grouping all of its open single-use offer slots (with slot count,
-  media/privacy/mode badges, expiry countdown, search and filters). Joining a card picks an open slot and automatically
-  retries another slot if someone else takes it first.
+- **Live "Open rooms" feed** — public WebRTC rooms only (private rooms are hidden/invite-only): one card per public
+  room, grouping all of its open single-use offer slots (slot count, media/mode badges, expiry countdown, search and
+  filters). Joining a card picks an open slot and automatically retries another slot if someone else takes it first.
+  Public seller rooms appear here under the seller/store name; private seller/invite rooms never appear.
 - **Share camera, microphone, screen — or just chat.** Remote audio, video and screen tiles, local previews and a
   chat panel that works across all peers.
 - **File sharing over the data channel** (`caps.data`):
@@ -145,7 +148,8 @@ Every event carries `["t", "<hashtag>"]` and a marker tag (`webrtc-offer`, `webr
 `nostr-store-private`). Public offers also add `webrtc-public`, `mode-<mode>`, `subject <title>`; public
 store-linked rooms add `store-room` as a `t` tag and `["store", storeId]` while the offer payload carries the optional
 `storeId`. Private stores encrypt their payload and images; private offers hide their title, mode, capabilities and host
-name.
+name and are **never shown in WebRTC rooms** (`offers.list()` / `offers.rooms()` return public rooms only). Clients
+still track private offers internally so invitations and known private room keys can resolve and join them.
 
 ```
 Host (browser = server)                     Relays                              Guest
@@ -216,12 +220,13 @@ room.setNodeShared(docs.id, false)          // hide folder + subtree from guests
 room.setNodeShared(docs.id, true)           // share again
 // room.moveNode / room.deleteNode / room.setAllShared / snapshot().filesystem
 
-// Guest — offers.rooms() groups the single-use slots into one entry per room
+// Guest — offers.rooms() groups public rooms (private rooms are invite-only and hidden)
 const room = NostrWebRTC.offers.rooms().find((r) => !r.isMine)
 const session = await NostrWebRTC.joinRoom(room.key, {
   name: 'Bob', tracks: { mic: true, cam: true, screen: false },
 })
-// offers.list() still exposes every slot; join(offerId, options) joins one specific slot.
+// offers.list() exposes every public slot; join(offerId, options) joins one specific public slot.
+// Private invite rooms: accept a RoomInvite (messenger.acceptInvite) or call joinRoom(privateKey, { password, ... }).
 session.on('files', (nodes) => console.log('shared tree:', nodes))
 session.sendChat('hello')
 const file = session.snapshot().sharedNodes.find((n) => n.kind === 'file')
@@ -263,9 +268,11 @@ Also available: `identity.getPublicKey() / getNpub() / exportNsec() / importKey(
 `stores.list() / get() / payload() / unlock() / save() / remove() / orders() / cart() / lock() / setOrderStatus() /
 removeOrder() / publicRoom() / publishPublicRoom() / joinPublicRoom()`, `messenger.contacts() / addContact() /
 removeContact() / conversations() / messages() / sendMessage() / sendInvite() / inviteToRoom() / acceptInvite() /
-generatePassword()`, and app events via `on(event, cb)`. Room handles expose `addFiles / createFolder / renameNode /
-moveNode / deleteNode / setNodeShared / setAllShared`; session handles expose `requestFile(fileId) /
-cancelDownload()`. `identity`, `relays` and `hashtag` are locked while a room or session is active. See the
+generatePassword()`, and app events via `on(event, cb)`. `offers.list()` / `offers.rooms()` list public rooms only;
+private rooms are hidden and joined through an invitation (`acceptInvite`) or `joinRoom(privateRoomKey, { password })`.
+Room handles expose `addFiles / createFolder / renameNode / moveNode / deleteNode / setNodeShared / setAllShared`;
+session handles expose `requestFile(fileId) / cancelDownload()`. `identity`, `relays` and `hashtag` are locked while
+a room or session is active. See the
 **API & Protocol** page for the complete reference and examples.
 
 ## Scripts
@@ -312,10 +319,11 @@ Defaults: `renewMs=45000`, `offerTtl=150` (seconds), `answerTtl=120` (seconds), 
   NIP-04 DM template/peer resolution/encryption roundtrip, RoomInvite normalize/serialize/parse and validation).
 - **E2E tests** (`tests/e2e`, Playwright + `/usr/bin/google-chrome` with fake media devices):
   - `smoke.spec.ts` — public duplex room: feed listing, join, two-way media, chat, cleanup, room close.
-  - `rooms.spec.ts` — multi-guest redistribution with track toggles and chat forwarding; private room encryption and
-    wrong-password rejection; broadcast receive-only room; relay-mode redistribution + host sharing later; audio-only
-    and data-only rooms; media-only capability gating; one-card-per-room grouping plus two guests racing for the same
-    single slot (loser receives `answer-rejected` and retries the replacement slot).
+  - `rooms.spec.ts` — multi-guest redistribution with track toggles and chat forwarding; private room hidden from
+    WebRTC rooms/API with valid-key join, encryption and wrong-password rejection; broadcast receive-only room;
+    relay-mode redistribution + host sharing later; audio-only and data-only rooms; media-only capability gating;
+    one-card-per-room grouping plus two guests racing for the same single slot (loser receives `answer-rejected` and
+    retries the replacement slot).
   - `renewal.spec.ts` — periodic offer renewal (same `d`, new event id/timestamps, still one stored event),
     replenishment after consumption, NIP-40 expiry pruning.
   - `api.spec.ts` — API & Protocol docs page, TOC scrolling, live console, full `window.NostrWebRTC` flow, identity
@@ -324,7 +332,8 @@ Defaults: `renewMs=45000`, `offerTtl=150` (seconds), `answerTtl=120` (seconds), 
     parsing, hashtag normalization), host + guest screen sharing.
   - `files.spec.ts` — host file manager (folders, uploads, rename, move, share/hide, delete, localStorage persistence
     across reloads), guests browsing the shared tree without receiving bytes, on-demand binary-exact downloads with
-    concurrent guests, private data-only room file sharing + chat, mid-transfer cancel, and the file-system API.
+    concurrent guests, private data-only room file sharing + chat (guest joins via a Nostr invitation because private
+    rooms stay hidden from WebRTC rooms), mid-transfer cancel, and the file-system API.
   - `store.spec.ts` — public store publishing with two products, compressed image upload (`kind 30071`), store/image
     relay verification, buyer browsing/locking (kind 30072), seller orders view, Cart locked → paid → removed flow with
     BTC/sats conversion and payment details, message-seller link; password-encrypted store hiding all metadata and
@@ -411,9 +420,12 @@ tests/unit, tests/e2e        Vitest + Playwright suites
 - Public relay support for custom kinds (`30069`, `1069`), ephemeral events (`20069`) and NIP-09/NIP-40 varies; use
   relays that accept them (the dev relay supports exactly the required subset). NIP-09 relays only honor deletion
   requests signed by the event author, which is why guests delete their own answers.
-- Private rooms protect **content** (SDP, titles, names) but not metadata: relays still see pubkeys, hashtag, offer ids,
-  timestamps and correlation. Password strength matters because anyone can attempt offline guesses against a stored
-  encrypted offer. Use TLS relays (`wss://`, `turns:`) for transport privacy.
+- Private rooms are **invite-only and never shown in WebRTC rooms**: the Offers tab, `offers.list()` and
+  `offers.rooms()` return public rooms only. Relays still see private offers as encrypted kind-30069 events (pubkeys,
+  hashtag, offer ids, timestamps, correlation), so hiding is client/API-level; anyone who knows the room key and
+  password (from a Messenger invitation or shared out of band) can join. Clients keep private offers internally only
+  to resolve those invitations. Password strength matters because anyone who obtains an encrypted offer can attempt
+  offline guesses. Use TLS relays (`wss://`, `turns:`) for transport privacy.
 - Abruptly closing a tab without clicking Leave/Close cannot publish kind-5 deletions; offers and answers expire via
   NIP-40 (150 s / 120 s) and are hidden locally as soon as the expiration passes.
 - Chat is text only (max 4,000 characters per message). Files are limited by the host's `localStorage` budget (2 MiB

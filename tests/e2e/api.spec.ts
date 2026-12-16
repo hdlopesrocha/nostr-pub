@@ -59,6 +59,8 @@ test.describe('API & protocol page + window.NostrWebRTC', () => {
     await expect(page.locator('#invites')).toContainText('room-invite')
     await expect(page.locator('#invites')).toContainText('store-room')
     await expect(page.locator('#invites')).toContainText('generated strong password')
+    await expect(page.locator('#invites')).toContainText('hidden from WebRTC rooms')
+    await expect(page.locator('#offer-event')).toContainText('never shown in WebRTC rooms')
     await expect(page.locator('#pricing')).toContainText('EUR')
     await expect(page.locator('#pricing')).toContainText('CHF')
     await expect(page.locator('#pricing')).toContainText('BTC')

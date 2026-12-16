@@ -138,7 +138,7 @@ describe('OfferFeed', () => {
     expect(feed.eoseSeen.value).toBe(true)
   })
 
-  it('lists public and private offers, keeps newest per (kind, pubkey, d), and tracks ownership', async () => {
+  it('lists public offers only, hides private rooms behind invitation keys, keeps newest per (kind, pubkey, d), and tracks ownership', async () => {
     feed.start()
     const first = await offerEvent({ createdAt: base })
     fake.emit(first)
@@ -175,7 +175,7 @@ describe('OfferFeed', () => {
     fake.emit(second)
     expect(feed.offers.value).toHaveLength(2)
 
-    // Private offers hide all metadata in the feed.
+    // Private offers are never exposed in the public WebRTC rooms feed/API.
     const secret = await offerEvent({
       slot: 's3',
       createdAt: base + 6,
@@ -185,28 +185,47 @@ describe('OfferFeed', () => {
       mode: 'relay',
     })
     fake.emit(secret)
-    const privateOffer = feed.findByOfferId('room1-s3')
+    expect(feed.offers.value).toHaveLength(2)
+    expect(feed.offers.value.every((o) => !o.isPrivate)).toBe(true)
+    expect(feed.findByOfferId('room1-s3')).toBeUndefined()
+    // ...but invitation acceptance / direct key joins can still resolve the hidden room.
+    const privateKey = `${hostPk}:room1:private`
+    const privateGroup = feed.roomGroup(privateKey)
+    expect(privateGroup).not.toBeNull()
+    expect(privateGroup?.isPrivate).toBe(true)
+    expect(privateGroup?.offers).toHaveLength(1)
+    expect(privateGroup?.openSlots).toBe(1)
+    const privateOffer = privateGroup?.offers[0]
+    expect(privateOffer?.offerId).toBe('room1-s3')
     expect(privateOffer?.isPrivate).toBe(true)
     expect(privateOffer?.title).toBe('Private room')
     expect(privateOffer?.mode).toBeNull()
     expect(privateOffer?.caps).toBeNull()
     expect(privateOffer?.hostName).toBeNull()
     expect(privateOffer?.isMine).toBe(true)
+    expect(feed.offersForRoom(privateKey)).toHaveLength(1)
     expect(secret.tags.some((t) => t[1] === 'Secret title')).toBe(false)
+    // Public room keys resolve through the same helper.
+    expect(feed.roomGroup(`${hostPk}:room1:public`)?.offers.map((o) => o.offerId).sort()).toEqual([
+      'room1-s1',
+      'room1-s2',
+    ])
 
     // Unrelated events and events for another hashtag are ignored.
     fake.emit(await offerEvent({ slot: 's4', createdAt: base + 7, hashtag: 'other-tag' }))
     fake.emit(deleteEvent({ createdAt: base + 8, hashtag: 'other-tag', eventIds: [second.id] }))
-    expect(feed.offers.value).toHaveLength(3)
+    expect(feed.offers.value).toHaveLength(2)
     expect(feed.findByEventId(renewed.id)?.offerId).toBe('room1-s1')
 
-    // Ownership follows the active identity.
+    // Ownership follows the active identity (public feed and hidden private rooms).
     fake.pubkey.value = guestPk
     await nextTick()
     expect(feed.offers.value.every((o) => !o.isMine)).toBe(true)
+    expect(feed.roomGroup(privateKey)?.isMine).toBe(false)
     fake.pubkey.value = hostPk
     await nextTick()
     expect(feed.offers.value.every((o) => o.isMine)).toBe(true)
+    expect(feed.roomGroup(privateKey)?.isMine).toBe(true)
   })
 
   it('applies author-checked NIP-09 deletions (e and a tags) and ignores forgeries', async () => {

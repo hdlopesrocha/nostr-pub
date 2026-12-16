@@ -85,13 +85,14 @@ room.on('offers', () => console.log('open slots now:', room.snapshot().openOffer
 const quickGuest = `// Guest — a different browser / profile watching the same hashtag feed.
 const nw = window.NostrWebRTC
 
-const room = nw.offers.rooms().find(r => !r.isMine)          // one entry per room (open slots grouped)
+// WebRTC rooms lists PUBLIC rooms only — private rooms are invite-only and never shown here.
+const room = nw.offers.rooms().find(r => !r.isMine)          // one entry per public room (open slots grouped)
 const session = await nw.joinRoom(room.key, {               // picks a free slot; retries if it was just taken
   name: 'Bob',
   tracks: { mic: true, cam: true, screen: false },
-  // password: 'secret',                                        // for private rooms
 })
-// nw.offers.list() still lists every individual single-use slot; nw.join(offerId, …) joins one directly.
+// nw.offers.list() returns every public single-use slot; private rooms are resolved internally
+// by room key when a buyer accepts a Messenger invitation (or joinRoom(privateRoomKey, { password })).
 
 session.on('connected', () => console.log('connected!'))
 session.on('tracks', tiles => console.log('remote tracks:', tiles.map(t => t.label)))
@@ -131,7 +132,7 @@ session.on('files', nodes => console.log('shared items:', nodes))
 const target = session.snapshot().sharedNodes.find(n => n.kind === 'file')
 if (target) session.requestFile(target.id)`
 
-const quickPrivate = `// Host
+const quickPrivate = `// Host — private rooms are invite-only and never listed in WebRTC rooms
 const room = await window.NostrWebRTC.room.create({
   title: 'Board meeting', mode: 'relay',
   caps: { audio: true, video: true, data: true },   // data = chat + files
@@ -139,12 +140,16 @@ const room = await window.NostrWebRTC.room.create({
   poolSize: 2, hostName: 'Alice',
 })
 
-// Guest (password is asked by the UI, or supplied programmatically)
-const room = window.NostrWebRTC.offers.rooms().find(r => !r.isMine)
-const session = await window.NostrWebRTC.joinRoom(room.key, {
-  name: 'Bob', password: 'correct horse battery staple',
-  tracks: { mic: true, cam: true, screen: false },
-})
+// Invite the buyer via NIP-04 encrypted DM (generated strong password by default; an active
+// private room reuses its own password and room key). The invite is the only discovery path.
+const { invite } = await window.NostrWebRTC.messenger.inviteToRoom('npub1buyer…', { title: 'Board meeting' })
+
+// Guest: offers.rooms() / offers.list() never contain the private room.
+const session = await window.NostrWebRTC.messenger.acceptInvite(invite, { name: 'Bob' })
+// Equivalent with a known room key + password:
+// await window.NostrWebRTC.joinRoom('<hostPubkey>:<roomId>:private', {
+//   name: 'Bob', password: 'correct horse battery staple', tracks: { mic: true, cam: true, screen: false },
+// })
 // Wrong password => reject with WrongPasswordError. Nothing was published.`
 
 
@@ -898,9 +903,12 @@ function onDocsClick(ev: MouseEvent): void {
               tab disappears without cleaning up.
             </div>
             <div class="principle">
-              <strong>Private means encrypted content.</strong>
+              <strong>Private means encrypted content and invite-only.</strong>
               A password derives an AES-256-GCM key (PBKDF2-SHA-256). Offers, answers and signals become ciphertext
-              envelopes; private offers leak no title, mode, capability or guest name.
+              envelopes; private offers leak no title, mode, capability or guest name. Private rooms are never listed
+              in WebRTC rooms: <code class="inline-code">offers.list()</code>/<code class="inline-code">offers.rooms()</code>
+              and the Offers feed return public rooms only; invited buyers resolve the hidden private room through their
+              invitation's room key and generated strong password (or <code class="inline-code">acceptInvite()</code>).
             </div>
             <div class="principle">
               <strong>Files ride on the data channel.</strong>
@@ -975,14 +983,14 @@ function onDocsClick(ev: MouseEvent): void {
                 <tr><td><code>identity.importKey(key)</code></td><td>Imports an <code>nsec1…</code> or 64-char hex key, persists it in localStorage and returns the new npub. Throws while hosting a room or attending a session.</td></tr>
                 <tr><td><code>config.get()</code></td><td>Returns <code>{ relays, hashtag, iceServers }</code>.</td></tr>
                 <tr><td><code>config.set(patch)</code></td><td>Updates any of <code>relays</code> (string[]), <code>hashtag</code> (string), <code>iceServers</code> (RTCIceServer[]), persists and returns the new config. The feed re-subscribes automatically. Changing <code>relays</code> or <code>hashtag</code> throws while hosting/attending.</td></tr>
-                <tr><td><code>offers.list()</code></td><td>Current open single-use offer slots as plain summaries: <code>offerId, roomId, address, eventId, pubkey, npub, isMine, isPrivate, title, hostName, mode, caps, storeId, createdAt, expiresAt, event</code>.</td></tr>
-                <tr><td><code>offers.rooms()</code></td><td>Feed grouped by room (one entry per host + <code>roomId</code> + privacy): <code>{ key, roomId, pubkey, npub, isMine, isPrivate, title, hostName, mode, caps, storeId, openSlots, createdAt, expiresAt, offerIds, offers }</code>. <code>storeId</code> is set for public seller rooms linked to a store. Use <code>key</code> with <code>joinRoom()</code>.</td></tr>
+                <tr><td><code>offers.list()</code></td><td>Current open <strong>public</strong> single-use offer slots as plain summaries: <code>offerId, roomId, address, eventId, pubkey, npub, isMine, isPrivate, title, hostName, mode, caps, storeId, createdAt, expiresAt, event</code>. Private/invite-only rooms are never returned here.</td></tr>
+                <tr><td><code>offers.rooms()</code></td><td>Public WebRTC rooms grouped from their open slots: <code>{ key, roomId, pubkey, npub, isMine, isPrivate, title, hostName, mode, caps, storeId, openSlots, createdAt, expiresAt, offerIds, offers }</code>. Only public rooms are listed — private rooms are hidden and joinable only via invitation/key. <code>storeId</code> is set for public seller rooms linked to a store. Use <code>key</code> with <code>joinRoom()</code>.</td></tr>
                 <tr><td><code>offers.subscribe(cb)</code></td><td>Calls <code>cb(offers)</code> on every feed change. Returns an unsubscribe function.</td></tr>
                 <tr><td><code>offers.refresh()</code></td><td>Clears the local feed cache and re-subscribes to relays.</td></tr>
                 <tr><td><code>room.create(options)</code></td><td>Creates and starts hosting a room; resolves with a <code>RoomHandle</code> after the first offers are published. Options: <code>{ title, mode, caps: { audio, video, data? }, isPrivate, password?, poolSize?, hostName, storeId? }</code>. <code>caps.data</code> enables chat + file sharing and defaults to <code>true</code>; at least one capability is required.</td></tr>
                 <tr><td><code>room.current()</code></td><td><code>RoomHandle</code> for the active hosted room or <code>null</code>.</td></tr>
-                <tr><td><code>joinRoom(roomKey, options)</code></td><td>Joins a grouped room from <code>offers.rooms()</code>. Picks a random open slot, and if another guest takes it first (host sends <code>answer-rejected</code>) automatically waits for the replacement offer and retries another slot. Same options as <code>join()</code>.</td></tr>
-                <tr><td><code>join(offerIdOrEventId, options)</code></td><td>Joins one specific single-use slot (offerId or offer event id from <code>offers.list()</code>). Decrypts the offer and resolves with a <code>SessionHandle</code>; signaling continues asynchronously. Options: <code>{ name, password?, tracks: { mic, cam, screen } }</code>. Rejects with <code>WrongPasswordError</code> on a bad password.</td></tr>
+                <tr><td><code>joinRoom(roomKey, options)</code></td><td>Joins a grouped public room from <code>offers.rooms()</code>, or an invite-only private room by its private key <code>&lt;hostPubkey&gt;:&lt;roomId&gt;:private</code> when you know its password (e.g. from a <code>RoomInvite</code> — <code>messenger.acceptInvite()</code> does this automatically). Picks a random open slot, and if another guest takes it first (host sends <code>answer-rejected</code>) automatically waits for the replacement offer and retries another slot. Same options as <code>join()</code>.</td></tr>
+                <tr><td><code>join(offerIdOrEventId, options)</code></td><td>Joins one specific public single-use slot (offerId or offer event id from <code>offers.list()</code>). Decrypts the offer and resolves with a <code>SessionHandle</code>; signaling continues asynchronously. Options: <code>{ name, password?, tracks: { mic, cam, screen } }</code>. Rejects with <code>WrongPasswordError</code> on a bad password. Invite-only private rooms are joined via <code>joinRoom(privateKey, options)</code> or <code>messenger.acceptInvite()</code>.</td></tr>
                 <tr><td><code>session.current()</code></td><td><code>SessionHandle</code> for the active guest session or <code>null</code>.</td></tr>
                 <tr><td><code>on(event, cb)</code></td><td>App events: <code>'room'</code> (roomId | null), <code>'session'</code> (offerId | null), <code>'identity'</code> (pubkey), <code>'log'</code> (log entry). Returns an unsubscribe function.</td></tr>
                 <tr><td><code>logs.list()</code></td><td>Recent relay and protocol log entries, newest first: <code>{ id, ts, level, scope, text }</code>.</td></tr>
@@ -1139,7 +1147,7 @@ function onDocsClick(ev: MouseEvent): void {
                   <td><strong>Offer</strong></td>
                   <td>Parameterized replaceable (addressable): one event per <code>(pubkey, d)</code>; newer <code>created_at</code> replaces older.</td>
                   <td>Host</td>
-                  <td>Renewed every 45s, deleted by host when consumed or room closed, expires after 150s without renewal (NIP-40).</td>
+                  <td>Renewed every 45s, deleted by host when consumed or room closed, expires after 150s without renewal (NIP-40). Public offers populate WebRTC rooms; private offers are encrypted and hidden from the rooms feed/API (invite-only).</td>
                 </tr>
                 <tr>
                   <td><code>1069</code></td>
@@ -1286,8 +1294,13 @@ function onDocsClick(ev: MouseEvent): void {
           <CodeBlock :code="offerPublicPayload" language="json" title="Public offer · content (OfferPayload)" />
           <h3>Private offer example</h3>
           <p>
-            Tags contain only routing and privacy markers; the content is the encryption envelope. Feed cards show
-            “Private room” and reveal title, mode and capabilities only after the guest decrypts the payload.
+            Tags contain only routing and privacy markers; the content is the encryption envelope. Private rooms are
+            <strong>never shown in WebRTC rooms</strong> — <code class="inline-code">offers.list()</code> and
+            <code class="inline-code">offers.rooms()</code> return public rooms only, and the Offers tab has no private
+            cards. Clients still subscribe to kind-30069 events so an invitation's room key can resolve the hidden
+            private group internally; title, mode and capabilities are revealed only after decrypting with the
+            invitation password. Private offers are joinable only via a Messenger invitation
+            (<code class="inline-code">acceptInvite</code>) or a known private room key + password.
           </p>
           <CodeBlock :code="offerPrivateTags" language="json" title="Private offer · tags + content envelope" />
         </section>
@@ -1607,15 +1620,17 @@ function onDocsClick(ev: MouseEvent): void {
               <strong>Seller.</strong> <code class="inline-code">messenger.inviteToRoom(peer, options)</code> generates
               the strong password, creates a private room (<code class="inline-code">isPrivate: true</code>) whose
               kind-30069 offers, answers and signals are AES-256-GCM encrypted with that password, then publishes a
-              kind-4 DM whose NIP-04 plaintext is the <code class="inline-code">RoomInvite</code> JSON. If delivering the
-              DM fails, a newly created room is closed so no orphaned offers remain.
+              kind-4 DM whose NIP-04 plaintext is the <code class="inline-code">RoomInvite</code> JSON. The private room
+              is never listed in WebRTC rooms. If delivering the DM fails, a newly created room is closed so no
+              orphaned offers remain.
             </li>
             <li>
               <strong>Buyer.</strong> The invite appears in the thread as an invitation card. Clicking <strong>Join private
               room</strong> (<code class="inline-code">messenger.acceptInvite(invite)</code>) waits briefly for the
-              host's open offers, finds the group with key <code class="inline-code">invite.roomKey</code>, decrypts the
-              offer locally with <code class="inline-code">invite.password</code> and joins with a normal kind-1069
-              answer. The password never touches a relay in plaintext.
+              host's offers to arrive in the client's internal feed, finds the hidden group with key
+              <code class="inline-code">invite.roomKey</code>, decrypts the offer locally with
+              <code class="inline-code">invite.password</code> and joins with a normal kind-1069 answer. The password
+              never touches a relay in plaintext.
             </li>
             <li>
               <strong>Reuse current room.</strong> If the seller is already hosting a private room (created with a known
@@ -1624,6 +1639,18 @@ function onDocsClick(ev: MouseEvent): void {
               store room instead).
             </li>
           </ol>
+          <div class="callout callout-warn">
+            <LockKeyhole :size="16" />
+            <span>
+              <strong>Private rooms are invite-only and hidden from WebRTC rooms.</strong> Neither the Offers tab nor
+              <code class="inline-code">offers.list()</code> / <code class="inline-code">offers.rooms()</code> will
+              show a private room; there is no public “Private room” card. The encrypted kind-30069 offers still exist
+              on relays so the invited guest (or anyone given the room key + password) can join, and
+              <code class="inline-code">joinRoom('&lt;hostPubkey&gt;:&lt;roomId&gt;:private', { password, … })</code>
+              works when those credentials are known. Public seller rooms linked to a store are public and do appear in
+              WebRTC rooms under the seller's name.
+            </span>
+          </div>
           <CodeBlock :code="inviteSample" language="json" title="RoomInvite JSON + store-linked public room tags" />
 
           <h3>Seller public rooms under the seller's store name</h3>
@@ -1634,7 +1661,8 @@ function onDocsClick(ev: MouseEvent): void {
             and every public kind-30069 offer slot carries <code class="inline-code">["t", "store-room"]</code> plus
             <code class="inline-code">["store", storeId]</code> tags (and the matching optional
             <code class="inline-code">storeId</code> field in the offer payload). The offers feed groups them like any
-            room and exposes <code class="inline-code">RoomGroup.storeId</code>.
+            public room and exposes <code class="inline-code">RoomGroup.storeId</code>; private rooms (seller invitations)
+            remain hidden from WebRTC rooms.
           </p>
           <ul class="doc-list">
             <li>
@@ -2042,7 +2070,7 @@ function onDocsClick(ev: MouseEvent): void {
             <li>The UI supports one hosted room or one guest session per tab; the API enforces the same and throws a descriptive error otherwise.</li>
             <li>Store and Messenger caches live in <code class="inline-code">localStorage</code>: <code class="inline-code">nw.v1.store.draft.&lt;pubkey&gt;</code> (payload, images, password for own private auto-unlock), <code class="inline-code">nw.v1.cart.meta.&lt;pubkey&gt;</code> (product snapshot fallback), <code class="inline-code">nw.v1.contacts.&lt;pubkey&gt;</code> and <code class="inline-code">nw.v1.messenger.read.&lt;pubkey&gt;</code>. Treat the browser profile as the trust boundary. Orders and public stores are visible on relays; private store content and NIP-04 DM content are not readable without the password or the private keys.</li>
             <li>Orders are buyer-authored and unauthenticated reservations: anyone can publish an order naming any store/product, and no funds move in-app. Verify payment and delivery with the counterparty (for example via encrypted Nostr messages) before fulfilling. Store owners must keep their hosting tab open for public rooms; guest invitations require the seller's host tab to remain online while the buyer joins.</li>
-            <li>Room invitation passwords are generated with <code class="inline-code">crypto.getRandomValues</code> (24 chars, ≈144 bits) and delivered inside NIP-04 encrypted DMs. Anyone who obtains the DM plaintext (the invited buyer, or anyone with the seller's/buyer's secret key) can join while an offer slot is open; private offers still expire via NIP-40 if the host disappears.</li>
+            <li>Room invitation passwords are generated with <code class="inline-code">crypto.getRandomValues</code> (24 chars, ≈144 bits) and delivered inside NIP-04 encrypted DMs. Anyone who obtains the DM plaintext (the invited buyer, or anyone with the seller's/buyer's secret key) can join while an offer slot is open; private offers still expire via NIP-40 if the host disappears. Private rooms are hidden from the WebRTC rooms UI/API, but relays still see their encrypted kind-30069 offer events (author, offer id, timing, ciphertext size) — hiding is at the app/UI/API layer, not relay-level invisibility.</li>
           </ul>
         </section>
 

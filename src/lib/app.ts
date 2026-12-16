@@ -139,12 +139,29 @@ export class AppController extends Emitter<AppEvents> {
   }
 
   /**
+   * Wait briefly for a room group to be available. Covers the window when the
+   * host just consumed its last open slot and is still issuing a replacement
+   * (or a private invite's offers are in flight).
+   */
+  private async waitForRoomGroup(roomKey: string, timeoutMs: number): Promise<RoomGroup | null> {
+    let group = this.feed.roomGroup(roomKey)
+    if (group) return group
+    const deadline = Date.now() + timeoutMs
+    while (!group && Date.now() < deadline) {
+      await new Promise((resolve) => setTimeout(resolve, 60))
+      group = this.feed.roomGroup(roomKey)
+    }
+    return group
+  }
+
+  /**
    * Join a room from the grouped feed: picks one of its currently open slots
    * and automatically retries another slot if another guest takes it first.
+   * Also resolves invite-only private rooms by their private room key.
    */
   async joinRoom(roomKey: string, options: JoinOptions): Promise<GuestSession> {
     this.assertCanJoin()
-    const group = groupOffersByRoom(this.feed.offers.value).find((candidate) => candidate.key === roomKey)
+    const group = await this.waitForRoomGroup(roomKey, 4000)
     if (!group) throw new Error('This room no longer has open offers')
     if (group.isMine) throw new Error('You cannot join your own room')
     const now = Date.now()
@@ -159,7 +176,7 @@ export class AppController extends Emitter<AppEvents> {
   private async startGuestSession(offer: OfferSummary, options: JoinOptions): Promise<GuestSession> {
     const roomKey = offerRoomKey(offer)
     const session = await GuestSession.create(this.nostr, offer, options, () =>
-      this.feed.offers.value.filter((candidate) => offerRoomKey(candidate) === roomKey),
+      this.feed.offersForRoom(roomKey),
     )
     this.activeSession.value = session
     session.on('closed', () => {
@@ -318,16 +335,7 @@ export class AppController extends Emitter<AppEvents> {
   ): Promise<GuestSession> {
     const invite = normalizeRoomInvite(inviteInput)
     this.assertCanJoin()
-    const findGroup = (): RoomGroup | undefined =>
-      groupOffersByRoom(this.feed.offers.value).find((candidate) => candidate.key === invite.roomKey)
-    let group = findGroup()
-    if (!group) {
-      const deadline = Date.now() + 5000
-      while (!group && Date.now() < deadline) {
-        await new Promise((resolve) => setTimeout(resolve, 100))
-        group = findGroup()
-      }
-    }
+    const group = await this.waitForRoomGroup(invite.roomKey, 5000)
     if (!group) {
       throw new Error('Room offers are not live yet — ask the seller to keep the room open and try again')
     }

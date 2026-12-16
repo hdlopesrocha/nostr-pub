@@ -118,7 +118,7 @@ test.describe('rooms', () => {
     await carol.context.close()
   })
 
-  test('private room: encrypted offers/answers, wrong password rejected, no plaintext leaks', async ({
+  test('private room: hidden from WebRTC rooms, encrypted offers/answers, wrong password rejected, no plaintext leaks', async ({
     browser,
     request,
   }) => {
@@ -136,30 +136,61 @@ test.describe('rooms', () => {
     await expect(host.page.locator('[data-testid="host-open-offers"]')).toContainText('2/2', { timeout: 25_000 })
     await host.page.locator('[data-testid="host-cam"]').click()
     await expect(host.page.locator('.tile--local', { hasText: 'Camera' })).toBeVisible({ timeout: 15_000 })
-
-    // Feed hides title, mode and capabilities of private rooms and groups the 2 slots into one card.
-    const cards = guest.page.locator('.offer-card', { hasText: 'Private room' })
-    await expect(cards).toHaveCount(1, { timeout: 25_000 })
-    await expect(cards.first()).toContainText('2 open slots')
-    await expect(cards.first()).toContainText('Encrypted')
-    await expect(cards.first()).not.toContainText('Secret board')
-    await expect(guest.page.locator('.offer-card', { hasText: 'Secret board' })).toHaveCount(0)
-
-    // Wrong password -> inline error, nothing published.
-    await openJoinAndSubmit(guest.page, 'Private room', { password: 'wrong-password' })
-    const modal = guest.page.locator('.modal')
-    await expect(modal.locator('.banner-error')).toContainText('Wrong password', { timeout: 15_000 })
-    await expect(modal).toBeVisible()
-    await expect.poll(async () => (await relayEvents(request, 1069)).length).toBe(0)
     await expect.poll(async () => (await relayEvents(request, 30069)).length).toBe(2)
 
-    // Correct password joins; title is revealed after decryption.
-    await modal.locator('#join-password').fill('s3cret-pass!')
-    await modal.locator('input[placeholder="Guest"]').fill('Bob')
-    await modal.getByRole('button', { name: /Join room/i }).click()
+    // Private rooms are invite-only and NEVER listed in WebRTC rooms / offers APIs.
+    await guest.page.waitForTimeout(600)
+    await expect(guest.page.locator('.offer-card')).toHaveCount(0)
+    await expect(guest.page.locator('.offer-card', { hasText: 'Private room' })).toHaveCount(0)
+    await expect(guest.page.locator('.offer-card', { hasText: 'Secret board' })).toHaveCount(0)
+    await expect(guest.page.locator('.empty-card h3')).toContainText('No open rooms on #nostr-webrtc yet')
+    await expect(guest.page.locator('.filter-note')).toContainText('Only public rooms appear in WebRTC rooms')
+    expect(await guest.page.evaluate(() => window.NostrWebRTC.offers.list())).toEqual([])
+    expect(await guest.page.evaluate(() => window.NostrWebRTC.offers.rooms())).toEqual([])
+
+    // Only someone who knows the private room key (e.g. from an invitation) can join.
+    const { roomId, hostPubkey } = await host.page.evaluate(() => ({
+      roomId: window.NostrWebRTC.room.current()!.roomId,
+      hostPubkey: window.NostrWebRTC.identity.getPublicKey(),
+    }))
+    const privateRoomKey = `${hostPubkey}:${roomId}:private`
+
+    // Wrong password -> rejected before anything is published.
+    const wrong = await guest.page.evaluate(
+      async (key) => {
+        try {
+          await window.NostrWebRTC.joinRoom(key, {
+            name: 'Bob',
+            password: 'wrong-password',
+            tracks: { mic: false, cam: true, screen: false },
+          })
+          return { ok: true, name: '', message: '' }
+        } catch (err) {
+          return { ok: false, name: (err as Error).name, message: (err as Error).message }
+        }
+      },
+      privateRoomKey,
+    )
+    expect(wrong.ok).toBe(false)
+    expect(wrong.name).toBe('WrongPasswordError')
+    await expect.poll(async () => (await relayEvents(request, 1069)).length).toBe(0)
+    await expect.poll(async () => (await relayEvents(request, 30069)).length).toBe(2)
+    expect(await guest.page.evaluate(() => window.NostrWebRTC.session.current())).toBeNull()
+
+    // Correct password joins the hidden room; title is revealed after local decryption.
+    await guest.page.evaluate(
+      async (key) => {
+        await window.NostrWebRTC.joinRoom(key, {
+          name: 'Bob',
+          password: 's3cret-pass!',
+          tracks: { mic: false, cam: true, screen: false },
+        })
+      },
+      privateRoomKey,
+    )
     await expectGuestConnected(guest.page)
     await expect(guest.page.locator('[data-testid="guest-title"]')).toHaveText('Secret board')
-    await expect(modal).toHaveCount(0)
+    await expect(guest.page.locator('.offer-card')).toHaveCount(0) // still never listed
 
     await expect(host.page.locator('[data-testid="host-peers"]')).toHaveText('1', { timeout: 20_000 })
     await expect(guest.page.locator('.tile', { hasText: 'Alice · Camera' })).toBeVisible({ timeout: 25_000 })

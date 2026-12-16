@@ -5,12 +5,17 @@
  * app hashtag. Applies NIP-01 replaceable-event semantics (newest created_at per
  * (kind, pubkey, d) wins), honours NIP-09 deletions from the offer author, and
  * prunes offers whose NIP-40 `expiration` passed locally.
+ *
+ * Only PUBLIC offers are exposed in `offers` (the WebRTC rooms feed/API).
+ * Private (password-encrypted) rooms are tracked internally so invitation
+ * acceptance and direct key+password joins can resolve them, but they are never
+ * shown in WebRTC rooms, `offers.list()` or `offers.rooms()`.
  */
 import { ref, watch } from 'vue'
 import { nip19, type Event } from 'nostr-tools'
 import { Emitter } from './emitter'
 import type { NostrService } from './nostr'
-import { roomIdFromOfferId } from './offers'
+import { groupOffersByRoom, offerRoomKey, roomIdFromOfferId } from './offers'
 import {
   KINDS,
   deletionFeedFilter,
@@ -24,7 +29,7 @@ import {
   tagValues,
 } from './protocol'
 import { TIMINGS } from './timings'
-import type { OfferSummary } from './types'
+import type { OfferSummary, RoomGroup } from './types'
 
 export class OfferFeed extends Emitter<{ offers: (offers: OfferSummary[]) => void }> {
   readonly offers = ref<OfferSummary[]>([])
@@ -100,6 +105,24 @@ export class OfferFeed extends Emitter<{ offers: (offers: OfferSummary[]) => voi
 
   findByEventId(eventId: string): OfferSummary | undefined {
     return this.offers.value.find((o) => o.eventId === eventId)
+  }
+
+  /**
+   * Resolve a room group by key, including hidden private rooms. Used by room
+   * keys / invitations; the public feed (`offers`) never lists private rooms.
+   */
+  roomGroup(roomKey: string): RoomGroup | null {
+    const publicGroup = groupOffersByRoom(this.offers.value).find((candidate) => candidate.key === roomKey)
+    if (publicGroup) return publicGroup
+    const privateOffers = [...this.byAddress.values()].filter(
+      (offer) => offer.isPrivate && offerRoomKey(offer) === roomKey,
+    )
+    return privateOffers.length ? groupOffersByRoom(privateOffers)[0] ?? null : null
+  }
+
+  /** All live offers of a room (public or invite-only private) for join retries. */
+  offersForRoom(roomKey: string): OfferSummary[] {
+    return [...this.byAddress.values()].filter((offer) => offerRoomKey(offer) === roomKey)
   }
 
   private reset(): void {
@@ -270,9 +293,11 @@ export class OfferFeed extends Emitter<{ offers: (offers: OfferSummary[]) => voi
   }
 
   private publish(): void {
-    const list = [...this.byAddress.values()].sort(
-      (a, b) => b.createdAt - a.createdAt || a.offerId.localeCompare(b.offerId),
-    )
+    // Private rooms are invite-only and must never appear in the WebRTC rooms
+    // feed/API; they remain in `byAddress` for invitation resolution.
+    const list = [...this.byAddress.values()]
+      .filter((offer) => !offer.isPrivate)
+      .sort((a, b) => b.createdAt - a.createdAt || a.offerId.localeCompare(b.offerId))
     this.offers.value = list
     this.emit('offers', list)
   }

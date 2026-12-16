@@ -104,6 +104,10 @@ test.describe('Messenger, private room invitations and seller public rooms', () 
       expect(ev.tags).toContainEqual(['t', 'webrtc-private'])
     }
     await expect.poll(async () => (await relayEvents(request, 4)).length).toBe(3)
+    // The private invite room must never appear in the public WebRTC rooms feed/API.
+    await buyer.page.waitForTimeout(500)
+    expect(await buyer.page.evaluate(() => window.NostrWebRTC.offers.list())).toEqual([])
+    expect(await buyer.page.evaluate(() => window.NostrWebRTC.offers.rooms())).toEqual([])
     const dms = await relayEvents(request, 4)
     for (const ev of dms) {
       expect(ev.content).not.toContain(invitePassword)

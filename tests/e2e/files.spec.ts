@@ -361,8 +361,28 @@ test.describe('file sharing over the data channel', () => {
     await expect(item(host.page, 'big.bin')).toBeVisible()
     await fm.getByRole('button', { name: 'Done' }).click()
 
-    // Guest unlocks the private offer and joins the data-only room.
-    await openJoinAndSubmit(guest.page, 'Private room', { password: 'file-pass', name: 'Bob' })
+    // Private rooms never appear in WebRTC rooms; the host invites the guest via Nostr
+    // (reusing the active private room + password) and the guest joins from the invitation.
+    await expect.poll(async () => (await relayEvents(request, 30069)).length).toBe(1)
+    await guest.page.waitForTimeout(500)
+    await expect(guest.page.locator('.offer-card')).toHaveCount(0)
+    expect(await guest.page.evaluate(() => window.NostrWebRTC.offers.rooms())).toEqual([])
+    const guestNpub = await guest.page.evaluate(() => window.NostrWebRTC.identity.getNpub())
+    const invite = await host.page.evaluate(async (npub) => {
+      const res = await window.NostrWebRTC.messenger.inviteToRoom(npub, {})
+      return res.invite
+    }, guestNpub)
+    expect(invite.title).toBe('Secret files')
+    expect(invite.password).toBe('file-pass')
+    await guest.page.evaluate(
+      async (inv) => {
+        await window.NostrWebRTC.messenger.acceptInvite(inv, {
+          name: 'Bob',
+          tracks: { mic: false, cam: false, screen: false },
+        })
+      },
+      invite,
+    )
     await expectGuestConnected(guest.page)
     await expect(guest.page.locator('[data-testid="guest-title"]')).toHaveText('Secret files')
     await expect(guest.page.locator('.tile')).toHaveCount(0)
