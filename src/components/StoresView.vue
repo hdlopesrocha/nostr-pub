@@ -21,6 +21,7 @@ import {
   RefreshCw,
   Search,
   ShieldCheck,
+  ShoppingCart,
   Store,
   Trash2,
   UserRound,
@@ -677,7 +678,7 @@ onBeforeUnmount(() => {
 
           <div class="products-head">
             <h2>Products <span class="count-pill">{{ selectedPayload.products.length }}</span></h2>
-            <p>Locking reserves a product for you in the Cart. Payments are settled peer-to-peer in BTC.</p>
+            <p>Add products to your cart to reserve them. Payments are settled peer-to-peer in BTC.</p>
           </div>
 
           <div v-if="!productCards.length" class="empty-card panel">
@@ -746,8 +747,8 @@ onBeforeUnmount(() => {
                     @click="lockProduct(selectedStore, card.product)"
                   >
                     <LoaderCircle v-if="lockingProductId === card.product.id" :size="14" class="spin" />
-                    <LockKeyhole v-else :size="14" />
-                    {{ lockingProductId === card.product.id ? 'Locking…' : 'Lock to buy' }}
+                    <ShoppingCart v-else :size="14" />
+                    {{ lockingProductId === card.product.id ? 'Adding…' : 'Add to cart' }}
                   </button>
                 </div>
               </div>

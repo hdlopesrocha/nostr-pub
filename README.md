@@ -73,7 +73,7 @@ API calls.
   payload (and every image) with **AES-256-GCM / PBKDF2-SHA-256**. Product photos are compressed in-browser
   (WebP/JPEG, ≤ 46,000 data-URL chars) and published as separate addressable `kind 30071` events, fetched on demand with
   `#d` filters; private store images are encrypted with the store password. Stores are listed in the main **Stores** tab.
-- **Cart & product locks** — clicking **Lock to buy** publishes a buyer-authored addressable order (`kind 30072`,
+- **Cart & product locks** — clicking **Add to cart** publishes a buyer-authored addressable order (`kind 30072`,
   status `locked`); the product appears in the **Cart** tab (with seller, price, BTC/sats approximation and BTC payment
   details), and in the seller's store view under buyer orders. Buyers mark items **paid** after sending BTC (republishing
   the order with status `paid`), can cancel locks / remove paid items (NIP-09 deletion), and **Message seller**;

@@ -110,6 +110,7 @@ test.describe('Nostr store & cart', () => {
     await expect(buyer.page.locator('.product-image')).toHaveAttribute('src', /^data:image\//)
 
     const stickerCard = buyer.page.locator('.product-card', { hasText: 'Bitcoin sticker pack' })
+    await expect(stickerCard.locator('.lock-btn')).toContainText('Add to cart')
     await stickerCard.locator('.lock-btn').click()
     await expect(stickerCard).toContainText('In your cart · Locked')
     await expect(buyer.page.locator('.toast', { hasText: 'Locked' })).toBeVisible()

@@ -65,7 +65,7 @@ test.describe('API & protocol page + window.NostrWebRTC', () => {
     await expect(page.locator('#catalog')).toContainText('stores.products')
     await expect(page.locator('#catalog')).toContainText('Haversine')
     await expect(page.locator('#store-order-event')).toContainText('30072')
-    await expect(page.locator('#store-order-event')).toContainText('Lock to buy')
+    await expect(page.locator('#store-order-event')).toContainText('Add to cart')
     await expect(page.locator('#store-order-event')).toContainText('self escrow')
     await expect(page.locator('#escrow')).toContainText('2-of-2')
     await expect(page.locator('#escrow')).toContainText('P2WSH')

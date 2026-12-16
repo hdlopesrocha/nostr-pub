@@ -1853,7 +1853,7 @@ function onDocsClick(ev: MouseEvent): void {
         <section id="store-order-event" class="doc-section">
           <h2><ShoppingCart :size="20" /> Orders, locks &amp; cart · kind 30072</h2>
           <p>
-            Buying is a two-step, non-custodial flow. When a buyer clicks <strong>Lock to buy</strong>, their browser
+            Buying is a two-step, non-custodial flow. When a buyer clicks <strong>Add to cart</strong>, their browser
             publishes a buyer-authored addressable order event (<code class="inline-code">kind 30072</code>,
             <code class="inline-code">d = orderId</code>) with status <code class="inline-code">locked</code>. The
             product is now reserved and appears in the buyer's <strong>Cart</strong> tab and in the seller's store
