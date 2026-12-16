@@ -1,5 +1,7 @@
 import { defineConfig } from '@playwright/test'
 
+const E2E_PORT = process.env.E2E_PORT || '5183'
+
 export default defineConfig({
   testDir: './tests/e2e',
   timeout: 150_000,
@@ -10,7 +12,7 @@ export default defineConfig({
   reporter: [['list']],
   use: {
     // Use a dedicated dev-server port so tests never collide with a locally running app/portfolio dev server.
-    baseURL: `http://127.0.0.1:${process.env.E2E_PORT || 5174}`,
+    baseURL: `http://127.0.0.1:${E2E_PORT}`,
     headless: true,
     actionTimeout: 20_000,
     navigationTimeout: 30_000,
@@ -36,9 +38,11 @@ export default defineConfig({
       timeout: 20_000,
     },
     {
-      command: `npm run dev -- --port ${process.env.E2E_PORT || 5174}`,
-      url: `http://127.0.0.1:${process.env.E2E_PORT || 5174}`,
-      reuseExistingServer: true,
+      // Always start a fresh Vite dev server bound strictly to the test port so tests
+      // never silently load another app that happened to pick the same port.
+      command: `npm run dev -- --port ${E2E_PORT} --strictPort`,
+      url: `http://127.0.0.1:${E2E_PORT}`,
+      reuseExistingServer: false,
       timeout: 40_000,
     },
   ],
