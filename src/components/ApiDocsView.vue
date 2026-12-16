@@ -10,6 +10,7 @@ import {
   Code,
   Download,
   FileCode2,
+  Flag,
   Hash,
   Image,
   Info,
@@ -52,6 +53,7 @@ const toc = [
   { id: 'delete-event', label: 'Deletion · kind 5' },
   { id: 'store-event', label: 'Stores & images · 30070 / 30071' },
   { id: 'catalog', label: 'Catalog, categories & distance' },
+  { id: 'reports', label: 'Reports & moderation · 1984' },
   { id: 'store-order-event', label: 'Orders & cart · kind 30072' },
   { id: 'escrow', label: 'Self escrow payments' },
   { id: 'messenger-events', label: 'Contacts & DMs · kind 3 / 4' },
@@ -240,6 +242,22 @@ await nw.room.create({ title: 'Meetup', mode: 'duplex', caps: { audio: true, vid
                        isPrivate: false, poolSize: 2, hostName: 'Alice' })
 nw.room.current().sendLocation({ sessionId: 'loc-room1234', lat: 52.52, lng: 13.405, active: true, updatedAt: Date.now() })
 // guest: nw.session.current().sendLocation({...})  — host relays updates to other guests`
+
+const quickReports = `// Community reporting & moderation — NIP-56 kind 1984 reports
+const nw = window.NostrHall ?? window.NostrWebRTC
+const storeAddress = '30070:<sellerPubkey>:store-...'
+
+// Report a store or one of its products (signed by your Nostr identity)
+await nw.reports.submit(storeAddress, { category: 'spam', note: 'Duplicate spam store' })
+await nw.reports.submit(storeAddress, { category: 'unavailable', productId: 'prd-1', note: 'Sold out' })
+await nw.reports.submit(storeAddress, { category: 'seller_inactive', note: 'Seller never updates or replies' })
+
+console.log(nw.reports.config())                    // { reportThreshold: 2, staleDays: 30 }
+console.log(nw.reports.categories())                // spam | unavailable | seller_inactive | other
+console.log(nw.reports.isStoreHidden(storeAddress)) // true after threshold / own report / stale rule
+console.log(nw.reports.isProductHidden(storeAddress, 'prd-1'))
+console.log(nw.reports.hiddenStores(), nw.reports.list({ storeAddress }))
+// UI: “Report store” on store detail and “Report” on product/catalog cards (hidden for the owner).`
 
 const quickEscrow = `// Self-custodial 2-of-2 Bitcoin escrow payment for a locked store order (buyer + seller)
 const nw = window.NostrWebRTC
@@ -557,6 +575,20 @@ type TrackInfo = {
   status: 'locked' | 'paid',
   buyerName: string,
   createdAt: number, updatedAt: number
+}
+
+// MarketReportEvent — NIP-56 kind 1984 (regular, plaintext)
+{
+  kind: 1984,
+  tags: [
+    ["t", "nostr-webrtc"], ["t", "nostr-hall-report"],
+    ["p", "<sellerPubkey>"], ["e", "<storeEventId>"],
+    ["a", "30070:<sellerPubkey>:<storeId>"],
+    ["report", "spam" | "other"],                  // standard NIP-56 type
+    ["category", "spam" | "unavailable" | "seller_inactive" | "other"],
+    ["product", "<productId>"]                     // optional: product-level report
+  ],
+  content: string                                 // optional note, <= 500 chars
 }
 
 // NIP-04 DM plaintext (kind 4 content is the encrypted string)
@@ -878,6 +910,7 @@ const queries: { key: string; label: string }[] = [
   { key: 'escrow', label: 'escrow.records()' },
   { key: 'catalog', label: 'stores.products()' },
   { key: 'location', label: 'location.sharing()' },
+  { key: 'reports', label: 'reports.list()' },
 ]
 
 function runQuery(key: string): void {
@@ -990,6 +1023,13 @@ function runQuery(key: string): void {
       case 'location':
         result = { sharing: nw.location.sharing() }
         break
+      case 'reports':
+        result = {
+          config: nw.reports.config(),
+          hiddenStores: nw.reports.hiddenStores().map((s) => ({ address: s.address, name: s.name })),
+          reports: nw.reports.list(),
+        }
+        break
       case 'escrow':
         result = nw.escrow.records().map((r) => ({
           orderId: r.orderId,
@@ -1052,8 +1092,9 @@ function onDocsClick(ev: MouseEvent): void {
       <p>
         Nostr Hall is a small, standard-event protocol that uses ordinary Nostr relays as a serverless signaling layer
         for P2P WebRTC, plus a Nostr marketplace (stores with categories and OpenStreetMap locations, a cross-store
-        product catalog, product images, orders/cart, self-custodial Bitcoin escrow), an encrypted messenger with live
-        location sharing, private room invitations and a 1:1 call mode. Everything the UI does is available through
+        product catalog, product images, orders/cart, self-custodial Bitcoin escrow, NIP-56 community reports), an
+        encrypted messenger with live location sharing, private room invitations and a 1:1 call mode. Everything the UI
+        does is available through
         <code class="inline-code">window.NostrHall</code> (alias of the backwards-compatible
         <code class="inline-code">window.NostrWebRTC</code>).
       </p>
@@ -1158,6 +1199,16 @@ function onDocsClick(ev: MouseEvent): void {
               control signals (declined / busy / cancelled / ended) are encrypted DMs too.
             </div>
             <div class="principle">
+              <strong>Community reports hide spam, unavailable items and stale sellers.</strong>
+              Buyers can publish signed NIP-56 <code class="inline-code">kind 1984</code> reports targeting a store or
+              one product (<code class="inline-code">category</code>: <code class="inline-code">spam</code>,
+              <code class="inline-code">unavailable</code>, <code class="inline-code">seller_inactive</code>,
+              <code class="inline-code">other</code>). A reporter's own report hides the item for them immediately; two
+              independent reporters hide it for everyone; a stale store with a
+              <code class="inline-code">seller_inactive</code> report hides after one report. Hidden listings disappear
+              from stores, catalog, detail pages and APIs.
+            </div>
+            <div class="principle">
               <strong>One catalog across every store.</strong>
               Store payloads carry optional GPS coordinates (set on an OpenStreetMap picker or geolocation) and every
               product carries a category and creation timestamp. The <strong>Products</strong> tab aggregates all
@@ -1188,6 +1239,7 @@ function onDocsClick(ev: MouseEvent): void {
           <CodeBlock :code="quickFiles" language="js" title="Files — localStorage folder explorer, shared list & on-request downloads" />
           <CodeBlock :code="quickStore" language="js" title="Stores, images, BTC pricing, cart & seller public rooms" />
           <CodeBlock :code="quickCatalog" language="js" title="Product catalog — all stores, categories, recent & distance sorting" />
+          <CodeBlock :code="quickReports" language="js" title="Community reports — hide spam, unavailable & stale listings (NIP-56 kind 1984)" />
           <CodeBlock :code="quickMessenger" language="js" title="Messenger — contacts, NIP-04 DMs & private room invitations" />
           <CodeBlock :code="quickLocation" language="js" title="Live location — real-time encrypted sharing in chat (both peers)" />
           <CodeBlock :code="quickCalls" language="js" title="Call mode — call a Nostr contact & incoming call screen" />
@@ -1299,7 +1351,7 @@ function onDocsClick(ev: MouseEvent): void {
                 <tr><td><code>fx.get()</code></td><td>Current BTC reference rates <code>{ rates: { EUR, USD, GBP, CHF }, source: 'live' | 'fallback', updatedAt, loading, currencies }</code> — units of fiat per 1 BTC.</td></tr>
                 <tr><td><code>fx.refresh()</code></td><td>Re-fetches live rates (CoinGecko) and resolves when done; falls back silently when offline.</td></tr>
                 <tr><td><code>fx.convert(amount, currency)</code></td><td>Converts a fiat amount to <code>{ amount, currency, btc, sats, fiatLabel, btcLabel, satsLabel }</code>.</td></tr>
-                <tr><td><code>stores.list()</code> / <code>stores.get(address)</code></td><td>Stores from the live kind-30070 feed as summaries <code>{ address, storeId, pubkey, npub, isMine, isPrivate, name, description, location, productCount, unlocked, payload, eventId, createdAt, updatedAt, event }</code>. <code>payload</code> is null until a private store is unlocked.</td></tr>
+                <tr><td><code>stores.list()</code> / <code>stores.get(address)</code></td><td>Stores from the live kind-30070 feed as summaries <code>{ address, storeId, pubkey, npub, isMine, isPrivate, name, description, location, productCount, unlocked, payload, eventId, createdAt, updatedAt, hiddenByReports, event }</code>. <code>payload</code> is null until a private store is unlocked. Reported-hidden products are excluded from <code>stores.products()</code>/<code>stores.categories()</code>.</td></tr>
                 <tr><td><code>stores.products(options?)</code></td><td>Cross-store product catalog from public + unlocked stores. Options: <code>{ query?, category?, sort?: 'recent' | 'distance', lat?, lng?, near?: { lat, lng } }</code>. Returns summaries <code>{ key, productId, name, description, category, price, currency, createdAt, images, storeAddress, storeId, storePubkey, storeNpub, storeName, isMine, isPrivate, storeLocation, distanceKm, addedAt, image }</code>; distance-sorted entries with no store location go last.</td></tr>
                 <tr><td><code>stores.categories(query?)</code></td><td>Category counts across all searchable products, optionally filtered by a search query: <code>[{ category, count }]</code>.</td></tr>
                 <tr><td><code>stores.refresh()</code></td><td>Re-subscribes the store/order/deletion feed.</td></tr>
@@ -1315,6 +1367,11 @@ function onDocsClick(ev: MouseEvent): void {
                 <tr><td><code>stores.publicRoom(address)</code></td><td>Live public <code>RoomGroup</code> linked to the store (hosted under the store name), or <code>null</code>.</td></tr>
                 <tr><td><code>stores.publishPublicRoom(address, options?)</code></td><td>Seller-only: creates a public HostRoom with <code>storeId</code> and hostName = store name; returns a <code>RoomHandle</code>.</td></tr>
                 <tr><td><code>stores.joinPublicRoom(address, options)</code></td><td>Joins the seller's live public room (regular <code>JoinOptions</code>); returns a <code>SessionHandle</code>.</td></tr>
+                <tr><td><code>reports.list(filter?)</code></td><td>Kind-1984 reports from relays, oldest first: <code>{ id, reporterPubkey, reporterNpub, category, categoryLabel, note, storeAddress, storeId, storePubkey, storeEventId, productId, ts }</code>. Optional filter <code>{ storeAddress?, productId? }</code> (<code>productId: null</code> selects store-level reports).</td></tr>
+                <tr><td><code>reports.categories()</code> / <code>reports.config()</code></td><td>Allowed report categories with labels, and active moderation config <code>{ reportThreshold, staleDays }</code>.</td></tr>
+                <tr><td><code>reports.submit(storeAddress, { category, productId?, note? })</code></td><td>Publishes a signed NIP-56 report for the store or one of its products; rejects reporting your own store or flipping an unknown product. Returns the report summary.</td></tr>
+                <tr><td><code>reports.isStoreHidden(address)</code> / <code>reports.isProductHidden(address, productId)</code></td><td>True when the active hide rules apply for the current identity (own report, unique reporter threshold, or stale + seller_inactive).</td></tr>
+                <tr><td><code>reports.hiddenStores()</code> / <code>reports.reportCount(storeAddress, productId?)</code></td><td>Store summaries currently hidden by reports, and the number of unique reporters for a store/product.</td></tr>
                 <tr><td><code>messenger.contacts()</code></td><td>Contact records <code>{ pubkey, npub, name }</code> (localStorage + kind-3 sync).</td></tr>
                 <tr><td><code>messenger.addContact(pubkeyOrNpub, name?)</code> / <code>removeContact(pubkeyOrNpub)</code></td><td>Updates contacts locally and publishes a kind-3 contact list.</td></tr>
                 <tr><td><code>messenger.conversations()</code></td><td>Threads sorted by latest message: <code>{ peerPubkey, peerNpub, name, lastMessage, lastTs, unread }</code>.</td></tr>
@@ -1423,12 +1480,13 @@ function onDocsClick(ev: MouseEvent): void {
         <section id="kinds" class="doc-section">
           <h2><FileCode2 :size="20" /> Event kinds</h2>
           <p>
-            Eleven event kinds are used. Kinds are chosen in ranges defined by NIP-01 / NIP-16 so relay behavior is
+            Twelve event kinds are used. Kinds are chosen in ranges defined by NIP-01 / NIP-16 so relay behavior is
             standard: addressable offers, stores, product images, orders and escrow contracts live in the 30000 range;
-            regular answers, escrow actions and encrypted direct messages in the 1000s / kind 4; ephemeral signals in the
-            20000 range; contacts use NIP-02 kind 3; and deletions use the universal kind 5. Escrow actions use regular
-            kind <code class="inline-code">1074</code> (not 30074) so multiple immutable actions per author are stored
-            rather than replaced.
+            regular answers, escrow actions, NIP-56 reports and encrypted direct messages in the 1000s / kind 4;
+            ephemeral signals in the 20000 range; contacts use NIP-02 kind 3; and deletions use the universal kind 5.
+            Escrow actions use regular kind <code class="inline-code">1074</code> (not 30074) so multiple immutable
+            actions per author are stored rather than replaced. Reports use standard NIP-56 kind
+            <code class="inline-code">1984</code>.
           </p>
           <div class="table-wrap">
             <table class="api-table">
@@ -1498,6 +1556,13 @@ function onDocsClick(ev: MouseEvent): void {
                   <td>Regular, stored (immutable).</td>
                   <td>Buyer or seller</td>
                   <td>Signed JSON state transition: <code>funded</code>, <code>delivered</code>, <code>release-psbt</code>, <code>released</code>, <code>refund-psbt</code>, <code>refunded</code>, <code>cancelled</code>, <code>disputed</code>. Clients fold validated actions over the co-signed contract with strict actor/state rules; invalid actions are ignored.</td>
+                </tr>
+                <tr>
+                  <td><code>1984</code></td>
+                  <td><strong>Report</strong></td>
+                  <td>Regular, stored (NIP-56).</td>
+                  <td>Any other identity (never the store owner)</td>
+                  <td>Marketplace moderation report. Tags <code>t hashtag</code> + <code>t nostr-hall-report</code>, <code>p</code> seller, <code>e</code> store event id, <code>a 30070:…</code>, NIP-56 <code>report spam|other</code>, <code>category spam|unavailable|seller_inactive|other</code> and optional <code>product &lt;productId&gt;</code>; content is an optional ≤500-char note. Clients dedupe reporters and hide listings by rule; relays cannot delete another author's events.</td>
                 </tr>
                 <tr>
                   <td><code>3</code></td>
@@ -1857,6 +1922,45 @@ function onDocsClick(ev: MouseEvent): void {
               <code class="inline-code">nominatim.openstreetmap.org</code>. Those third-party services see your IP and
               the viewed area/search text. Clicking a map does not require network tiles to set exact coordinates, and
               coordinates can always be typed manually.
+            </span>
+          </div>
+        </section>
+
+        <!-- ============================ REPORTS & MODERATION ============================ -->
+        <section id="reports" class="doc-section">
+          <h2><Flag :size="20" /> Reports &amp; moderation — kind 1984</h2>
+          <p>
+            Spam stores, products that are no longer available and sellers who never update or reply can be reported by
+            any non-owner identity. Reports are standard <strong>NIP-56 kind 1984</strong> events signed by the reporter
+            and tagged with the app hashtag, targeting either a store (<code class="inline-code">a = 30070:…</code>)
+            or one product (<code class="inline-code">["product", productId]</code>). The UI exposes
+            <strong>Report store</strong> on store detail and <strong>Report</strong> on every product card and catalog
+            card (never for the owner's own listing).
+          </p>
+          <CodeBlock :code="quickReports" language="js" title="Reporting stores/products via window.NostrHall" />
+          <div class="table-wrap">
+            <table class="api-table">
+              <thead>
+                <tr><th>Rule</th><th>Behavior</th></tr>
+              </thead>
+              <tbody>
+                <tr><td><strong>Categories</strong></td><td><code class="inline-code">spam</code> (spam/scam/misleading → NIP-56 <code>report: "spam"</code>), <code class="inline-code">unavailable</code> (product no longer available), <code class="inline-code">seller_inactive</code> (seller inactive / never updated), <code class="inline-code">other</code> (fallback → NIP-56 <code>report: "other"</code>). Optional note ≤ 500 characters.</td></tr>
+                <tr><td><strong>Immediate self-hide</strong></td><td>Once your own report is indexed, the reported store/product disappears from <em>your</em> directory, catalog, detail view and API product lists immediately.</td></tr>
+                <tr><td><strong>Community threshold</strong></td><td>When <code class="inline-code">reportThreshold</code> distinct reporter pubkeys (default <strong>2</strong>, override <code class="inline-code">?reportThreshold=</code>) report the same store (store-level reports) or the same product (product-level reports), the item is hidden for every client. Duplicate reports from the same identity count once.</td></tr>
+                <tr><td><strong>Stale seller rule</strong></td><td>If a store's last update is at least <code class="inline-code">staleDays</code> days old (default <strong>30</strong>, override <code class="inline-code">?staleDays=</code>; <code class="inline-code">0</code> for tests/demos), one <code class="inline-code">seller_inactive</code> report hides it for everyone without needing a second reporter. A stale store with only spam/unavailable reports still needs the normal threshold.</td></tr>
+                <tr><td><strong>What “hidden” means</strong></td><td>Hidden stores are removed from the Stores directory/stat counts and detail view; hidden products are removed from store product grids, the Products catalog, recent products, categories and the API <code class="inline-code">stores.products()</code>/<code class="inline-code">stores.categories()</code> results. Moderation notes show how many reported listings are hidden. Because NIP-09 deletions are author-only, other clients cannot erase an author's kind-30070 event from relays — hiding is enforced deterministically by every Nostr Hall client from the public reports. The store owner can still delete or edit their own store; re-publishing keeps the same address so existing reports still apply.</td></tr>
+                <tr><td><strong>Owners</strong></td><td>A store owner cannot report their own store/products (<code class="inline-code">reports.submit</code> rejects it and the UI hides Report buttons on the owner's listings). Owners see Edit store/Edit product/Delete store controls instead.</td></tr>
+                <tr><td><strong>Signaling &amp; privacy</strong></td><td>Reports are public plaintext Nostr events: reporter pubkey, target seller/store/product, category, note and timestamp are visible to relays and anyone. Reports are immutable and remain on relays; hiding is client-side. Like any permissionless report system, identities are free and Sybil reports are theoretically possible — run trusted relays or add local relay moderation for stronger guarantees.</td></tr>
+              </tbody>
+            </table>
+          </div>
+          <div class="callout callout-warn">
+            <TriangleExclamationPoint :size="16" />
+            <span>
+              <strong>Reports hide listings, they do not delete events from relays.</strong> Only the event author can
+              publish an accepted NIP-09 deletion for their store/product. If a seller is unresponsive or a product is
+              gone, reporting removes it from the Nostr Hall UI and API; the encrypted/plain store event may still exist
+              on relays and be readable by other Nostr clients.
             </span>
           </div>
         </section>
@@ -2900,6 +3004,7 @@ function onDocsClick(ev: MouseEvent): void {
             <li>Store and Messenger caches live in <code class="inline-code">localStorage</code>: <code class="inline-code">nw.v1.store.draft.&lt;pubkey&gt;</code> (payload, images, password for own private auto-unlock), <code class="inline-code">nw.v1.cart.meta.&lt;pubkey&gt;</code> (product snapshot fallback), <code class="inline-code">nw.v1.contacts.&lt;pubkey&gt;</code>, <code class="inline-code">nw.v1.messenger.read.&lt;pubkey&gt;</code> and <code class="inline-code">nw.v1.geo.user</code> (the reader's chosen reference location for distance sorting; never published). Treat the browser profile as the trust boundary. Orders and public stores (including categories, product timestamps and GPS location) are visible on relays; private store content and NIP-04 DM content are not readable without the password or the private keys. Escrow Bitcoin keys and the default self-custodial wallet are deterministically derived from the Nostr secret key and order id — anyone who obtains the nsec can also derive those Bitcoin keys, so protect the nsec accordingly. Escrow contract/action events (kinds 30073/1074) are public plaintext JSON.</li>
             <li>Store GPS coordinates and live location are sensitive: a public store's <code class="inline-code">location</code> is plaintext on relays (use a private encrypted store if the location should not be public), while live-location updates are encrypted NIP-04 DMs whose timing/metadata stays visible to relays and are retained as encrypted DMs. Geolocation requires browser permission; OpenStreetMap tiles and Nominatim place search contact third-party servers with your IP and viewed/search area. Never enter a home/work location you do not want exposed; use a coarse label or a nearby public point for stores that need distance sorting.</li>
             <li>Self escrow (2-of-2 P2WSH multisig) has <strong>no third-party custodian or arbitrator, no timeout/CSV refund path, and no platform recovery</strong>. Release/refund require both buyer and seller signatures via PSBT exchange; an unresponsive party or lost key can leave funds locked indefinitely. Fixed fee is 1,000 sats by default and outputs must exceed dust; the chain API (Esplora) sees addresses, UTXO queries and broadcasts; broadcasting raw transactions is irreversible. Verify contract terms, escrow address, network, amount, fee and payout/refund addresses before sending BTC; use testnet for experiments.</li>
+            <li>Community reports (NIP-56 kind 1984) are public, immutable plaintext events. Nostr Hall hides reported stores/products by deterministic client rules (self-report immediate, <code class="inline-code">reportThreshold</code> unique reporters default 2, or stale store + <code class="inline-code">seller_inactive</code> after <code class="inline-code">staleDays</code> default 30). Hiding is client-side: relays still hold the reported store/product events and only their authors can publish accepted kind-5 deletions. Permissionless identities allow Sybil reports in theory; use trusted relays or local moderation for stronger guarantees, and avoid putting private information in report notes.</li>
             <li>Orders are buyer-authored and unauthenticated reservations: anyone can publish an order naming any store/product, and no funds move in-app. Verify payment and delivery with the counterparty (for example via encrypted Nostr messages) before fulfilling. Store owners must keep their hosting tab open for public rooms; guest invitations require the seller's host tab to remain online while the buyer joins.</li>
             <li>Room and call invitation passwords are generated with <code class="inline-code">crypto.getRandomValues</code> (24 chars, ≈144 bits) and delivered inside NIP-04 encrypted DMs. Anyone who obtains the DM plaintext (the invited buyer/contact, or anyone with the relevant secret key) can join while an offer slot is open; private offers still expire via NIP-40 if the host disappears. Private rooms — including call-mode rooms — are hidden from the WebRTC rooms UI/API, but relays still see their encrypted kind-30069 offer events (author, offer id, timing, ciphertext size) and encrypted DM/call-signal metadata — hiding is at the app/UI/API layer, not relay-level invisibility. Call mode rings only while the recipient's app is online and the call invite is within <code class="inline-code">callRingTimeoutMs</code>; stale stored invites are ignored.</li>
           </ul>
@@ -2909,9 +3014,10 @@ function onDocsClick(ev: MouseEvent): void {
           <CircleCheck :size="15" />
           <span>
             Nostr Hall protocol <code class="inline-code">nostr-webrtc/1</code> · event kinds 30069 / 1069 / 20069 / 5 /
-            30070 / 30071 / 30072 / 3 / 4 / 30073 / 1074 · source lives in
+            30070 / 30071 / 30072 / 3 / 4 / 30073 / 1074 / 1984 · source lives in
             <code class="inline-code">src/lib/protocol.ts</code>, <code class="inline-code">storeProtocol.ts</code>,
             <code class="inline-code">catalog.ts</code>, <code class="inline-code">geo.ts</code>,
+            <code class="inline-code">reportProtocol.ts</code>, <code class="inline-code">reportService.ts</code>,
             <code class="inline-code">escrowProtocol.ts</code>, <code class="inline-code">messengerProtocol.ts</code>,
             <code class="inline-code">liveLocation.ts</code>, <code class="inline-code">hostRoom.ts</code> and
             <code class="inline-code">guestSession.ts</code>.

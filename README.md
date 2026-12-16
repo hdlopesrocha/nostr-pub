@@ -73,6 +73,16 @@ API calls.
   payload (and every image) with **AES-256-GCM / PBKDF2-SHA-256**. Product photos are compressed in-browser
   (WebP/JPEG, ≤ 46,000 data-URL chars) and published as separate addressable `kind 30071` events, fetched on demand with
   `#d` filters; private store images are encrypted with the store password. Stores are listed in the main **Stores** tab.
+- **Community reports & moderation (NIP-56 kind 1984)** — buyers can report any store or product as
+  **Spam / scam**, **No longer available**, **Seller inactive / never updated** or **Other** with an optional note.
+  Reports are signed public NIP-56 `kind 1984` events tagged with the app hashtag, seller/store address/event and
+  optional `product` id. A reporter's own report hides the listing for them immediately; two unique reporters
+  (configurable with `?reportThreshold=`) hide it for everyone; a store not updated for `staleDays` (default 30,
+  `?staleDays=`) is hidden by one `seller_inactive` report. Hidden stores/products disappear from the Stores
+  directory/detail, Products catalog, recent products, counts and APIs, with moderation counts shown in the UI.
+  Owners cannot report their own listings and only authors can delete their own Nostr events (NIP-09); reports are
+  client-side hides by all Nostr Hall clients. API: `reports.list / categories / config / submit / isStoreHidden /
+  isProductHidden / hiddenStores / reportCount`.
 - **Owner store & product editing** — a store can contain multiple products. The creator identity sees
   **Edit my store / Edit store**, per-product **Edit product** and **Add product** controls; the editor preloads
   store details, all products and their relayed images, lets the owner change names/categories/prices/descriptions/
@@ -214,6 +224,7 @@ work on `http://localhost` / `https://` (WebCrypto and media devices require a s
 | `4`     | Direct message | Regular, stored (NIP-04) | Sender | `p` recipient + app hashtag + `nostr-dm`; content is NIP-04 AES-256-CBC ciphertext (`?iv=`) decrypting to text, a `RoomInvite` JSON object (optionally `purpose: 'call'` + `media: 'audio'|'video'`), a `call-signal` (`declined`/`busy`/`cancelled`/`ended`) JSON object, an `escrow-request` JSON object, or a `live-location` update (`{sessionId,lat,lng,accuracy?,label?,active,updatedAt}`) |
 | `30073` | Escrow contract | Parameterized replaceable (addressable), `d = orderId` | Buyer & seller | Both parties publish the identical 2-of-2 P2WSH multisig terms under their own pubkey; active only when both signed events match exactly. Contains both Bitcoin escrow keys, escrow address/witness script, refund/payout addresses, fiat + sats amount, fee and network; newer replaces that author's proposal |
 | `1074` | Escrow action | Regular, stored (immutable) | Buyer or seller | Signed JSON transition: `funded`, `delivered`, `release-psbt`, `released`, `refund-psbt`, `refunded`, `cancelled`, `disputed`. Tags `nostr-escrow` + `nostr-escrow-action`, `order <orderId>`, `p` buyer/seller; clients fold validated actions over the co-signed contract |
+| `1984` | Report | Regular, stored (immutable, NIP-56) | Any non-owner reporter | Marketplace moderation report: `t hashtag` + `t nostr-hall-report`, `p seller`, `e storeEventId`, `a 30070:<seller>:<storeId>`, `report spam\|other`, `category spam\|unavailable\|seller_inactive\|other`, optional `product <productId>` and ≤500-char note. Clients aggregate unique reporters and hide reported stores/products; only the author can delete an event from relays |
 
 Every event carries `["t", "<hashtag>"]` and a marker tag (`webrtc-offer`, `webrtc-answer`, `webrtc-signal`,
 `nostr-store`, `nostr-store-image`, `nostr-store-order`, `nostr-dm`; private variants add `webrtc-private` /
@@ -227,7 +238,10 @@ online and free; encrypted `call-signal` DMs (`declined` / `busy` / `cancelled` 
 cancel and hangup without appearing as chat messages. For store payments, `escrow-request` DMs + co-signed kind-30073
 contracts and immutable kind-1074 actions coordinate self-custodial 2-of-2 Bitcoin escrow: funding verification, delivery,
 partial PSBT signing (`release-psbt` / `refund-psbt`), co-signature/broadcast (`released` / `refunded`), cancellation and
-dispute flags. The buyer's client automatically marks the order paid after a release is broadcast. For chat location,
+dispute flags. The buyer's client automatically marks the order paid after a release is broadcast. Store/product moderation uses NIP-56
+kind-1984 reports (categories spam, unavailable, seller_inactive, other): own report hides immediately for that
+identity, `reportThreshold` unique reporters (default 2) hide for everyone, and a stale store (`staleDays`, default 30)
+with a seller_inactive report hides with one report. For chat location,
 `live-location` DMs update one map card per author/session in real time; both peers can share simultaneously and a
 stop update sets `active: false`. P2P room chat carries the same location updates as `chat-location` JSON frames on the
 encrypted WebRTC data channel (host + guests; host relays guest updates; no new Nostr kind). Store payloads carry optional categories, product timestamps and OSM locations used by
@@ -333,6 +347,13 @@ const saved = await NostrWebRTC.stores.save({
 const nearest = NostrWebRTC.stores.products({ query: 'hub', category: 'Electronics', sort: 'distance', lat: 52.52, lng: 13.405 })
 console.log(nearest[0]?.distanceKm, NostrWebRTC.stores.categories())
 const fx = NostrWebRTC.fx.convert(49.9, 'EUR')          // { btc, sats, fiatLabel, btcLabel, satsLabel }
+
+// Community reports & moderation (NIP-56 kind 1984)
+await NostrWebRTC.reports.submit(saved.address, { category: 'spam', note: 'Duplicate spam store' })
+await NostrWebRTC.reports.submit(saved.address, { productId: 'prd-1', category: 'unavailable', note: 'Sold out' })
+await NostrWebRTC.reports.submit(saved.address, { category: 'seller_inactive', note: 'Seller never updates' })
+console.log(NostrWebRTC.reports.config())               // { reportThreshold: 2, staleDays: 30 }
+console.log(NostrWebRTC.reports.isStoreHidden(saved.address), NostrWebRTC.reports.hiddenStores())
 const order = await NostrWebRTC.stores.lock(saved.address, 'prd-1', 'Bob')  // status 'locked'
 await NostrWebRTC.stores.setOrderStatus(order.orderId, 'paid')              // buyer marks paid after sending BTC
 NostrWebRTC.stores.cart()                                                   // locked + paid items with payment details
@@ -381,7 +402,9 @@ Also available: `identity.getPublicKey() / getNpub() / exportNsec() / importKey(
 orders() / cart() / lock() / setOrderStatus() / removeOrder() / publicRoom() / publishPublicRoom() / joinPublicRoom()`,
 `messenger.contacts() / addContact() / removeContact() / conversations() / messages() / sendMessage() / sendInvite() /
 inviteToRoom() / acceptInvite() / generatePassword() / sendLocation() / stopLocation()`,
-`location.start(peer, options?) / stop(peer) / sharing()`, room/session handles expose `sendChat() / sendLocation()`,
+`location.start(peer, options?) / stop(peer) / sharing()`, `reports.list() / categories() / config() /
+submit(storeAddress, options) / isStoreHidden(address) / isProductHidden(address, productId) / hiddenStores() /
+reportCount(address, productId?)`, room/session handles expose `sendChat() / sendLocation()`,
 `calls.current() / start(peer, options?) / accept(options?) / joinInvite(invite, options?) /
 decline() / hangup() / dismiss()`, `escrow.records() / get(orderId) / requests() / wallet(network?) /
 request(orderId, options?) / accept(orderId, options?) / sign(orderId) / confirmFunding(orderId) / markDelivered(orderId) /
@@ -430,7 +453,9 @@ Defaults: `renewMs=45000`, `offerTtl=150` (seconds), `answerTtl=120` (seconds), 
 `renegMs=10000`, `fileChunkMs=0` (delay between file chunks, useful to demo progress/cancel), `collisionMs=400`
 (host grace period before starting ICE/DTLS on a consumed slot so a rejected guest can close its competing attempt),
 `callRingMs=45000` (how long a call rings before timing out; also the freshness window for incoming call screens),
-`locMs=5000` (live-location update/heartbeat interval while sharing in Messenger).
+`locMs=5000` (live-location update/heartbeat interval while sharing in Messenger), `reportThreshold=2` (unique
+reporters needed to hide a store/product) and `staleDays=30` (days without a store update before one `seller_inactive`
+report hides it; `0` makes stores immediately stale for tests/demos).
 Self-escrow network configuration: by default the app uses Bitcoin mainnet and mempool.space's Esplora API. Override with
 `?btcApi=http://127.0.0.1:3000/api&btcNetwork=testnet` or persist `nw.v1.escrow.api` / `nw.v1.escrow.network` in
 localStorage. The dev/test suite mocks the Esplora endpoints with the `btcApi` query parameter.
@@ -477,7 +502,10 @@ The Android project lives in [`android/`](android/) (pure Android framework Java
   call-invite purpose/media fields, encrypted call-signal JSON codec/validation and live-location codec validation).
   The catalog suite (`catalog.test.ts`) covers WGS84 normalization, haversine distance/formatting, category
   normalization, cross-store catalog building, search/category filtering, recent/distance sorting and category counts.
-  File tests also cover chunk-safe base64 encoding used by the Android native download bridge. The escrow suite
+  File tests also cover chunk-safe base64 encoding used by the Android native download bridge. The reports suite
+  (`reports.test.ts`) covers NIP-56 kind-1984 store/product report building/parsing/validation, tag/category/note
+  rules, unique-reporter/duplicate counting, own-report immediate hiding, threshold hiding, stale-store +
+  seller_inactive single-report hiding and staleness boundaries. The escrow suite
   (`escrow.test.ts`) covers deterministic per-order Bitcoin key/wallet derivation, 2-of-2 P2WSH multisig address/script
   derivation, PSBT creation/tamper rejection/co-signing/finalization for release and refund, Esplora UTXO/broadcast
   adapters, escrow request/contract/action validation, co-sign term matching and the deterministic escrow state reducer
@@ -520,6 +548,10 @@ The Android project lives in [`android/`](android/) (pure Android framework Java
     both ways in real time (geolocation watcher updates, simultaneous shares, stop cards, encrypted DMs, API location
     methods), host + guest live-location map sharing in the P2P room Chat panel over the data channel, and the Android
     APK download buttons/link + served APK binary.
+  - `reports.spec.ts` — report UI modal (store + product, categories, note), encrypted/public NIP-56 kind-1984 tags and
+    contents, immediate self-hide vs two-reporter global hide, API report submission/list/hiddenStores/reportCount/config,
+    hidden items removed from directory, store detail, catalog and API products, owner cannot report own store, and the
+    `?staleDays=0` single seller_inactive stale-store rule.
   - `escrow.spec.ts` — full self-escrow store payment flow with a mocked Esplora chain API: encrypted escrow request DM,
     seller contract proposal + buyer co-sign of identical kind-30073 terms, UTXO funding verification, seller delivered,
     buyer-signed release PSBT, seller co-sign/finalize/broadcast, encrypted/real action events, automatic Cart Paid move
@@ -552,6 +584,7 @@ src/
                              #/api), modals, footer; Nostr Hall branding
   components/
     HomeView.vue             main page: cards/links to every tab, live stats, recent products, live P2P rooms, stores
+    ReportModal.vue          report store/product modal: 4 categories, optional note, threshold/stale rules explanation
     ProductsView.vue         cross-store product catalog: search, category chips, recent/distance sort, reference
                              location + geolocation, product cards with distance/OSM location
     OsmMap.vue               Leaflet + OpenStreetMap map: static markers, editable click/drag picker, fit/pan helpers
@@ -601,6 +634,8 @@ src/
                              + escrow-request DMs + live-location cards
     hostRoom.ts / guestSession.ts  WebRTC rooms/sessions incl. chat + chat-location real-time map updates
     liveLocation.ts          geolocation watchPosition manager, throttled live-location DM updates, stop handling
+    reportProtocol.ts        NIP-56 kind-1984 report templates/parsers, categories, hide rules, staleness helpers
+    reportService.ts         report feed subscription/aggregation, report submission, per-store/product hidden rules
     crypto.ts                PBKDF2 + AES-256-GCM envelope helpers
     nostr.ts                 identity (localStorage nsec), relays, publish/delete/subscribe/fetch, NIP-04, logs
     feed.ts                  live offer feed (replaceable semantics, NIP-09, NIP-40)
@@ -662,6 +697,13 @@ tests/unit, tests/e2e        Vitest + Playwright suites
   (and place search contacts `nominatim.openstreetmap.org`), revealing the viewed area/search query and your IP to
   those services. The browser geolocation permission is required; the saved reference location for catalog distance
   sorting (`nw.v1.geo.user`) stays in localStorage and is never published.
+- **Community moderation & reports:** NIP-56 kind-1984 reports are public, immutable plaintext events (reporter
+  pubkey, target store/product, category, note, timestamp). Hiding is deterministic client-side rules (own report
+  immediate, `reportThreshold` unique reporters default 2, stale store + `seller_inactive` single report after
+  `staleDays` default 30). Reports cannot remove other authors' events from relays — only the author can publish an
+  accepted NIP-09 deletion — so hidden stores/products remain on relays and in other clients. Permissionless Nostr
+  identities allow Sybil reports in theory; use trusted relays or local moderation for stronger guarantees and do not
+  put private information in report notes.
 - **Store locations & catalog privacy:** public store payloads include categories, product timestamps and optional
   GPS coordinates in plaintext on relays (private stores encrypt them with the store password). Store coordinates are
   seller-chosen and self-reported; distance sorting is approximate (haversine from your chosen reference point), and

@@ -99,6 +99,9 @@ onMounted(() => {
   map = L.map(host.value, {
     center: start,
     zoom: props.zoom,
+    zoomAnimation: false,
+    fadeAnimation: false,
+    markerZoomAnimation: false,
     scrollWheelZoom: props.editable,
     dragging: true,
     zoomControl: true,
@@ -136,7 +139,12 @@ watch(
 
 onBeforeUnmount(() => {
   if (resizeTimer !== null) window.clearTimeout(resizeTimer)
-  map?.remove()
+  try {
+    map?.stop()
+    map?.remove()
+  } catch {
+    /* map may already be torn down */
+  }
   map = null
   markerLayer = null
 })

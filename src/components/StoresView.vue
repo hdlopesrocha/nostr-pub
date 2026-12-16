@@ -7,6 +7,7 @@ import {
   CircleCheck,
   CircleX,
   Copy,
+  Flag,
   Globe,
   Image,
   LoaderCircle,
@@ -30,6 +31,7 @@ import {
 import BaseModal from './BaseModal.vue'
 import JoinModal from './JoinModal.vue'
 import OsmMap from './OsmMap.vue'
+import ReportModal from './ReportModal.vue'
 import EscrowPanel from './EscrowPanel.vue'
 import StoreEditorModal from './StoreEditorModal.vue'
 import { app } from '../lib/app'
@@ -48,6 +50,7 @@ import { MODE_LABELS, type RoomGroup, type RoomMode } from '../lib/types'
 import { shortNpub } from '../lib/protocol'
 import { nostr, LS_KEYS, loadStoredName } from '../lib/nostr'
 import { messengerService } from '../lib/messengerService'
+import { reportService } from '../lib/reportService'
 import { describeError, toast } from '../lib/ui'
 
 const stores = computed(() => storeService.stores.value)
@@ -55,11 +58,18 @@ const loading = computed(() => storeService.loading.value)
 const hashtag = computed(() => nostr.hashtag.value)
 const myStore = computed<StoreSummary | null>(() => stores.value.find((s) => s.isMine) ?? null)
 
+const visibleStores = computed(() => stores.value.filter((store) => !reportService.isStoreHidden(store)))
+const hiddenStoreCount = computed(() => stores.value.length - visibleStores.value.length)
+
 const search = ref('')
 const selectedAddress = ref('')
-const selectedStore = computed<StoreSummary | null>(
+const rawSelectedStore = computed<StoreSummary | null>(
   () => stores.value.find((s) => s.address === selectedAddress.value) ?? null,
 )
+const selectedStore = computed<StoreSummary | null>(() => {
+  const store = rawSelectedStore.value
+  return store && !reportService.isStoreHidden(store) ? store : null
+})
 const selectedPayload = computed(() => (selectedStore.value ? storeService.payloadFor(selectedStore.value) : null))
 const publicRoom = computed<RoomGroup | null>(() =>
   selectedStore.value ? app.publicRoomForStore(selectedStore.value) : null,
@@ -87,6 +97,16 @@ const unlocking = ref(false)
 
 const storeError = ref('')
 const lockingProductId = ref('')
+const reportTarget = ref<{ store: StoreSummary; product: StoreProduct | null } | null>(null)
+
+function openReport(store: StoreSummary, product: StoreProduct | null): void {
+  if (store.isMine) return
+  reportTarget.value = { store, product }
+}
+
+function closeReport(): void {
+  reportTarget.value = null
+}
 
 const showPublicModal = ref(false)
 const publicRoomError = ref('')
@@ -102,16 +122,19 @@ const publicForm = reactive({
 
 const filteredStores = computed(() => {
   const q = search.value.trim().toLowerCase()
-  if (!q) return stores.value
-  return stores.value.filter((store) => {
+  if (!q) return visibleStores.value
+  return visibleStores.value.filter((store) => {
     const payload = storeService.payloadFor(store)
+    const visibleProducts = payload
+      ? payload.products.filter((product) => !reportService.isProductHidden(store, product.id))
+      : []
     const haystack = [
       store.name,
       store.description,
       store.npub,
       store.pubkey,
       ...(payload
-        ? [payload.name, payload.description, payload.payment.value, ...payload.products.map((p) => p.name)]
+        ? [payload.name, payload.description, payload.payment.value, ...visibleProducts.map((p) => p.name)]
         : []),
     ]
       .join(' ')
@@ -124,13 +147,22 @@ const productCards = computed(() => {
   const store = selectedStore.value
   const payload = selectedPayload.value
   if (!store || !payload) return []
-  return payload.products.map((product) => ({
-    product,
-    order: storeService.orderForProduct(store.pubkey, store.storeId, product.id) ?? null,
-    images: product.images
-      .map((ref) => ({ ref, src: storeService.imageFor(store.pubkey, ref.id) ?? '' }))
-      .filter((img) => !!img.src),
-  }))
+  return payload.products
+    .filter((product) => !reportService.isProductHidden(store, product.id))
+    .map((product) => ({
+      product,
+      order: storeService.orderForProduct(store.pubkey, store.storeId, product.id) ?? null,
+      images: product.images
+        .map((ref) => ({ ref, src: storeService.imageFor(store.pubkey, ref.id) ?? '' }))
+        .filter((img) => !!img.src),
+    }))
+})
+
+const selectedHiddenProductCount = computed(() => {
+  const store = selectedStore.value
+  const payload = selectedPayload.value
+  if (!store || !payload) return 0
+  return payload.products.filter((product) => reportService.isProductHidden(store, product.id)).length
 })
 
 const selectedOrders = computed<OrderRecord[]>(() => {
@@ -156,7 +188,11 @@ const orderRows = computed(() => {
 })
 
 const publicProductCount = computed(() =>
-  stores.value.reduce((sum, store) => sum + (storeService.payloadFor(store)?.products.length ?? 0), 0),
+  visibleStores.value.reduce((sum, store) => {
+    const payload = storeService.payloadFor(store)
+    if (!payload) return sum
+    return sum + payload.products.filter((product) => !reportService.isProductHidden(store, product.id)).length
+  }, 0),
 )
 
 // Fetch product images whenever the selected store/payload changes.
@@ -461,6 +497,16 @@ onBeforeUnmount(() => {
               <span class="detail-updated mono">updated {{ formatWhen(selectedStore.updatedAt) }}</span>
             </div>
           </div>
+          <div v-if="!selectedStore.isMine" class="detail-actions">
+            <button
+              type="button"
+              class="btn btn-ghost btn-sm report-store-btn"
+              data-testid="report-store-btn"
+              @click="openReport(selectedStore, null)"
+            >
+              <Flag :size="14" /> Report store
+            </button>
+          </div>
           <div v-if="selectedStore.isMine" class="detail-actions">
             <button
               v-if="!selectedStore.isPrivate || selectedPayload"
@@ -704,8 +750,15 @@ onBeforeUnmount(() => {
 
           <div class="products-head">
             <div>
-              <h2>Products <span class="count-pill">{{ selectedPayload.products.length }}</span></h2>
+              <h2>Products <span class="count-pill">{{ productCards.length }}</span></h2>
               <p>Add products to your cart to reserve them. Payments are settled peer-to-peer in BTC.</p>
+              <p v-if="selectedHiddenProductCount > 0" class="moderation-note" data-testid="hidden-products-note">
+                <Flag :size="13" />
+                <span>
+                  {{ selectedHiddenProductCount }} product{{ selectedHiddenProductCount === 1 ? '' : 's' }} hidden by
+                  community reports.
+                </span>
+              </p>
             </div>
             <button
               v-if="selectedStore.isMine"
@@ -720,7 +773,7 @@ onBeforeUnmount(() => {
 
           <div v-if="!productCards.length" class="empty-card panel">
             <span class="empty-icon"><Package :size="24" /></span>
-            <h3>No products in this store yet</h3>
+            <h3>{{ selectedHiddenProductCount > 0 ? 'All products were hidden by community reports' : 'No products in this store yet' }}</h3>
           </div>
 
           <div v-else class="products-grid">
@@ -795,6 +848,15 @@ onBeforeUnmount(() => {
                     <ShoppingCart v-else :size="14" />
                     {{ lockingProductId === card.product.id ? 'Adding…' : 'Add to cart' }}
                   </button>
+                  <button
+                    v-if="!selectedStore.isMine"
+                    type="button"
+                    class="btn btn-ghost btn-sm report-product-btn"
+                    :data-report-product="card.product.id"
+                    @click="openReport(selectedStore, card.product)"
+                  >
+                    <Flag :size="14" /> Report
+                  </button>
                 </div>
               </div>
             </article>
@@ -827,7 +889,7 @@ onBeforeUnmount(() => {
             </button>
           </div>
           <div class="hero-stats">
-            <span class="stat-chip" data-testid="stat-stores"><Store :size="13" /> <strong>{{ stores.length }}</strong> store{{ stores.length === 1 ? '' : 's' }}</span>
+            <span class="stat-chip" data-testid="stat-stores"><Store :size="13" /> <strong>{{ visibleStores.length }}</strong> store{{ visibleStores.length === 1 ? '' : 's' }}</span>
             <span class="stat-chip"><Package :size="13" /> <strong>{{ publicProductCount }}</strong> visible product{{ publicProductCount === 1 ? '' : 's' }}</span>
             <span class="stat-chip"><span class="mono">#{{ hashtag }}</span></span>
             <span class="stat-chip"><Bitcoin :size="13" /> 1 BTC ≈ {{ formatFiat(fx.rates.USD, 'USD') }}</span>
@@ -840,7 +902,7 @@ onBeforeUnmount(() => {
           </div>
           <div class="feature-row"><ShieldCheck :size="15" /><span>Password-encrypted stores &amp; images (AES-256-GCM)</span></div>
           <div class="feature-row"><Image :size="15" /><span>Product photos published as kind 30071 events</span></div>
-          <div class="feature-row"><LockKeyhole :size="15" /><span>Lock to cart (kind 30072) — pay in BTC on delivery</span></div>
+          <div class="feature-row"><LockKeyhole :size="15" /><span>Add to cart (kind 30072) — pay in BTC on delivery</span></div>
           <div class="feature-row"><MessageSquare :size="15" /><span>Encrypted NIP-04 DMs + private WebRTC room invites</span></div>
         </div>
       </section>
@@ -859,8 +921,14 @@ onBeforeUnmount(() => {
             <input v-model="search" class="input search-input" placeholder="Search store, product or seller…" />
           </div>
         </div>
+        <div v-if="hiddenStoreCount > 0" class="moderation-note feed-moderation-note" data-testid="hidden-stores-note">
+          <Flag :size="13" />
+          <span>
+            {{ hiddenStoreCount }} reported store{{ hiddenStoreCount === 1 ? '' : 's' }} hidden by community reports.
+          </span>
+        </div>
 
-        <div v-if="loading && stores.length === 0" class="stores-grid">
+        <div v-if="loading && visibleStores.length === 0" class="stores-grid">
           <div v-for="n in 3" :key="n" class="store-card panel skeleton">
             <div class="sk sk-badge"></div>
             <div class="sk sk-title"></div>
@@ -870,7 +938,7 @@ onBeforeUnmount(() => {
           </div>
         </div>
 
-        <div v-else-if="stores.length === 0" class="empty-card panel">
+        <div v-else-if="visibleStores.length === 0" class="empty-card panel">
           <span class="empty-icon"><Store :size="28" /></span>
           <h3>{{ loading ? 'Listening for stores…' : `No stores on #${hashtag} yet` }}</h3>
           <p>
@@ -960,6 +1028,14 @@ onBeforeUnmount(() => {
       :add-product="editorAddProduct"
       @close="showEditor = false; editorFocusProductId = ''; editorAddProduct = false"
       @saved="onStoreSaved"
+    />
+
+    <ReportModal
+      v-if="reportTarget"
+      :store="reportTarget.store"
+      :product="reportTarget.product"
+      @close="closeReport"
+      @reported="closeReport"
     />
 
     <JoinModal v-if="joinTarget" :room="joinTarget" @close="onJoinModalClose" />

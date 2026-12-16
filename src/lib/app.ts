@@ -13,6 +13,7 @@ import { LS_KEYS, loadStoredName, nostr, type LogEntry, type NostrService } from
 import { groupOffersByRoom, offerRoomKey } from './offers'
 import { loadStoreDraft, storeService, type StoreSummary } from './storeService'
 import { escrowService } from './escrowService'
+import { reportService } from './reportService'
 import { messengerService } from './messengerService'
 import {
   buildRoomInvite,
@@ -142,6 +143,7 @@ export class AppController extends Emitter<AppEvents> {
     storeService.start()
     messengerService.start()
     escrowService.start()
+    reportService.start()
     watch(
       () => this.nostr.pubkey.value,
       (pubkey) => this.emit('identity', pubkey),

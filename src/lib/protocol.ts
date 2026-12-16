@@ -40,6 +40,8 @@ export const KINDS = {
   /** Self-custodial 2-of-2 Bitcoin escrow (see escrowProtocol.ts) */
   ESCROW_CONTRACT: 30073,
   ESCROW_ACTION: 1074,
+  /** NIP-56 marketplace reports for spam / unavailable products / stale sellers */
+  REPORT: 1984,
 } as const
 
 export const MARKERS = {

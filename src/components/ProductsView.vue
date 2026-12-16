@@ -3,6 +3,7 @@ import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import {
   CircleX,
   Clock,
+  Flag,
   Image,
   LocateFixed,
   MapPin,
@@ -14,13 +15,18 @@ import {
   Tag,
   X,
 } from '@lucide/vue'
-import { storeService } from '../lib/storeService'
+import ReportModal from './ReportModal.vue'
+import { storeService, type StoreSummary } from '../lib/storeService'
+import { reportService } from '../lib/reportService'
+import { catalogCategories, type CatalogProduct } from '../lib/catalog'
+import type { StoreProduct } from '../lib/storeProtocol'
 import { formatCoords, formatDistanceKm, loadUserLocation, normalizeGeoPoint, saveUserLocation, type GeoPoint } from '../lib/geo'
 import { CURRENCY_SYMBOLS, formatBtc, formatFiat, formatSats } from '../lib/fx'
 import { shortNpub } from '../lib/protocol'
 import { describeError, toast } from '../lib/ui'
 
 const stores = computed(() => storeService.stores.value)
+const visibleStores = computed(() => stores.value.filter((store) => !reportService.isStoreHidden(store)))
 const query = ref('')
 const category = ref('All')
 const sort = ref<'recent' | 'distance'>('recent')
@@ -32,23 +38,48 @@ const lngInput = ref(storedNear ? String(storedNear.lng) : '')
 const locating = ref(false)
 const locationError = ref('')
 
-const allProducts = computed(() => storeService.catalog())
-const categories = computed(() => storeService.catalogCategories(query.value))
+type CatalogOptions = {
+  query?: string
+  category?: string
+  sort?: 'recent' | 'distance'
+  near?: GeoPoint | null
+}
+
+function visibleCatalog(options: CatalogOptions = {}): CatalogProduct[] {
+  return storeService.catalog(options).filter((entry) => {
+    const store = storeService.storeByAddress(entry.storeAddress)
+    return !store || !reportService.isProductBlocked(store, entry.product.id)
+  })
+}
+
+const allProducts = computed(() => visibleCatalog())
+const queryProducts = computed(() => visibleCatalog({ query: query.value }))
+const categories = computed(() => catalogCategories(queryProducts.value))
 const products = computed(() =>
-  storeService.catalog({
+  visibleCatalog({
     query: query.value,
     category: category.value,
     sort: sort.value,
     near: near.value,
   }),
 )
-const totalCategories = computed(() => storeService.catalogCategories().length)
+const totalCategories = computed(() => new Set(allProducts.value.map((entry) => entry.category)).size)
+const hiddenProductsCount = computed(() => storeService.catalog().length - allProducts.value.length)
 const locatedStores = computed(
-  () => stores.value.filter((store) => !!storeService.payloadFor(store)?.location).length,
+  () => visibleStores.value.filter((store) => !!storeService.payloadFor(store)?.location).length,
 )
 const lockedStores = computed(
-  () => stores.value.filter((store) => store.isPrivate && !storeService.payloadFor(store)).length,
+  () => visibleStores.value.filter((store) => store.isPrivate && !storeService.payloadFor(store)).length,
 )
+const reportTarget = ref<{ store: StoreSummary; product: StoreProduct | null } | null>(null)
+
+function openReport(entry: CatalogProduct): void {
+  if (entry.isMine) return
+  const store = storeService.storeByAddress(entry.storeAddress)
+  if (!store) return
+  const product = storeService.payloadFor(store)?.products.find((item) => item.id === entry.product.id) ?? entry.product
+  reportTarget.value = { store, product }
+}
 
 watch(
   () => products.value.map((entry) => entry.storeAddress).join(','),
@@ -304,12 +335,18 @@ onBeforeUnmount(() => {
           {{ category === 'All' ? 'Products' : category }}
           <span class="count-pill">{{ products.length }}</span>
         </h2>
-        <span class="results-note">
-          {{ sort === 'distance' ? 'sorted by distance' : 'newest first' }}
-          <template v-if="lockedStores">
-            · {{ lockedStores }} encrypted store{{ lockedStores === 1 ? '' : 's' }} hidden until unlocked
-          </template>
-        </span>
+        <div class="results-meta">
+          <span class="results-note">
+            {{ sort === 'distance' ? 'sorted by distance' : 'newest first' }}
+            <template v-if="lockedStores">
+              · {{ lockedStores }} encrypted store{{ lockedStores === 1 ? '' : 's' }} hidden until unlocked
+            </template>
+          </span>
+          <span v-if="hiddenProductsCount > 0" class="moderation-note" data-testid="hidden-catalog-note">
+            <Flag :size="12" />
+            {{ hiddenProductsCount }} reported product{{ hiddenProductsCount === 1 ? '' : 's' }} hidden
+          </span>
+        </div>
       </div>
 
       <div v-if="storeService.loading.value && stores.length === 0" class="product-grid">
@@ -389,6 +426,16 @@ onBeforeUnmount(() => {
 
             <div class="product-foot">
               <span class="currency-chip badge">{{ entry.product.currency }} {{ CURRENCY_SYMBOLS[entry.product.currency] }}</span>
+              <button
+                v-if="!entry.isMine"
+                type="button"
+                class="btn btn-ghost btn-sm report-catalog-btn"
+                :data-report-product="entry.product.id"
+                :data-report-store="entry.storeAddress"
+                @click="openReport(entry)"
+              >
+                <Flag :size="13" /> Report
+              </button>
               <button type="button" class="btn btn-primary btn-sm view-store-product-btn" @click="openStore(entry.storeAddress)">
                 <Store :size="14" /> {{ entry.isMine ? 'Open your store' : 'View store & lock' }}
               </button>
@@ -397,6 +444,14 @@ onBeforeUnmount(() => {
         </article>
       </div>
     </section>
+
+    <ReportModal
+      v-if="reportTarget"
+      :store="reportTarget.store"
+      :product="reportTarget.product"
+      @close="reportTarget = null"
+      @reported="reportTarget = null"
+    />
   </div>
 </template>
 
@@ -660,6 +715,12 @@ onBeforeUnmount(() => {
   color: var(--muted);
   font-size: 11.5px;
   font-weight: 700;
+}
+.results-meta {
+  display: inline-flex;
+  align-items: center;
+  gap: 9px;
+  flex-wrap: wrap;
 }
 .results-note {
   color: var(--muted);

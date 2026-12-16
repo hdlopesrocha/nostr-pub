@@ -61,6 +61,10 @@ export const TIMINGS = {
   callRingTimeoutMs: paramNum('callRingMs', 45_000),
   /** Minimum interval between live-location DM updates while sharing (ms). */
   locationIntervalMs: Math.max(250, paramNum('locMs', 5000)),
+  /** Unique reporters needed to hide a store/product listing (override ?reportThreshold=). */
+  reportThreshold: Math.max(1, Math.floor(paramNum('reportThreshold', 2))),
+  /** Days without a store update before a single seller_inactive report hides it (?staleDays=). */
+  reportStaleDays: paramNonNegative('staleDays', 30),
 }
 
 export const LIMITS = {

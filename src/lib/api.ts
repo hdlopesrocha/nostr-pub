@@ -28,6 +28,7 @@ import {
 import { messengerService, type MessengerMessage } from './messengerService'
 import {
   buildLiveLocationShare,
+  contactNpub,
   generateStrongPassword,
   normalizePubkeyInput,
   normalizeRoomInvite,
@@ -35,7 +36,15 @@ import {
 } from './messengerProtocol'
 import { liveLocationManager, type StartLiveLocationOptions } from './liveLocation'
 import { normalizeGeoPoint, type GeoPoint, type LocationShareData } from './geo'
-import type { CatalogProduct, CatalogSort } from './catalog'
+import { catalogCategories, type CatalogProduct, type CatalogSort } from './catalog'
+import { reportService } from './reportService'
+import {
+  REPORT_CATEGORIES,
+  REPORT_CATEGORY_LABELS,
+  type MarketReportRecord,
+  type ReportCategory,
+} from './reportProtocol'
+import { TIMINGS } from './timings'
 import {
   escrowService,
   type AcceptEscrowOptions,
@@ -367,6 +376,7 @@ export function summarizeStore(store: StoreSummary) {
     eventId: store.eventId,
     createdAt: store.createdAt,
     updatedAt: store.updatedAt,
+    hiddenByReports: reportService.isStoreHidden(store),
     event: store.event,
   }
 }
@@ -428,6 +438,23 @@ export function summarizeCatalogProduct(entry: CatalogProduct) {
     distanceKm: entry.distanceKm,
     addedAt: entry.addedAt,
     image: entry.image ?? null,
+  }
+}
+
+export function summarizeMarketReport(record: MarketReportRecord) {
+  return {
+    id: record.id,
+    reporterPubkey: record.reporterPubkey,
+    reporterNpub: contactNpub(record.reporterPubkey),
+    category: record.category,
+    categoryLabel: REPORT_CATEGORY_LABELS[record.category],
+    note: record.note,
+    storeAddress: record.storeAddress,
+    storeId: record.storeId,
+    storePubkey: record.storePubkey,
+    storeEventId: record.storeEventId,
+    productId: record.productId,
+    ts: record.ts,
   }
 }
 
@@ -668,10 +695,20 @@ export const api = {
           sort: options.sort ?? 'recent',
           near,
         })
+        .filter((entry) => {
+          const store = storeService.storeByAddress(entry.storeAddress)
+          return !store || !reportService.isProductBlocked(store, entry.product.id)
+        })
         .map(summarizeCatalogProduct)
     },
-    /** Category counts across all searchable products (optionally filtered by a search query). */
-    categories: (query = '') => storeService.catalogCategories(query),
+    /** Category counts across all visible searchable products (optionally filtered by a search query). */
+    categories: (query = '') =>
+      catalogCategories(
+        storeService.catalog({ query }).filter((entry) => {
+          const store = storeService.storeByAddress(entry.storeAddress)
+          return !store || !reportService.isProductBlocked(store, entry.product.id)
+        }),
+      ),
     payload: (address: string): StorePayload | null => {
       const store = storeService.storeByAddress(address)
       return store ? storeService.payloadFor(store) : null
@@ -821,6 +858,57 @@ export const api = {
       options: { name?: string; tracks?: JoinOptions['tracks'] } = {},
     ): Promise<SessionHandle> => new SessionHandle(await app.acceptRoomInvite(invite, options)),
     generatePassword: (length?: number): string => generateStrongPassword(length),
+  },
+
+  /** Community moderation: NIP-56 marketplace reports and hide rules for spam/unavailable/stale listings. */
+  reports: {
+    /** Reports from relays, optionally filtered by store address / product id (null = store-level). */
+    list: (filter: { storeAddress?: string; productId?: string | null } = {}) =>
+      reportService.reports.value
+        .filter((report) => {
+          if (filter.storeAddress && report.storeAddress !== filter.storeAddress) return false
+          if (filter.productId !== undefined && report.productId !== filter.productId) return false
+          return true
+        })
+        .map(summarizeMarketReport),
+    categories: () =>
+      REPORT_CATEGORIES.map((category) => ({
+        category,
+        label: REPORT_CATEGORY_LABELS[category],
+      })),
+    config: () => ({
+      reportThreshold: TIMINGS.reportThreshold,
+      staleDays: TIMINGS.reportStaleDays,
+    }),
+    /** Publish a signed kind-1984 report for a store (and optional productId). */
+    submit: async (
+      storeAddress: string,
+      options: { category: ReportCategory; productId?: string; note?: string },
+    ) => {
+      const store = storeService.storeByAddress(storeAddress)
+      if (!store) throw new Error('Store not found in the feed')
+      let product = null
+      if (options.productId) {
+        const payload = storeService.payloadFor(store)
+        if (!payload) throw new Error('Unlock this private store before reporting one of its products')
+        product = payload.products.find((entry) => entry.id === options.productId) ?? null
+        if (!product) throw new Error('Product not found in this store')
+      }
+      const record = await reportService.submitReport(store, product, options.category, options.note ?? '')
+      return summarizeMarketReport(record)
+    },
+    isStoreHidden: (storeAddress: string) => {
+      const store = storeService.storeByAddress(storeAddress)
+      return store ? reportService.isStoreHidden(store) : false
+    },
+    isProductHidden: (storeAddress: string, productId: string) => {
+      const store = storeService.storeByAddress(storeAddress)
+      return store ? reportService.isProductHidden(store, productId) : false
+    },
+    hiddenStores: () =>
+      storeService.stores.value.filter((store) => reportService.isStoreHidden(store)).map(summarizeStore),
+    reportCount: (storeAddress: string, productId: string | null = null) =>
+      reportService.reportCount(storeAddress, productId),
   },
 
   /** Self-custodial 2-of-2 Bitcoin escrow integrated with store orders. */

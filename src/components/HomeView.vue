@@ -19,6 +19,7 @@ import { app } from '../lib/app'
 import { groupOffersByRoom } from '../lib/offers'
 import { storeService } from '../lib/storeService'
 import { messengerService } from '../lib/messengerService'
+import { reportService } from '../lib/reportService'
 import { nostr } from '../lib/nostr'
 import { formatCoords } from '../lib/geo'
 import { formatBtc, formatFiat } from '../lib/fx'
@@ -32,14 +33,20 @@ const relayCount = computed(() => nostr.relays.value.length)
 const npub = computed(() => nostr.npub.value)
 const rooms = computed(() => groupOffersByRoom(app.feed.offers.value).filter((room) => !room.isPrivate))
 const stores = computed(() => storeService.stores.value)
-const catalog = computed(() => storeService.catalog())
+const visibleStores = computed(() => stores.value.filter((store) => !reportService.isStoreHidden(store)))
+const catalog = computed(() =>
+  storeService.catalog().filter((entry) => {
+    const store = storeService.storeByAddress(entry.storeAddress)
+    return !store || !reportService.isProductBlocked(store, entry.product.id)
+  }),
+)
 const recentProducts = computed(() => catalog.value.slice(0, 3))
 const unread = computed(() => messengerService.totalUnread())
 const contacts = computed(() => messengerService.contacts.value.length)
 const conversations = computed(() => messengerService.conversations().length)
 const cartCount = computed(() => storeService.cartItems().length)
 const locatedStores = computed(
-  () => stores.value.filter((store) => !!storeService.payloadFor(store)?.location).length,
+  () => visibleStores.value.filter((store) => !!storeService.payloadFor(store)?.location).length,
 )
 
 watch(
@@ -107,7 +114,7 @@ function roomHost(room: (typeof rooms.value)[number]): string {
           <span class="stat-chip"><Wifi :size="13" /> <strong>{{ relayCount }}</strong> relay{{ relayCount === 1 ? '' : 's' }}</span>
           <span class="stat-chip mono">#{{ hashtag }}</span>
           <span class="stat-chip"><Antenna :size="13" /> <strong>{{ rooms.length }}</strong> live P2P room{{ rooms.length === 1 ? '' : 's' }}</span>
-          <span class="stat-chip"><Store :size="13" /> <strong>{{ stores.length }}</strong> store{{ stores.length === 1 ? '' : 's' }}</span>
+          <span class="stat-chip"><Store :size="13" /> <strong>{{ visibleStores.length }}</strong> store{{ visibleStores.length === 1 ? '' : 's' }}</span>
           <span class="stat-chip"><Package :size="13" /> <strong>{{ catalog.length }}</strong> product{{ catalog.length === 1 ? '' : 's' }}</span>
         </div>
       </div>
@@ -163,7 +170,7 @@ function roomHost(room: (typeof rooms.value)[number]): string {
         <a class="hall-tab-card panel" href="#/stores" data-testid="home-tab-card" data-tab="stores">
           <span class="tab-icon cyan"><Store :size="21" /></span>
           <div class="tab-copy">
-            <h3>Stores <span class="tab-count">{{ stores.length }}</span></h3>
+            <h3>Stores <span class="tab-count">{{ visibleStores.length }}</span></h3>
             <p>Publish public or password-encrypted stores, OSM locations, product images and BTC payment details.</p>
           </div>
           <ArrowRight :size="16" class="tab-arrow" />
@@ -273,7 +280,7 @@ function roomHost(room: (typeof rooms.value)[number]): string {
     </section>
 
     <section class="home-stores container">
-      <div v-if="stores.length" class="preview-panel panel">
+      <div v-if="visibleStores.length" class="preview-panel panel">
         <div class="preview-head">
           <div>
             <h2><Store :size="17" /> Stores in the Hall</h2>
@@ -283,7 +290,7 @@ function roomHost(room: (typeof rooms.value)[number]): string {
         </div>
         <div class="store-strip">
           <a
-            v-for="store in stores.slice(0, 4)"
+            v-for="store in visibleStores.slice(0, 4)"
             :key="store.address"
             class="mini-store"
             :href="`#/stores?store=${encodeURIComponent(store.address)}`"

@@ -29,6 +29,7 @@ test.describe('API & protocol page + window.NostrWebRTC', () => {
       'delete-event',
       'store-event',
       'catalog',
+      'reports',
       'store-order-event',
       'escrow',
       'messenger-events',
@@ -54,6 +55,7 @@ test.describe('API & protocol page + window.NostrWebRTC', () => {
     await expect(page.locator('#kinds')).toContainText('30072')
     await expect(page.locator('#kinds')).toContainText('30073')
     await expect(page.locator('#kinds')).toContainText('1074')
+    await expect(page.locator('#kinds')).toContainText('1984')
     await expect(page.locator('#kinds')).toContainText('NIP-02')
     await expect(page.locator('#kinds')).toContainText('NIP-04')
     await expect(page.locator('#store-event')).toContainText('30070')
@@ -66,6 +68,13 @@ test.describe('API & protocol page + window.NostrWebRTC', () => {
     await expect(page.locator('#catalog')).toContainText('OpenStreetMap')
     await expect(page.locator('#catalog')).toContainText('stores.products')
     await expect(page.locator('#catalog')).toContainText('Haversine')
+    await expect(page.locator('#store-event')).toContainText('Edit product')
+    await expect(page.locator('#reports')).toContainText('kind 1984')
+    await expect(page.locator('#reports')).toContainText('NIP-56')
+    await expect(page.locator('#reports')).toContainText('seller_inactive')
+    await expect(page.locator('#reports')).toContainText('reportThreshold')
+    await expect(page.locator('#reports')).toContainText('staleDays')
+    await expect(page.locator('#reports')).toContainText('Report store')
     await expect(page.locator('#store-order-event')).toContainText('30072')
     await expect(page.locator('#store-order-event')).toContainText('Add to cart')
     await expect(page.locator('#store-order-event')).toContainText('self escrow')
@@ -88,6 +97,8 @@ test.describe('API & protocol page + window.NostrWebRTC', () => {
     await expect(page.locator('#payloads')).toContainText('live-location')
     await expect(page.locator('#payloads')).toContainText('category')
     await expect(page.locator('#payloads')).toContainText('location?')
+    await expect(page.locator('#payloads')).toContainText('MarketReportEvent')
+    await expect(page.locator('#payloads')).toContainText('seller_inactive')
     await expect(page.locator('#messenger-events')).toContainText('kind 3')
     await expect(page.locator('#invites')).toContainText('room-invite')
     await expect(page.locator('#invites')).toContainText('store-room')
@@ -114,6 +125,9 @@ test.describe('API & protocol page + window.NostrWebRTC', () => {
     await expect(page.locator('#api')).toContainText('location.start')
     await expect(page.locator('#api')).toContainText('sendLocation(location)')
     await expect(page.locator('#api')).toContainText('window.NostrHall')
+    await expect(page.locator('#api')).toContainText('reports.submit')
+    await expect(page.locator('#api')).toContainText('reports.isStoreHidden')
+    await expect(page.locator('#api')).toContainText('reports.hiddenStores')
     await expect(page.locator('#overview')).toContainText('Products')
     await expect(page.locator('#overview')).toContainText('live-location')
     await expect(page.locator('#encryption')).toContainText('AES-256-GCM')
@@ -168,6 +182,7 @@ test.describe('API & protocol page + window.NostrWebRTC', () => {
       DM: 4,
       ESCROW_CONTRACT: 30073,
       ESCROW_ACTION: 1074,
+      REPORT: 1984,
     })
 
     await page.locator('.console-btn', { hasText: 'room.current()' }).click()
@@ -204,6 +219,11 @@ test.describe('API & protocol page + window.NostrWebRTC', () => {
 
     await page.locator('.console-btn', { hasText: 'stores.products()' }).click()
     expect(JSON.parse(await out.innerText())).toEqual({ categories: [], products: [] })
+
+    await page.locator('.console-btn', { hasText: 'reports.list()' }).click()
+    const reportsConsole = JSON.parse(await out.innerText())
+    expect(reportsConsole).toMatchObject({ hiddenStores: [], reports: [] })
+    expect(reportsConsole.config).toEqual({ reportThreshold: 2, staleDays: 30 })
 
     // Creating a room through the API while on the docs page updates the console.
     const created = await page.evaluate(async () => {
