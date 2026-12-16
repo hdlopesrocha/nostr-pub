@@ -85,6 +85,16 @@ test.describe('Nostr Hall main page, OSM store location & product catalog', () =
 
     await expect(page.locator('.brand-text strong')).toHaveText('Nostr Hall')
     await expect(page).toHaveTitle(/Nostr Hall/)
+    // Shared descriptive emblem: top-bar brand mark + web favicon (hall, broadcast arcs, chat bubble, Bitcoin coin).
+    await expect(page.locator('.brand-mark svg')).toHaveCount(1)
+    await expect(page.locator('.brand-mark svg path[d="M43 26.2 Q54 19 65 26.2"]')).toHaveCount(1)
+    await expect(page.locator('link[rel="icon"]')).toHaveAttribute('href', /\/favicon\.svg$/)
+    const faviconResponse = await request.get('/favicon.svg')
+    expect(faviconResponse.ok()).toBe(true)
+    const faviconSvg = await faviconResponse.text()
+    expect(faviconSvg).toContain('M43 26.2 Q54 19 65 26.2')
+    expect(faviconSvg).toContain('M37.5 57 h16')
+    expect(faviconSvg).toContain('M65.8 58.7 v11.6')
     await expect(page.locator('.home-view')).toBeVisible()
     await expect(page.locator('.home-view .hero-title')).toContainText('Meet, chat & trade.')
     const navLabels = await page.locator('.nav-tab').allInnerTexts()

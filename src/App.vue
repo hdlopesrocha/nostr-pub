@@ -99,10 +99,43 @@ function openJoin(room: RoomGroup): void {
       <div class="container topbar-inner">
         <a class="brand" href="#/" aria-label="Nostr Hall home">
           <span class="brand-mark" aria-hidden="true">
-            <svg viewBox="0 0 32 32" width="22" height="22" fill="none">
-              <rect x="3" y="8" width="15" height="16" rx="4.5" stroke="currentColor" stroke-width="2.4" />
-              <path d="M20 13.2 29 8.5v15L20 18.8v-5.6Z" fill="currentColor" />
-              <circle cx="10.5" cy="16" r="3" fill="currentColor" />
+            <svg viewBox="0 0 108 108" width="36" height="36" fill="none">
+              <defs>
+                <linearGradient id="nh-bg" x1="0" y1="0" x2="108" y2="108" gradientUnits="userSpaceOnUse">
+                  <stop stop-color="#111b3d" />
+                  <stop offset="1" stop-color="#050914" />
+                </linearGradient>
+                <linearGradient id="nh-violet" x1="26" y1="39.5" x2="82" y2="50" gradientUnits="userSpaceOnUse">
+                  <stop stop-color="#c4b5fd" />
+                  <stop offset="1" stop-color="#7c5cff" />
+                </linearGradient>
+                <linearGradient id="nh-cyan" x1="32.5" y1="57" x2="58.5" y2="77" gradientUnits="userSpaceOnUse">
+                  <stop stop-color="#67e8f9" />
+                  <stop offset="1" stop-color="#06b6d4" />
+                </linearGradient>
+                <linearGradient id="nh-amber" x1="59" y1="54.5" x2="79" y2="74.5" gradientUnits="userSpaceOnUse">
+                  <stop stop-color="#fde68a" />
+                  <stop offset="1" stop-color="#f59e0b" />
+                </linearGradient>
+              </defs>
+              <rect width="108" height="108" rx="24" fill="url(#nh-bg)" />
+              <!-- P2P / Nostr broadcast arcs + beacon -->
+              <path d="M43 26.2 Q54 19 65 26.2" stroke="#22d3ee" stroke-width="4" stroke-linecap="round" opacity="0.55" />
+              <path d="M48 30.5 Q54 26 60 30.5" stroke="#22d3ee" stroke-width="4" stroke-linecap="round" opacity="0.9" />
+              <circle cx="54" cy="34" r="2.5" fill="#fbbf24" />
+              <!-- Hall roof + body -->
+              <path d="M26 50 L54 39.5 L82 50" stroke="url(#nh-violet)" stroke-width="6.4" stroke-linecap="round" stroke-linejoin="round" />
+              <rect x="30" y="49.5" width="49" height="33" rx="9.5" fill="#0b1226" stroke="#7c5cff" stroke-width="4" />
+              <!-- Chat bubble: Messenger + P2P room chat -->
+              <path d="M37.5 57 h16 a5 5 0 0 1 5 5 v5.5 a5 5 0 0 1 -5 5 h-8.5 l-5 4.5 v-4.5 h-2.5 a5 5 0 0 1 -5 -5 v-5.5 a5 5 0 0 1 5 -5 z" fill="url(#nh-cyan)" />
+              <circle cx="41.5" cy="64.5" r="1.65" fill="#071021" />
+              <circle cx="47" cy="64.5" r="1.65" fill="#071021" />
+              <circle cx="52.5" cy="64.5" r="1.65" fill="#071021" />
+              <!-- Bitcoin coin: marketplace + escrow -->
+              <circle cx="69" cy="64.5" r="10" fill="url(#nh-amber)" stroke="#071021" stroke-width="2" />
+              <path d="M65.8 58.7 v11.6 M65.8 58.7 h4 a2.5 2.5 0 0 1 0 5 h-4 M65.8 63.7 h4.6 a2.65 2.65 0 0 1 0 5.3 h-4.6 M67.9 56.7 v2 M67.9 69.1 v2.2" stroke="#071021" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" />
+              <!-- Hall threshold -->
+              <path d="M39 84 H69" stroke="#22d3ee" stroke-width="4" stroke-linecap="round" />
             </svg>
           </span>
           <span class="brand-text">
@@ -246,10 +279,16 @@ function openJoin(room: RoomGroup): void {
   justify-content: center;
   width: 36px;
   height: 36px;
+  flex: none;
   border-radius: 11px;
-  background: linear-gradient(135deg, rgba(139, 124, 255, 0.9), rgba(34, 211, 238, 0.85));
-  color: #07101f;
-  box-shadow: 0 8px 22px rgba(102, 126, 255, 0.3);
+  overflow: hidden;
+  background: #071021;
+  box-shadow: 0 8px 22px rgba(102, 126, 255, 0.3), inset 0 0 0 1px rgba(167, 139, 250, 0.3);
+}
+.brand-mark svg {
+  display: block;
+  width: 100%;
+  height: 100%;
 }
 .brand-text {
   display: flex;

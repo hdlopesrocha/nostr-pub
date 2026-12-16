@@ -52,6 +52,7 @@ import android.webkit.WebSettings;
 import android.webkit.WebView;
 import android.webkit.WebViewClient;
 import android.widget.FrameLayout;
+import android.widget.ImageView;
 import android.widget.LinearLayout;
 import android.widget.ProgressBar;
 import android.widget.TextView;
@@ -278,14 +279,12 @@ public class MainActivity extends Activity {
         box.setOrientation(LinearLayout.VERTICAL);
         box.setGravity(Gravity.CENTER_HORIZONTAL);
 
-        TextView mark = new TextView(this);
-        mark.setText("N");
-        mark.setTextColor(Color.parseColor("#07101F"));
-        mark.setTextSize(TypedValue.COMPLEX_UNIT_SP, 34);
-        mark.setTypeface(Typeface.create("sans-serif", Typeface.BOLD));
-        mark.setGravity(Gravity.CENTER);
-        mark.setBackgroundColor(Color.TRANSPARENT);
-        box.addView(mark);
+        ImageView mark = new ImageView(this);
+        mark.setImageResource(R.drawable.ic_nostr_hall);
+        mark.setContentDescription("Nostr Hall emblem");
+        mark.setScaleType(ImageView.ScaleType.FIT_CENTER);
+        LinearLayout.LayoutParams markLp = new LinearLayout.LayoutParams(dp(84), dp(84));
+        box.addView(mark, markLp);
 
         TextView title = new TextView(this);
         title.setText("Nostr Hall");

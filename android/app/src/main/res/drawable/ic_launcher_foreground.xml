@@ -1,25 +1,81 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  Nostr Hall emblem: a hall/roof for the app, P2P/Nostr broadcast arcs,
+  a chat bubble for Messenger/P2P rooms and a Bitcoin coin for the
+  marketplace + self-custodial escrow.
+-->
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
     android:width="108dp"
     android:height="108dp"
     android:viewportWidth="108"
     android:viewportHeight="108">
-    <!-- Portal ring -->
+    <!-- Outer P2P / Nostr broadcast arc -->
     <path
-        android:pathData="M54,26 a28,28 0 1,0 0,56 a28,28 0 1,0 0,-56"
+        android:pathData="M43,26.2 Q54,19 65,26.2"
         android:fillColor="#00000000"
         android:strokeColor="#22D3EE"
         android:strokeWidth="4"
-        android:strokeAlpha="0.9" />
-    <!-- Stylized N / hall gateway -->
+        android:strokeLineCap="round"
+        android:strokeAlpha="0.55" />
+    <!-- Inner broadcast arc -->
     <path
-        android:pathData="M37,72 L37,36 L71,72 L71,36"
+        android:pathData="M48,30.5 Q54,26 60,30.5"
         android:fillColor="#00000000"
-        android:strokeColor="#C4B5FD"
-        android:strokeWidth="8"
+        android:strokeColor="#22D3EE"
+        android:strokeWidth="4"
+        android:strokeLineCap="round"
+        android:strokeAlpha="0.9" />
+    <!-- Broadcast beacon / keystone -->
+    <path
+        android:pathData="M51.5,34 a2.5,2.5 0 1,0 5,0 a2.5,2.5 0 1,0 -5,0 z"
+        android:fillColor="#FBBF24" />
+    <!-- Hall roof -->
+    <path
+        android:pathData="M26,50 L54,39.5 L82,50"
+        android:fillColor="#00000000"
+        android:strokeColor="#A78BFA"
+        android:strokeWidth="6.4"
         android:strokeLineCap="round"
         android:strokeLineJoin="round" />
-    <!-- Signal dot -->
+    <!-- Hall body outline -->
     <path
-        android:pathData="M75,31 a4,4 0 1,0 8,0 a4,4 0 1,0 -8,0"
-        android:fillColor="#FBBF24" />
+        android:pathData="M39.5,49.5 h30 a9.5,9.5 0 0 1 9.5,9.5 v14 a9.5,9.5 0 0 1 -9.5,9.5 h-30 a9.5,9.5 0 0 1 -9.5,-9.5 v-14 a9.5,9.5 0 0 1 9.5,-9.5 z"
+        android:fillColor="#0B1226"
+        android:strokeColor="#7C5CFF"
+        android:strokeWidth="4"
+        android:strokeLineJoin="round" />
+    <!-- Chat bubble: Messenger + P2P room chat -->
+    <path
+        android:pathData="M37.5,57 h16 a5,5 0 0 1 5,5 v5.5 a5,5 0 0 1 -5,5 h-8.5 l-5,4.5 v-4.5 h-2.5 a5,5 0 0 1 -5,-5 v-5.5 a5,5 0 0 1 5,-5 z"
+        android:fillColor="#22D3EE" />
+    <path
+        android:pathData="M39.85,64.5 a1.65,1.65 0 1,0 3.3,0 a1.65,1.65 0 1,0 -3.3,0 z"
+        android:fillColor="#071021" />
+    <path
+        android:pathData="M45.35,64.5 a1.65,1.65 0 1,0 3.3,0 a1.65,1.65 0 1,0 -3.3,0 z"
+        android:fillColor="#071021" />
+    <path
+        android:pathData="M50.85,64.5 a1.65,1.65 0 1,0 3.3,0 a1.65,1.65 0 1,0 -3.3,0 z"
+        android:fillColor="#071021" />
+    <!-- Bitcoin coin: stores, product catalog, escrow -->
+    <path
+        android:pathData="M59,64.5 a10,10 0 1,0 20,0 a10,10 0 1,0 -20,0 z"
+        android:fillColor="#FBBF24"
+        android:strokeColor="#071021"
+        android:strokeWidth="2" />
+    <!-- Bitcoin B glyph -->
+    <path
+        android:pathData="M65.8,58.7 v11.6 M65.8,58.7 h4 a2.5,2.5 0 0 1 0,5 h-4 M65.8,63.7 h4.6 a2.65,2.65 0 0 1 0,5.3 h-4.6 M67.9,56.7 v2 M67.9,69.1 v2.2"
+        android:fillColor="#00000000"
+        android:strokeColor="#071021"
+        android:strokeWidth="1.75"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round" />
+    <!-- Hall threshold -->
+    <path
+        android:pathData="M39,84 H69"
+        android:fillColor="#00000000"
+        android:strokeColor="#22D3EE"
+        android:strokeWidth="4"
+        android:strokeLineCap="round" />
 </vector>

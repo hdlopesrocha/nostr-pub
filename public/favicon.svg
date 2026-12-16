@@ -1,12 +1,38 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" fill="none">
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 108 108" fill="none">
   <defs>
-    <linearGradient id="g" x1="6" y1="6" x2="58" y2="58" gradientUnits="userSpaceOnUse">
-      <stop stop-color="#a78bfa"/>
-      <stop offset="1" stop-color="#22d3ee"/>
+    <linearGradient id="bg" x1="0" y1="0" x2="108" y2="108" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#111b3d"/>
+      <stop offset="1" stop-color="#050914"/>
+    </linearGradient>
+    <linearGradient id="violet" x1="26" y1="39.5" x2="82" y2="50" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#c4b5fd"/>
+      <stop offset="1" stop-color="#7c5cff"/>
+    </linearGradient>
+    <linearGradient id="cyan" x1="32.5" y1="57" x2="58.5" y2="77" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#67e8f9"/>
+      <stop offset="1" stop-color="#06b6d4"/>
+    </linearGradient>
+    <linearGradient id="amber" x1="59" y1="54.5" x2="79" y2="74.5" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#fde68a"/>
+      <stop offset="1" stop-color="#f59e0b"/>
     </linearGradient>
   </defs>
-  <rect width="64" height="64" rx="16" fill="#0b0f1a"/>
-  <rect x="10" y="18" width="28" height="28" rx="7" stroke="url(#g)" stroke-width="4"/>
-  <path d="M40 26.5 54 19v26L40 37.5v-11Z" fill="url(#g)"/>
-  <circle cx="24" cy="32" r="5" fill="url(#g)"/>
+  <rect width="108" height="108" rx="24" fill="url(#bg)"/>
+  <!-- P2P / Nostr broadcast arcs + beacon -->
+  <path d="M43 26.2 Q54 19 65 26.2" stroke="#22d3ee" stroke-width="4" stroke-linecap="round" opacity="0.55"/>
+  <path d="M48 30.5 Q54 26 60 30.5" stroke="#22d3ee" stroke-width="4" stroke-linecap="round" opacity="0.9"/>
+  <circle cx="54" cy="34" r="2.5" fill="#fbbf24"/>
+  <!-- Hall roof + body -->
+  <path d="M26 50 L54 39.5 L82 50" stroke="url(#violet)" stroke-width="6.4" stroke-linecap="round" stroke-linejoin="round"/>
+  <rect x="30" y="49.5" width="49" height="33" rx="9.5" fill="#0b1226" stroke="#7c5cff" stroke-width="4"/>
+  <!-- Chat bubble: Messenger + P2P room chat -->
+  <path d="M37.5 57 h16 a5 5 0 0 1 5 5 v5.5 a5 5 0 0 1 -5 5 h-8.5 l-5 4.5 v-4.5 h-2.5 a5 5 0 0 1 -5 -5 v-5.5 a5 5 0 0 1 5 -5 z" fill="url(#cyan)"/>
+  <circle cx="41.5" cy="64.5" r="1.65" fill="#071021"/>
+  <circle cx="47" cy="64.5" r="1.65" fill="#071021"/>
+  <circle cx="52.5" cy="64.5" r="1.65" fill="#071021"/>
+  <!-- Bitcoin coin: marketplace + escrow -->
+  <circle cx="69" cy="64.5" r="10" fill="url(#amber)" stroke="#071021" stroke-width="2"/>
+  <path d="M65.8 58.7 v11.6 M65.8 58.7 h4 a2.5 2.5 0 0 1 0 5 h-4 M65.8 63.7 h4.6 a2.65 2.65 0 0 1 0 5.3 h-4.6 M67.9 56.7 v2 M67.9 69.1 v2.2" stroke="#071021" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"/>
+  <!-- Hall threshold -->
+  <path d="M39 84 H69" stroke="#22d3ee" stroke-width="4" stroke-linecap="round"/>
 </svg>

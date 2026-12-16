@@ -139,6 +139,9 @@ test.describe('API & protocol page + window.NostrWebRTC', () => {
     await expect(page.locator('#android')).toContainText('NostrHall-android.apk')
     await expect(page.locator('#android')).toContainText('GitHub Releases')
     await expect(page.locator('#android')).toContainText('never from GitHub Pages')
+    await expect(page.locator('#android')).toContainText('Nostr Hall emblem')
+    await expect(page.locator('#android')).toContainText('Bitcoin coin (stores, product catalog + self-custodial escrow)')
+    await expect(page.locator('#android')).toContainText('broadcast arcs')
     const appVersion = await page.evaluate(() => window.NostrHall.version)
     await expect(page.locator('#android a', { hasText: 'NostrHall-android.apk' })).toHaveAttribute(
       'href',

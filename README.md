@@ -29,7 +29,9 @@ API calls.
 - **Native Android app (APK download)** — a signed Android 8.0+ app wraps the complete web app in a
   hardware-accelerated Chromium WebView served from a secure local origin, with native camera/microphone/geolocation
   permission bridges, Android document picker for uploads, chunked Downloads saving for guest file transfers, external
-  link handling, back navigation, adaptive launcher icon and splash screen. The main page has a **Download Android
+  link handling, back navigation, and a descriptive adaptive launcher icon + splash screen (hall under P2P/Nostr
+  broadcast arcs with a chat bubble and a Bitcoin coin). The web app uses the same emblem as its favicon and top-bar
+  brand mark. The main page has a **Download Android
   APK** button, the top bar has an **APK** button and the footer links to the APK. APKs are downloaded only from
   GitHub Release assets in the repository (never GitHub Pages): the buttons point to the version-pinned
   `https://github.com/hdlopesrocha/nostr-webrtc/releases/download/vX.Y.Z/NostrHall-android.apk`
@@ -523,7 +525,8 @@ The Android project lives in [`android/`](android/) (pure Android framework Java
   app origin); `onShowFileChooser` for product/host file uploads; `DownloadListener` + `window.NostrHallAndroid`
   chunked download bridge (`beginDownload / appendDownloadChunk / finishDownload / abortDownload / getDeviceInfo`)
   used automatically by `triggerBrowserDownload()` for guest file downloads; external links open in the system
-  browser; hardware Back navigates WebView history; dark system bars, adaptive icon and branded loading screen.
+  browser; hardware Back navigates WebView history; dark system bars, and the adaptive Nostr Hall emblem icon +
+  branded splash screen (shared with the web favicon and top-bar mark).
 - **Incoming call alerts:** `showIncomingCall(callId, callerName, media)` / `cancelIncomingCall(callId)` bridge calls
   from the call watcher drive a high-importance `nostr_hall_calls` notification with **Decline** / **Accept** action
   buttons, looping audible ringtone + vibration, and a `fullScreenIntent` over the lock screen. Ringing plays
