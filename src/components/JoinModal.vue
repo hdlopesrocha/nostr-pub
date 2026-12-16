@@ -1,0 +1,247 @@
+<script setup lang="ts">
+import { computed, reactive, ref } from 'vue'
+import {
+  CircleX,
+  Eye,
+  EyeOff,
+  Globe,
+  KeyRound,
+  LoaderCircle,
+  LockKeyhole,
+  LogIn,
+  MessageSquare,
+  Mic,
+  Radio,
+  Repeat,
+  UserRound,
+  Video,
+  Waypoints,
+} from '@lucide/vue'
+import BaseModal from './BaseModal.vue'
+import { app } from '../lib/app'
+import { LS_KEYS, loadStoredName, store } from '../lib/nostr'
+import { MODE_LABELS, type OfferSummary, type RoomMode } from '../lib/types'
+import { describeError } from '../lib/ui'
+
+const props = defineProps<{ offer: OfferSummary }>()
+const emit = defineEmits<{ (e: 'close'): void }>()
+
+const form = reactive({
+  name: loadStoredName(LS_KEYS.guestName, 'Guest'),
+  password: '',
+  mic: true,
+  cam: true,
+  screen: false,
+})
+const showPassword = ref(false)
+const submitting = ref(false)
+const error = ref('')
+
+const modeIcon: Record<RoomMode, unknown> = {
+  duplex: Repeat,
+  broadcast: Radio,
+  relay: Waypoints,
+}
+
+const isPrivate = computed(() => props.offer.isPrivate)
+const noMedia = computed(() => !!props.offer.caps && !props.offer.caps.audio && !props.offer.caps.video)
+const noData = computed(() => !!props.offer.caps && !props.offer.caps.data)
+const modeLabel = computed(() => (props.offer.mode ? MODE_LABELS[props.offer.mode] : 'Encrypted room'))
+
+const sendNote = computed(() => {
+  if (isPrivate.value) return 'Media options only apply if the room lets guests send after unlocking.'
+  if (props.offer.mode === 'broadcast') return 'Send-only room — you will receive the host’s media, chat and shared files.'
+  if (noMedia.value) return 'Data-only room — chat with the host and download shared files, no audio or video.'
+  if (noData.value) return 'Media-only room — chat and file sharing are disabled.'
+  return 'You can change these later. Your answer is published to Nostr and deleted once connected.'
+})
+
+const canPickMic = computed(() => isPrivate.value || !!props.offer.caps?.audio)
+const canPickVideo = computed(() => isPrivate.value || !!props.offer.caps?.video)
+const showSendOptions = computed(
+  () => isPrivate.value || (props.offer.mode !== 'broadcast' && (!!props.offer.caps?.audio || !!props.offer.caps?.video)),
+)
+
+async function submit(): Promise<void> {
+  if (submitting.value) return
+  error.value = ''
+  if (isPrivate.value && !form.password) {
+    error.value = 'Enter the room password to decrypt this offer.'
+    return
+  }
+  const name = form.name.trim().slice(0, 32) || 'Guest'
+  submitting.value = true
+  try {
+    store(LS_KEYS.guestName, name)
+    await app.joinOffer(props.offer.offerId, {
+      name,
+      password: isPrivate.value ? form.password : undefined,
+      tracks: { mic: form.mic, cam: form.cam, screen: form.screen },
+    })
+    emit('close')
+  } catch (err) {
+    const e = err as { name?: string; message?: string }
+    error.value =
+      e?.name === 'WrongPasswordError'
+        ? 'Wrong password — the offer could not be decrypted. Check the password and try again.'
+        : describeError(err)
+  } finally {
+    submitting.value = false
+  }
+}
+</script>
+
+<template>
+  <BaseModal
+    :title="isPrivate ? 'Join private room' : `Join “${offer.title}”`"
+    :subtitle="isPrivate ? 'This offer is password encrypted. Enter the password to unlock it.' : 'An answer will be published to Nostr and consumed by the host.'"
+    :close-disabled="submitting"
+    @close="emit('close')"
+  >
+    <div class="offer-summary">
+      <div class="summary-row">
+        <span class="badge badge-violet badge-lg">
+          <component :is="isPrivate ? LockKeyhole : (offer.mode ? modeIcon[offer.mode] : Globe)" :size="13" />
+          {{ modeLabel }}
+        </span>
+        <span v-if="isPrivate" class="badge badge-amber badge-lg"><LockKeyhole :size="12" /> Encrypted</span>
+        <span v-else class="badge badge-cyan badge-lg"><Globe :size="12" /> Public</span>
+        <template v-if="!isPrivate && offer.caps">
+          <span v-if="offer.caps.video" class="badge badge-lg"><Video :size="12" /> Video</span>
+          <span v-if="offer.caps.audio" class="badge badge-lg"><Mic :size="12" /> Audio</span>
+          <span v-if="offer.caps.data" class="badge badge-lg"><MessageSquare :size="12" /> Data</span>
+        </template>
+      </div>
+      <div class="host-line">
+        <UserRound :size="14" />
+        <span>Hosted by <strong>{{ isPrivate ? 'encrypted host' : offer.hostName || 'Host' }}</strong></span>
+        <span class="mono host-npub">{{ offer.npub.slice(0, 14) }}…{{ offer.npub.slice(-6) }}</span>
+      </div>
+    </div>
+
+    <div v-if="isPrivate" class="field">
+      <label class="field-label" for="join-password"><span>Room password</span></label>
+      <div class="input-wrap">
+        <input
+          id="join-password"
+          v-model="form.password"
+          class="input"
+          :type="showPassword ? 'text' : 'password'"
+          placeholder="Enter password"
+          autocomplete="off"
+          autofocus
+          @keydown.enter="submit"
+        />
+        <button
+          type="button"
+          class="input-addon"
+          :aria-label="showPassword ? 'Hide password' : 'Show password'"
+          @click="showPassword = !showPassword"
+        >
+          <component :is="showPassword ? EyeOff : Eye" :size="16" />
+        </button>
+      </div>
+      <span class="field-hint">The password decrypts the offer locally. It is never sent anywhere.</span>
+    </div>
+
+    <label class="field">
+      <span class="field-label">Your display name</span>
+      <input v-model="form.name" class="input" maxlength="32" placeholder="Guest" />
+    </label>
+
+    <div v-if="showSendOptions" class="send-box">
+      <div class="send-title"><KeyRound :size="14" /> What do you want to send?</div>
+      <div class="chips-row">
+        <label v-if="canPickMic" class="check-chip">
+          <input v-model="form.mic" type="checkbox" />
+          <Mic :size="15" /> Microphone
+        </label>
+        <label v-if="canPickVideo" class="check-chip">
+          <input v-model="form.cam" type="checkbox" />
+          <Video :size="15" /> Camera
+        </label>
+        <label v-if="canPickVideo" class="check-chip">
+          <input v-model="form.screen" type="checkbox" />
+          <Video :size="15" /> Screen
+        </label>
+      </div>
+      <p class="field-hint">{{ sendNote }}</p>
+    </div>
+    <div v-else class="banner banner-info">
+      <component :is="offer.mode === 'broadcast' ? Radio : MessageSquare" :size="16" />
+      <span>{{ sendNote }}</span>
+    </div>
+
+    <div v-if="error" class="banner banner-error">
+      <CircleX :size="16" />
+      <span>{{ error }}</span>
+    </div>
+
+    <template #footer>
+      <button type="button" class="btn btn-ghost" :disabled="submitting" @click="emit('close')">Cancel</button>
+      <button type="button" class="btn btn-primary" :disabled="submitting" @click="submit">
+        <LoaderCircle v-if="submitting" :size="16" class="spin" />
+        <LogIn v-else :size="16" />
+        <span>{{ submitting ? 'Unlocking & answering…' : 'Join room' }}</span>
+      </button>
+    </template>
+  </BaseModal>
+</template>
+
+<style scoped>
+.offer-summary {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 13px 14px;
+  border-radius: 14px;
+  border: 1px solid var(--border);
+  background: rgba(255, 255, 255, 0.03);
+}
+.summary-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 7px;
+}
+.host-line {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 7px;
+  font-size: 12.5px;
+  color: var(--muted);
+}
+.host-line strong {
+  color: var(--text-soft);
+  font-weight: 600;
+}
+.host-npub {
+  font-size: 11px;
+  color: var(--faint);
+}
+.send-box {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 13px 14px;
+  border-radius: 14px;
+  border: 1px solid var(--border);
+  background: rgba(255, 255, 255, 0.025);
+}
+.send-title {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--text-soft);
+}
+.chips-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.send-box .field-hint {
+  margin: 0;
+}
+</style>
