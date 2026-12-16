@@ -616,6 +616,12 @@ export class GuestSession extends Emitter<GuestSessionEvents> {
       window.clearTimeout(this.answerTimer)
       this.answerTimer = null
     }
+    // Close our competing peer connection immediately, before waiting for the
+    // replacement offer. The host waits a brief grace period after consuming the
+    // winning answer before starting ICE/DTLS; if our losing attempt stays alive
+    // during that window both peers can answer the same offer's ICE credentials
+    // and stall the winner's DTLS handshake.
+    this.closeTransport()
     this.nostr.log(
       'warn',
       'session',

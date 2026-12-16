@@ -215,6 +215,7 @@ export class HostRoom extends Emitter<HostRoomEvents> {
   private retryTimer: number | null = null
   private slotSeq = 0
   private lastSlotEventSec = 0
+  private lastRejectSignalSec = 0
   private closed = false
   private warnedNoRelays = false
 
@@ -691,20 +692,33 @@ export class HostRoom extends Emitter<HostRoomEvents> {
   /** Notify a guest via an ephemeral p-tagged signal that its chosen slot is gone. */
   private async rejectAnswer(guestPubkey: string, offerId: string, reason: 'taken' | 'unavailable'): Promise<void> {
     if (this.closed) return
-    try {
-      const payload: AnswerRejectedPayload = { v: 1, type: 'answer-rejected', offerId, reason }
-      const template = await buildSignalTemplate(payload, {
-        isPrivate: this.state.isPrivate,
-        password: this.password,
-        recipient: guestPubkey,
-        hashtag: this.hashtag,
-      })
+    const payload: AnswerRejectedPayload = { v: 1, type: 'answer-rejected', offerId, reason }
+    const send = async (): Promise<void> => {
       if (this.closed) return
-      const event = this.nostr.sign(template)
-      await this.nostr.publishSigned(event, `answer-rejected→${guestPubkey.slice(0, 8)}`)
-    } catch (err) {
-      this.nostr.log('warn', 'room', `Could not notify guest about a rejected answer: ${describeError(err)}`)
+      try {
+        // Fresh created_at guarantees a fresh event id (relays dedupe ephemeral events by id).
+        const createdAt = Math.max(nowSec(), this.lastRejectSignalSec + 1)
+        this.lastRejectSignalSec = createdAt
+        const template = await buildSignalTemplate(payload, {
+          isPrivate: this.state.isPrivate,
+          password: this.password,
+          recipient: guestPubkey,
+          hashtag: this.hashtag,
+          createdAt,
+        })
+        if (this.closed) return
+        const event = this.nostr.sign(template)
+        await this.nostr.publishSigned(event, `answer-rejected→${guestPubkey.slice(0, 8)}`)
+      } catch (err) {
+        this.nostr.log('warn', 'room', `Could not notify guest about a rejected answer: ${describeError(err)}`)
+      }
     }
+    await send()
+    // Ephemeral signals are best-effort: repeat once shortly after so a guest whose
+    // signal subscription was still settling cannot get stuck waiting for the host.
+    window.setTimeout(() => {
+      if (!this.closed) void send()
+    }, 350)
   }
 
   private async attachPeerFromSlot(slot: PoolSlot, answerEvent: Event, payload: AnswerPayload): Promise<void> {
