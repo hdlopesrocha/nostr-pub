@@ -1,0 +1,420 @@
+import { expect, test } from '@playwright/test'
+import { FAST, newClient, relayEvents, resetRelay } from './helpers'
+
+test.describe('API & protocol page + window.NostrWebRTC', () => {
+  test('docs page renders the protocol, keeps #/api while navigating sections, and console calls the real API', async ({
+    browser,
+    request,
+  }) => {
+    await resetRelay(request)
+    const client = await newClient(browser)
+    const page = client.page
+
+    await page.goto(`/${FAST}#/api`)
+    await page.waitForSelector('.docs-hero')
+    await expect(page.locator('.docs-hero h1')).toContainText('Nostr WebRTC protocol')
+    await expect(page.locator('.docs-hero')).toContainText('window.NostrWebRTC')
+
+    // All documented sections exist and mention the real event kinds.
+    for (const id of [
+      'overview',
+      'quickstart',
+      'api',
+      'console',
+      'kinds',
+      'filters',
+      'offer-event',
+      'answer-event',
+      'signal-event',
+      'delete-event',
+      'payloads',
+      'encryption',
+      'flow',
+      'modes',
+      'media',
+      'interop',
+    ]) {
+      await expect(page.locator(`#${id}`)).toHaveCount(1)
+    }
+    await expect(page.locator('#kinds')).toContainText('30069')
+    await expect(page.locator('#kinds')).toContainText('1069')
+    await expect(page.locator('#kinds')).toContainText('20069')
+    await expect(page.locator('#encryption')).toContainText('AES-256-GCM')
+    await expect(page.locator('#encryption')).toContainText('PBKDF2')
+    await expect(page.locator('#media')).toContainText('File sharing: list first, transfer on request')
+    await expect(page.locator('#media')).toContainText('file-request')
+    await expect(page.locator('#offer-event')).toContainText('kind 30069')
+    await expect(page.locator('#answer-event')).toContainText('kind 1069')
+    await expect(page.locator('#signal-event')).toContainText('kind 20069')
+
+    // In-page TOC navigation scrolls without leaving the docs route.
+    const urlBefore = page.url()
+    expect(urlBefore).toContain('#/api')
+    await page.locator('.toc-link', { hasText: 'Encryption' }).click()
+    await page.waitForTimeout(500)
+    expect(page.url()).toContain('#/api')
+    await expect(page.locator('.docs-hero h1')).toBeVisible()
+
+    // Live console: queries execute against the running app.
+    const out = page.locator('.console-out')
+    await page.locator('.console-btn', { hasText: 'identity' }).click()
+    const identity = JSON.parse(await out.innerText())
+    expect(identity.npub).toMatch(/^npub1/)
+    expect(identity.publicKey).toMatch(/^[0-9a-f]{64}$/)
+
+    await page.locator('.console-btn', { hasText: 'config.get()' }).click()
+    const config = JSON.parse(await out.innerText())
+    expect(config.relays).toEqual(['ws://127.0.0.1:7777'])
+    expect(config.hashtag).toBe('nostr-webrtc')
+    expect(Array.isArray(config.iceServers)).toBe(true)
+
+    await page.locator('.console-btn', { hasText: 'offers.list()' }).click()
+    expect(JSON.parse(await out.innerText())).toEqual([])
+
+    await page.locator('.console-btn', { hasText: 'kinds + protocol' }).click()
+    const kinds = JSON.parse(await out.innerText())
+    expect(kinds.protocol).toBe('nostr-webrtc/1')
+    expect(kinds.kinds).toEqual({ OFFER: 30069, ANSWER: 1069, SIGNAL: 20069, DELETE: 5 })
+
+    await page.locator('.console-btn', { hasText: 'room.current()' }).click()
+    expect(await out.innerText()).toContain('No active hosted room')
+
+    await page.locator('.console-btn', { hasText: 'filesystem' }).click()
+    expect(await out.innerText()).toContain('No active hosted room')
+
+    // Creating a room through the API while on the docs page updates the console.
+    const created = await page.evaluate(async () => {
+      const room = await window.NostrWebRTC.room.create({
+        title: 'Docs demo',
+        mode: 'relay',
+        caps: { audio: true, video: true },
+        isPrivate: false,
+        poolSize: 2,
+        hostName: 'Alice',
+      })
+      ;(window as unknown as { __room: typeof room }).__room = room
+      return room.snapshot()
+    })
+    expect(created.openOffers).toBe(2)
+    expect(created.title).toBe('Docs demo')
+    await expect(page.locator('.live-pill')).toContainText('Hosting', { timeout: 10_000 })
+
+    await page.locator('.console-btn', { hasText: 'offers.list()' }).click()
+    await expect.poll(() => out.innerText()).toContain('Docs demo')
+    const offers = JSON.parse(await out.innerText())
+    expect(offers.length).toBe(2)
+
+    await page.locator('.console-btn', { hasText: 'room.current()' }).click()
+    const roomSnap = JSON.parse(await out.innerText())
+    expect(roomSnap.mode).toBe('relay')
+    expect(roomSnap.openOffers).toBe(2)
+    expect(roomSnap.filesystem.limitBytes).toBe(2 * 1024 * 1024)
+
+    await page.locator('.console-btn', { hasText: 'filesystem' }).click()
+    const fsSnap = JSON.parse(await out.innerText())
+    expect(fsSnap).toHaveProperty('nodes')
+    expect(fsSnap).toHaveProperty('sharedNodes')
+    expect(fsSnap.limitBytes).toBe(2 * 1024 * 1024)
+
+    // Activity log shows relay traffic.
+    await expect(page.locator('.log-list')).toContainText('Subscribing to #nostr-webrtc')
+
+    await page.evaluate(async () => {
+      await (window as unknown as { __room: { close(): Promise<void> } }).__room.close()
+    })
+    await expect.poll(async () => (await relayEvents(request, 30069)).length, { timeout: 15_000 }).toBe(0)
+    await client.context.close()
+  })
+
+  test('window.NostrWebRTC drives a full session: create, join, share, chat, cleanup, persistence, import and hashtag isolation', async ({
+    browser,
+    request,
+  }) => {
+    await resetRelay(request)
+    const host = await newClient(browser)
+    const guest = await newClient(browser)
+    const observer = await newClient(browser)
+
+    const hostNpub = await host.page.evaluate(() => window.NostrWebRTC.identity.getNpub())
+    const guestNpub = await guest.page.evaluate(() => window.NostrWebRTC.identity.getNpub())
+    const guestNsec = await guest.page.evaluate(() => window.NostrWebRTC.identity.exportNsec())
+    expect(hostNpub).toMatch(/^npub1/)
+    expect(guestNpub).not.toBe(hostNpub)
+    expect(guestNsec).toMatch(/^nsec1/)
+
+    // Host creates a room via the API.
+    const created = await host.page.evaluate(async () => {
+      const nw = window.NostrWebRTC
+      const room = await nw.room.create({
+        title: 'API room',
+        mode: 'duplex',
+        caps: { audio: true, video: true },
+        isPrivate: false,
+        poolSize: 2,
+        hostName: 'Alice',
+      })
+      ;(window as unknown as { __room: typeof room }).__room = room
+      return {
+        snapshot: room.snapshot(),
+        mine: nw.offers.list().filter((o) => o.isMine && o.title === 'API room').length,
+        currentRoomId: nw.room.current()?.roomId,
+      }
+    })
+    expect(created.mine).toBe(2)
+    expect(created.snapshot.openOffers).toBe(2)
+    expect(created.currentRoomId).toBe(created.snapshot.roomId)
+    await expect(host.page.locator('.ws-title')).toHaveText('API room', { timeout: 15_000 })
+
+    // Guest waits for the offer to appear in the live feed and joins via the API.
+    await expect
+      .poll(
+        async () =>
+          await guest.page.evaluate(
+            () => window.NostrWebRTC.offers.list().filter((o) => o.title === 'API room').length,
+          ),
+        { timeout: 25_000 },
+      )
+      .toBe(2)
+    const joined = await guest.page.evaluate(async () => {
+      const nw = window.NostrWebRTC
+      const offer = nw.offers.list().find((o) => o.title === 'API room')
+      if (!offer) throw new Error('offer vanished')
+      const session = await nw.join(offer.offerId, {
+        name: 'Bob',
+        tracks: { mic: false, cam: false, screen: false },
+      })
+      const w = window as unknown as {
+        __session: typeof session
+        __events: string[]
+      }
+      w.__session = session
+      w.__events = []
+      session.on('connected', () => w.__events.push('connected'))
+      session.on('chat', (m: { from: string; text: string; self: boolean }) =>
+        w.__events.push(`chat:${m.from}:${m.text}:${m.self ? 'self' : 'other'}`),
+      )
+      return { offerId: offer.offerId, snapshot: session.snapshot(), current: nw.session.current()?.offerId }
+    })
+    expect(joined.current).toBe(joined.offerId)
+    expect(joined.snapshot.title).toBe('API room')
+    expect(joined.snapshot.canSend).toBe(true)
+    await expect
+      .poll(async () => await guest.page.evaluate(() => window.NostrWebRTC.session.current()?.snapshot().status), {
+        timeout: 25_000,
+      })
+      .toBe('connected')
+    expect(await guest.page.evaluate(() => (window as unknown as { __events: string[] }).__events)).toContain(
+      'connected',
+    )
+    // A replacement offer was issued and the consumed offer + answer were deleted.
+    await expect
+      .poll(
+        async () =>
+          await host.page.evaluate(
+            () => (window as unknown as { __room: { snapshot(): { openOffers: number } } }).__room.snapshot().openOffers,
+          ),
+        { timeout: 20_000 },
+      )
+      .toBe(2)
+    await expect.poll(async () => (await relayEvents(request, 30069)).length, { timeout: 15_000 }).toBe(2)
+    await expect.poll(async () => (await relayEvents(request, 1069)).length, { timeout: 15_000 }).toBe(0)
+
+    // Host shares its camera via the API; the guest receives the remote track via renegotiation.
+    await host.page.evaluate(async () => {
+      await (window as unknown as { __room: { share(slot: string): Promise<void> } }).__room.share('cam')
+    })
+    await expect
+      .poll(
+        async () =>
+          await guest.page.evaluate(
+            () =>
+              window.NostrWebRTC.session
+                .current()
+                ?.snapshot()
+                .remoteTracks.some((t) => t.label === 'Alice · Camera' && t.kind === 'video') ?? false,
+          ),
+        { timeout: 25_000 },
+      )
+      .toBe(true)
+
+    // Guest enables its camera via the API; the host sees it as a sending peer.
+    const guestCamOn = await guest.page.evaluate(async () => {
+      const s = window.NostrWebRTC.session.current()
+      await s?.setTrack('cam', true)
+      return s?.snapshot().localTracks.cam.active
+    })
+    expect(guestCamOn).toBe(true)
+    await expect
+      .poll(
+        async () =>
+          await host.page.evaluate(
+            () =>
+              (window as unknown as { __room: { snapshot(): { peers: { name: string; sending: { cam: boolean } }[] } } })
+                .__room.snapshot()
+                .peers.some((p) => p.name === 'Bob' && p.sending.cam) ?? false,
+          ),
+        { timeout: 25_000 },
+      )
+      .toBe(true)
+
+    // Chat both ways.
+    const hostSent = await host.page.evaluate(() => window.NostrWebRTC.room.current()!.sendChat('from api host'))
+    expect(hostSent).toBe(true)
+    await expect
+      .poll(async () => await guest.page.evaluate(() => (window as unknown as { __events: string[] }).__events), {
+        timeout: 15_000,
+      })
+      .toContain('chat:Alice:from api host:other')
+    await expect
+      .poll(async () => await guest.page.evaluate(() => window.NostrWebRTC.session.current()!.sendChat('from api guest')), {
+        timeout: 15_000,
+      })
+      .toBe(true)
+    await expect
+      .poll(
+        async () =>
+          await host.page.evaluate(
+            () =>
+              (window as unknown as { __room: { snapshot(): { messages: { from: string; text: string; self: boolean }[] } } })
+                .__room.snapshot()
+                .messages.some((m) => m.from === 'Bob' && m.text === 'from api guest' && !m.self),
+          ),
+        { timeout: 15_000 },
+      )
+      .toBe(true)
+    expect(await guest.page.evaluate(() => (window as unknown as { __events: string[] }).__events)).toContain(
+      'chat:Bob:from api guest:self',
+    )
+
+    // Identity, hashtag and relays are locked while a session is active.
+    const lockHashtag = await guest.page.evaluate(() => {
+      try {
+        window.NostrWebRTC.config.set({ hashtag: 'nope' })
+        return 'no error'
+      } catch (err) {
+        return (err as Error).message
+      }
+    })
+    expect(lockHashtag).toContain('Leave your room or session')
+    const lockImport = await host.page.evaluate((nsec) => {
+      try {
+        window.NostrWebRTC.identity.importKey(nsec)
+        return 'no error'
+      } catch (err) {
+        return (err as Error).message
+      }
+    }, guestNsec)
+    expect(lockImport).toContain('Leave your room or session')
+    // ICE servers can still be changed mid-session.
+    const iceChanged = await host.page.evaluate(() => window.NostrWebRTC.config.set({ iceServers: [] }))
+    expect(iceChanged.iceServers).toEqual([])
+
+    // Signals are ephemeral: nothing stored, answers deleted.
+    expect((await relayEvents(request, 20069)).length).toBe(0)
+    expect((await relayEvents(request, 1069)).length).toBe(0)
+
+    // Host closes via API: offers deleted, guest session ends.
+    await host.page.evaluate(async () => {
+      await (window as unknown as { __room: { close(): Promise<void> } }).__room.close()
+    })
+    await expect.poll(async () => await host.page.evaluate(() => window.NostrWebRTC.room.current())).toBeNull()
+    await expect.poll(async () => (await relayEvents(request, 30069)).length, { timeout: 15_000 }).toBe(0)
+    await expect
+      .poll(
+        async () =>
+          await guest.page.evaluate(
+            () => window.NostrWebRTC.offers.list().filter((o) => o.title === 'API room').length,
+          ),
+        { timeout: 20_000 },
+      )
+      .toBe(0)
+    await expect
+      .poll(async () => await guest.page.evaluate(() => window.NostrWebRTC.session.current()?.snapshot().status), {
+        timeout: 30_000,
+      })
+      .not.toBe('connected')
+    await guest.page.evaluate(() => window.NostrWebRTC.session.current()?.leave())
+    await expect.poll(async () => await guest.page.evaluate(() => window.NostrWebRTC.session.current())).toBeNull()
+    expect(await guest.page.locator('.topbar').isVisible()).toBe(true)
+
+    // Identity is stored in localStorage and reused after a reload.
+    const stored = await host.page.evaluate(() => ({
+      sk: localStorage.getItem('nw.v1.secretKey'),
+      relays: JSON.parse(localStorage.getItem('nw.v1.relays') || '[]'),
+      hashtag: localStorage.getItem('nw.v1.hashtag'),
+    }))
+    expect(stored.sk).toMatch(/^[0-9a-f]{64}$/)
+    expect(stored.relays).toEqual(['ws://127.0.0.1:7777'])
+    await host.page.reload()
+    await host.page.waitForSelector('.topbar')
+    expect(await host.page.evaluate(() => window.NostrWebRTC.identity.getNpub())).toBe(hostNpub)
+
+    // Importing an existing nsec switches identity and persists across reloads.
+    const importedNpub = await observer.page.evaluate(
+      (nsec) => window.NostrWebRTC.identity.importKey(nsec),
+      guestNsec,
+    )
+    expect(importedNpub).toBe(guestNpub)
+    await observer.page.reload()
+    await observer.page.waitForSelector('.topbar')
+    expect(await observer.page.evaluate(() => window.NostrWebRTC.identity.getNpub())).toBe(guestNpub)
+
+    // Bad keys are rejected with a clear error.
+    const badImport = await observer.page.evaluate(() => {
+      try {
+        window.NostrWebRTC.identity.importKey('not-a-key')
+        return 'no error'
+      } catch (err) {
+        return (err as Error).message
+      }
+    })
+    expect(badImport).toContain('valid nsec1')
+
+    // Hashtag change isolates the signaling namespace.
+    const newTag = await host.page.evaluate(() => {
+      const cfg = window.NostrWebRTC.config.set({ hashtag: '#Iso Room!' })
+      return cfg.hashtag
+    })
+    expect(newTag).toBe('iso-room')
+    await host.page.evaluate(async () => {
+      const room = await window.NostrWebRTC.room.create({
+        title: 'Iso room',
+        mode: 'duplex',
+        caps: { audio: true, video: true },
+        isPrivate: false,
+        poolSize: 1,
+        hostName: 'Alice',
+      })
+      ;(window as unknown as { __room2: typeof room }).__room2 = room
+    })
+    await expect.poll(async () => (await relayEvents(request, 30069)).length, { timeout: 15_000 }).toBe(1)
+    const isoEvents = await relayEvents(request, 30069)
+    expect(isoEvents[0].tags.some((t) => t[0] === 't' && t[1] === 'iso-room')).toBe(true)
+
+    // An observer still on the default hashtag does not see it.
+    await host.page.waitForTimeout(600)
+    const observerOffers = await observer.page.evaluate(() => window.NostrWebRTC.offers.list().length)
+    expect(observerOffers).toBe(0)
+
+    // Switching the observer to the same hashtag surfaces the offer.
+    await observer.page.evaluate(() => window.NostrWebRTC.config.set({ hashtag: 'iso-room' }))
+    await expect
+      .poll(
+        async () =>
+          await observer.page.evaluate(
+            () => window.NostrWebRTC.offers.list().filter((o) => o.title === 'Iso room').length,
+          ),
+        { timeout: 25_000 },
+      )
+      .toBe(1)
+
+    await host.page.evaluate(async () => {
+      await (window as unknown as { __room2: { close(): Promise<void> } }).__room2.close()
+    })
+    await expect.poll(async () => (await relayEvents(request, 30069)).length, { timeout: 15_000 }).toBe(0)
+
+    await host.context.close()
+    await guest.context.close()
+    await observer.context.close()
+  })
+})
