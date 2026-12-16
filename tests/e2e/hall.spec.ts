@@ -1,5 +1,10 @@
+import { existsSync } from 'node:fs'
+import path from 'node:path'
+import { fileURLToPath } from 'node:url'
 import { expect, test, type BrowserContext, type Page } from '@playwright/test'
 import { FAST, createRoom, expectGuestConnected, newClient, openJoinAndSubmit, relayEvents, resetRelay } from './helpers'
+
+const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..')
 
 const TILE_PNG = Buffer.from(
   'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAusB9Y9ZlZ8AAAAASUVORK5CYII=',
@@ -86,21 +91,26 @@ test.describe('Nostr Hall main page, OSM store location & product catalog', () =
     expect(navLabels.join(' | ')).toContain('P2P')
     expect(navLabels.join(' | ')).not.toMatch(/\bOffers\b/)
 
-    // Download Android APK buttons (main page hero, top bar, footer) + served APK binary.
+    // Download Android APK buttons (main page hero, top bar, footer) must point to the
+    // version-pinned GitHub Release APK asset — never a Pages/local copy.
     const apkBtn = page.locator('[data-testid="download-apk-btn"]')
     await expect(apkBtn).toContainText('Download Android APK')
     await expect(apkBtn).toContainText(/v\d+\.\d+\.\d+/)
-    expect(await apkBtn.getAttribute('href')).toMatch(/\/NostrHall-android\.apk$/)
-    expect(await apkBtn.getAttribute('download')).toBe('NostrHall-android.apk')
-    expect(await page.locator('[data-testid="topbar-apk-btn"]').getAttribute('href')).toMatch(/\/NostrHall-android\.apk$/)
-    await expect(page.locator('.foot-right a', { hasText: 'Android APK' })).toHaveAttribute('href', /\/NostrHall-android\.apk$/)
-    const apkResponse = await request.get('/NostrHall-android.apk')
-    expect(apkResponse.ok()).toBe(true)
-    const apkBytes = await apkResponse.body()
-    expect(apkBytes.length).toBeGreaterThan(300_000)
-    expect(apkBytes.subarray(0, 2).toString('utf8')).toBe('PK')
-    const [apkDownload] = await Promise.all([page.waitForEvent('download'), apkBtn.click()])
-    expect(apkDownload.suggestedFilename()).toBe('NostrHall-android.apk')
+    const apkLabelVersion = /v(\d+\.\d+\.\d+)/.exec(await apkBtn.innerText())?.[1]
+    expect(apkLabelVersion).toBeTruthy()
+    const expectedApkUrl = `https://github.com/hdlopesrocha/nostr-webrtc/releases/download/v${apkLabelVersion}/NostrHall-android.apk`
+    const heroApkLink = apkBtn
+    expect(await heroApkLink.getAttribute('href')).toBe(expectedApkUrl)
+    expect(await heroApkLink.getAttribute('download')).toBeNull()
+    await expect(heroApkLink).toHaveAttribute('target', '_blank')
+    const topbarApkLink = page.locator('[data-testid="topbar-apk-btn"]')
+    expect(await topbarApkLink.getAttribute('href')).toBe(expectedApkUrl)
+    await expect(topbarApkLink).toHaveAttribute('target', '_blank')
+    const footerApkLink = page.locator('.foot-right a', { hasText: 'Android APK' })
+    expect(await footerApkLink.getAttribute('href')).toBe(expectedApkUrl)
+    await expect(footerApkLink).toHaveAttribute('target', '_blank')
+    expect(existsSync(path.join(ROOT, 'public', 'NostrHall-android.apk'))).toBe(false)
+    expect(existsSync(path.join(ROOT, 'release', 'NostrHall-android.apk'))).toBe(true)
 
     // Main page exposes cards linking to all tabs.
     const cards = page.locator('[data-testid="home-tab-card"]')

@@ -5,6 +5,10 @@ GitHub Pages deployments are managed. The protocol is enforced by scripts,
 GitHub Actions workflows and the in-app **Releases & versioning** section
 (`#/api` → `#releases`).
 
+**Distribution rule:** APKs are downloaded **only** from GitHub Release assets
+in this repository. GitHub Pages (and `public/` / `dist/`) must never host an
+APK.
+
 ## 1. Version single source of truth
 
 - **Semantic Versioning:** `MAJOR.MINOR.PATCH` stored in `package.json` (`version`).
@@ -20,7 +24,14 @@ GitHub Actions workflows and the in-app **Releases & versioning** section
     (e.g. `1.1.0` → `10100`, `1.1.1` → `10101`, `1.2.0` → `10200`).
   - Android requires the `versionCode` to be strictly increasing for updates;
     never lower it or reuse a published version for a different APK.
-- `npm run release:check [vX.Y.Z]` validates the package/lock/tag version contract.
+- **Android APK download URL:** the main-page button, top-bar APK button, footer
+  link and in-app docs all use `ANDROID_APK_URL` from `src/lib/appLinks.ts`:
+  `https://github.com/hdlopesrocha/nostr-webrtc/releases/download/vX.Y.Z/NostrHall-android.apk`.
+  The URL is pinned to the app version so it always matches the UI version and
+  each release keeps an immutable APK asset. `VITE_ANDROID_APK_URL` is only an
+  explicit build-time override for unusual self-hosted mirrors.
+- `npm run release:check [vX.Y.Z]` validates the package/lock/tag version contract
+  and rejects a forbidden `public/NostrHall-android.apk` file.
 
 ## 2. Version bump commands
 
@@ -33,7 +44,8 @@ node scripts/set-version.mjs 1.5.0   # explicit semver
 ```
 
 The script updates `package.json` and `package-lock.json` only. Android and web
-versions derive automatically from `package.json` during the next build.
+versions (including the APK release URL) derive automatically from
+`package.json` during the next build.
 
 ## 3. Maintainer release procedure (canonical)
 
@@ -49,43 +61,49 @@ versions derive automatically from `package.json` during the next build.
    npm run build
    npm run test:e2e
    ```
-4. Build the signed Android APK from the new version and copy it to
-   `public/NostrHall-android.apk`:
+4. Build the signed Android APK from the new version and stage it for release:
    ```bash
-   npm run android:apk
+   npm run android:apk          # writes release/NostrHall-android.apk (NOT public/)
    ```
    Requires `android/keystore/nostrhall-release.jks` and
    `android/keystore.properties` (create once with
    `bash scripts/gen-android-keystore.sh`; both files are git-ignored). Keep the
    keystore safe: all future APKs must be signed with the same key to install as
    updates. The build writes `versionName`/`versionCode` from `package.json`.
-5. Commit the version bump + rebuilt APK, then push `main`:
+   `release/NostrHall-android.apk` is only a workflow input for the GitHub
+   Release; it is never copied to `public/` or `dist/`.
+5. Commit the version bump + staged APK, then push `main`:
    ```bash
    git add -A
-   git commit -m "chore(release): v1.1.0"
+   git commit -m "chore(release): v1.1.1"
    git push origin main
    ```
 6. Create and push the annotated release tag:
    ```bash
-   npm run release:tag          # verifies clean tree, lock version + APK; creates tag
-   git push origin v1.1.0
+   npm run release:tag          # verifies clean tree, lock version + release/NostrHall-android.apk
+   git push origin v1.1.1
    # or: npm run release:tag:push
    ```
 7. The **Release** GitHub Actions workflow runs on the pushed tag and:
    - validates the tag is strict `vX.Y.Z` and matches `package.json`/lock;
    - runs `npm ci`, `npm run typecheck`, `npm test`, `npm run build`;
-   - verifies the signed APK (or rebuilds it if repository signing secrets are
-     configured — see §4) and checks `versionName` matches the tag;
+   - verifies the signed APK at `release/NostrHall-android.apk` (or rebuilds it
+     if repository signing secrets are configured — see §4) and checks
+     `versionName` matches the tag;
+   - asserts that `dist/` contains no APK (`dist/NostrHall-android.apk` absent);
    - packages release assets:
      - `NostrHall-android.apk`
-     - `NostrHall-web-vX.Y.Z.zip` (production web build)
+     - `NostrHall-web-vX.Y.Z.zip` (production web build only, no APK)
      - `SHA256SUMS.txt`
-   - creates the GitHub Release `Nostr Hall vX.Y.Z` with release notes from
-     `docs/releases/vX.Y.Z.md` when present (otherwise auto-generated notes) and
+   - publishes the GitHub Release `Nostr Hall vX.Y.Z` (notes from
+     `docs/releases/vX.Y.Z.md` when present, otherwise auto-generated notes) and
      uploads the assets (or re-uploads assets with `--clobber` when re-run);
-   - deploys the production web build + APK to the `gh-pages` branch, which
-     updates https://hdlopesrocha.github.io/nostr-webrtc/ and
-     https://hdlopesrocha.github.io/nostr-webrtc/NostrHall-android.apk.
+   - verifies `NostrHall-android.apk` downloads from the GitHub Release and
+     matches the staged APK byte-for-byte;
+   - then deploys **only the web build** (`dist/`) to the `gh-pages` branch,
+     updating https://hdlopesrocha.github.io/nostr-webrtc/. The site's APK
+     buttons download the released asset from
+     https://github.com/hdlopesrocha/nostr-webrtc/releases/download/vX.Y.Z/NostrHall-android.apk.
 
 ## 4. GitHub Actions workflows and signing secrets
 
@@ -101,7 +119,7 @@ strict `vX.Y.Z` tag. The manual dispatch is used to re-publish/redeploy an
 existing release without moving its tag.
 
 **Signing:** By default the workflow verifies and releases the signed APK
-committed at `public/NostrHall-android.apk` (built locally with the release
+committed at `release/NostrHall-android.apk` (built locally with the release
 keystore in step 4). Optional repository secrets let GitHub rebuild the APK:
 
 | Secret | Meaning |
@@ -112,16 +130,24 @@ keystore in step 4). Optional repository secrets let GitHub rebuild the APK:
 | `ANDROID_KEY_PASSWORD` | Key password |
 
 If `ANDROID_KEYSTORE_BASE64` is unset, the workflow uses the committed signed APK
-after verifying its signature and `versionName`. Do **not** replace the keystore
-between releases unless you intentionally start a new signing identity (existing
-installs would need uninstalling).
+at `release/NostrHall-android.apk` after verifying its signature and
+`versionName`. Do **not** replace the keystore between releases unless you
+intentionally start a new signing identity (existing installs would need
+uninstalling).
 
 ## 5. GitHub Release assets and checksums
 
 Each GitHub Release contains:
-- `NostrHall-android.apk` — signed Android APK (same file deployed to Pages);
-- `NostrHall-web-vX.Y.Z.zip` — static production web build (`dist/`);
+- `NostrHall-android.apk` — signed Android APK. This is the **only** APK
+  download source for the app;
+- `NostrHall-web-vX.Y.Z.zip` — static production web build (`dist/`, no APK);
 - `SHA256SUMS.txt` — SHA-256 checksums for both archives.
+
+The release workflow publishes the GitHub Release and verifies the APK asset
+before deploying the web app to Pages. Pages serves no APK and `public/` contains
+no APK. Download the current APK from its release asset:
+<https://github.com/hdlopesrocha/nostr-webrtc/releases/latest/download/NostrHall-android.apk>
+(or the version-pinned URL used by the app).
 
 Verify downloads locally:
 ```bash
@@ -133,13 +159,16 @@ GitHub Releases page: https://github.com/hdlopesrocha/nostr-webrtc/releases
 ## 6. Hotfixes, rollback and pre-releases
 
 - **Hotfix:** branch from `main` (or the affected tag), apply the fix, run
-  `npm run version:patch`, rebuild APK (`npm run android:apk`), run local
-  verification, commit, tag `vX.Y.(Z+1)`, push. Never reuse a tag or versionCode.
+  `npm run version:patch`, rebuild/stage the APK (`npm run android:apk`), run
+  local verification, commit, tag `vX.Y.(Z+1)`, push. Never reuse a tag or
+  versionCode.
 - **Rollback of the live site:** run the **Release** workflow manually
   (`workflow_dispatch`) with the previous existing tag `vX.Y.Z`; it verifies that
-  tag's build and redeploys `gh-pages` + refresh release assets. Do not delete
-  newer tags; Android users stay on the higher versionCode until a new higher
-  patch release ships.
+  tag's build and APK, refreshes the GitHub Release assets (including the APK
+  download) and redeploys the web build to `gh-pages`. Do not delete newer tags;
+  Android users stay on the higher versionCode until a new higher patch release
+  ships. Rollback targets must follow this GitHub Releases-only APK protocol
+  (v1.1.1 or newer).
 - **Pre-releases:** the canonical protocol only releases strict `vMAJOR.MINOR.PATCH`
   tags. If release candidates are needed, test from a branch/CI artifact first
   (or add a new protocol revision) rather than reusing a final version number.

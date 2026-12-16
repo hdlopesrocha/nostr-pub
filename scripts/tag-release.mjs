@@ -33,9 +33,9 @@ if (lock.version !== version || (lock.packages?.['']?.version && lock.packages['
   console.error('package-lock.json version is out of sync. Re-run scripts/set-version.mjs.')
   process.exit(1)
 }
-const apkPath = path.join(root, 'public', 'NostrHall-android.apk')
+const apkPath = path.join(root, 'release', 'NostrHall-android.apk')
 if (!fs.existsSync(apkPath)) {
-  console.error('public/NostrHall-android.apk is missing. Run npm run android:apk first.')
+  console.error('release/NostrHall-android.apk is missing. Run npm run android:apk first.')
   process.exit(1)
 }
 const head = git(['rev-parse', 'HEAD'])
@@ -43,7 +43,7 @@ git(['tag', '-a', tag, '-m', `Nostr Hall ${tag}`])
 console.log(`Created annotated tag ${tag} at ${head.slice(0, 12)}`)
 if (process.argv.includes('--push')) {
   git(['push', 'origin', tag], { stdio: 'inherit' })
-  console.log(`Pushed ${tag} — GitHub Actions will publish the GitHub Release and deploy gh-pages.`)
+  console.log(`Pushed ${tag} — GitHub Actions will publish the GitHub Release assets and deploy the web app to gh-pages.`)
 } else {
   console.log(`Push it with: git push origin ${tag}`)
 }

@@ -1,17 +1,24 @@
 /**
  * Public links for the companion Android app.
  *
- * The signed release APK is published alongside the GitHub Pages site (copied
- * from public/ during the Vite build), so the same relative path works from
- * the hosted site, local dev and any self-hosted deployment under the Vite
- * base path. Override with VITE_ANDROID_APK_URL when hosting the APK elsewhere.
+ * APKs are distributed ONLY as assets of GitHub Releases in the repository,
+ * never from GitHub Pages. The default URL is pinned to the app version so
+ * the download button always matches the version shown in the UI and each
+ * release keeps its immutable APK asset. Override at build time with
+ * VITE_ANDROID_APK_URL only if intentionally distributing the APK elsewhere.
  */
 import { APP_VERSION } from './version'
 
-const basePath = (import.meta.env.BASE_URL || '/').replace(/\/+$/, '/')
+export const ANDROID_APK_FILE_NAME = 'NostrHall-android.apk'
+export const ANDROID_APK_RELEASE_TAG = `v${APP_VERSION}`
+export const GITHUB_REPO_URL = 'https://github.com/hdlopesrocha/nostr-webrtc'
+export const GITHUB_RELEASES_URL = `${GITHUB_REPO_URL}/releases`
+export const ANDROID_APK_RELEASE_URL = `${GITHUB_RELEASES_URL}/tag/${ANDROID_APK_RELEASE_TAG}`
+export const DEFAULT_ANDROID_APK_URL =
+  `${GITHUB_REPO_URL}/releases/download/${ANDROID_APK_RELEASE_TAG}/${ANDROID_APK_FILE_NAME}`
 
 export const ANDROID_APK_URL: string =
-  (import.meta.env.VITE_ANDROID_APK_URL as string | undefined)?.trim() || `${basePath}NostrHall-android.apk`
+  (import.meta.env.VITE_ANDROID_APK_URL as string | undefined)?.trim() || DEFAULT_ANDROID_APK_URL
 
 export const ANDROID_APP_VERSION = APP_VERSION
 export const ANDROID_APK_SIZE = '~0.5 MB'

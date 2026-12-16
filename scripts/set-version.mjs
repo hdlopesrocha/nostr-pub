@@ -59,5 +59,5 @@ if (fs.existsSync(lockPath)) {
 
 const code = parse(next).reduce((acc, part, i) => acc + part * [10000, 100, 1][i], 0)
 console.log(`Updated version ${current} → ${next} (Android versionCode ${code})`)
-console.log('Next: npm run android:apk && npm run typecheck && npm test && npm run build && npm run test:e2e')
+console.log('Next: npm run typecheck && npm test && npm run build && npm run test:e2e && npm run android:apk')
 console.log(`Then commit, run "npm run release:tag", and push main + tag: git push origin main && git push origin v${next}`)

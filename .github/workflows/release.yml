@@ -76,7 +76,7 @@ jobs:
           VERSION: ${{ steps.version.outputs.version }}
         run: |
           set -euo pipefail
-          APK="public/NostrHall-android.apk"
+          APK="release/NostrHall-android.apk"
           if [ -n "${ANDROID_KEYSTORE_BASE64:-}" ]; then
             echo "Rebuilding signed release APK with repository signing secrets…"
             mkdir -p android/keystore
@@ -87,9 +87,9 @@ jobs:
           keyAlias=${ANDROID_KEY_ALIAS:-nostrhall}
           keyPassword=${ANDROID_KEY_PASSWORD}
           PROPS
+            mkdir -p release
             bash scripts/android-gradle.sh assembleRelease -PskipWebBuild
             cp android/app/build/outputs/apk/release/app-release.apk "$APK"
-            npm run build
           else
             echo "No ANDROID_KEYSTORE_BASE64 secret configured — verifying the committed signed APK."
             test -f "$APK"
@@ -104,7 +104,8 @@ jobs:
             echo "APK versionName does not match release version $VERSION" >&2
             exit 1
           }
-          cp "$APK" dist/NostrHall-android.apk
+          # GitHub Pages serves only the web app; APKs are downloaded from GitHub Releases.
+          test ! -e dist/NostrHall-android.apk
 
       - name: Create release assets and checksums
         env:
@@ -112,7 +113,8 @@ jobs:
         run: |
           set -euo pipefail
           mkdir -p release-assets
-          cp public/NostrHall-android.apk release-assets/NostrHall-android.apk
+          test ! -e dist/NostrHall-android.apk
+          cp release/NostrHall-android.apk release-assets/NostrHall-android.apk
           (cd dist && zip -qr "../release-assets/NostrHall-web-${TAG}.zip" .)
           (cd release-assets && sha256sum NostrHall-android.apk "NostrHall-web-${TAG}.zip" > SHA256SUMS.txt)
           ls -lh release-assets
@@ -135,7 +137,19 @@ jobs:
           fi
           gh release view "$TAG" --json url,assets --jq '{url: .url, assets: [.assets[].name]}'
 
-      - name: Deploy web app + APK to GitHub Pages
+      - name: Verify released APK asset downloads from GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ steps.version.outputs.tag }}
+        run: |
+          set -euo pipefail
+          rm -rf /tmp/released-apk
+          mkdir -p /tmp/released-apk
+          gh release download "$TAG" --pattern NostrHall-android.apk --dir /tmp/released-apk
+          cmp release/NostrHall-android.apk /tmp/released-apk/NostrHall-android.apk
+          echo "Verified https://github.com/hdlopesrocha/nostr-webrtc/releases/download/${TAG}/NostrHall-android.apk"
+
+      - name: Deploy web app only to GitHub Pages
         uses: peaceiris/actions-gh-pages@v4
         with:
           github_token: ${{ secrets.GITHUB_TOKEN }}
@@ -144,4 +158,4 @@ jobs:
           force_orphan: true
           user_name: github-actions[bot]
           user_email: 41898282+github-actions[bot]@users.noreply.github.com
-          commit_message: 'Deploy Nostr Hall ${{ steps.version.outputs.tag }}'
+          commit_message: 'Deploy Nostr Hall ${{ steps.version.outputs.tag }} web app'

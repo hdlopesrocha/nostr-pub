@@ -1,7 +1,7 @@
 {
   "name": "nostr-webrtc",
   "private": true,
-  "version": "1.1.0",
+  "version": "1.1.1",
   "type": "module",
   "description": "Serverless WebRTC rooms over Nostr — Vue 3 app + protocol + JS API",
   "scripts": {
@@ -14,7 +14,7 @@
     "relay": "node scripts/dev-relay.mjs",
     "android:debug": "npm run build && bash scripts/android-gradle.sh assembleDebug -PskipWebBuild",
     "android:release": "npm run build && bash scripts/android-gradle.sh assembleRelease -PskipWebBuild",
-    "android:apk": "npm run android:release && cp android/app/build/outputs/apk/release/app-release.apk public/NostrHall-android.apk && npm run build",
+    "android:apk": "npm run android:release && mkdir -p release && cp android/app/build/outputs/apk/release/app-release.apk release/NostrHall-android.apk",
     "android:install": "adb install -r android/app/build/outputs/apk/debug/app-debug.apk",
     "version:show": "node scripts/set-version.mjs --show",
     "version:patch": "node scripts/set-version.mjs patch",

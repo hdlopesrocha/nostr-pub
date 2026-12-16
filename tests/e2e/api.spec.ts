@@ -137,6 +137,14 @@ test.describe('API & protocol page + window.NostrWebRTC', () => {
     await expect(page.locator('#media')).toContainText('file-request')
     await expect(page.locator('#media')).toContainText('chat-location')
     await expect(page.locator('#android')).toContainText('NostrHall-android.apk')
+    await expect(page.locator('#android')).toContainText('GitHub Releases')
+    await expect(page.locator('#android')).toContainText('never from GitHub Pages')
+    const appVersion = await page.evaluate(() => window.NostrHall.version)
+    await expect(page.locator('#android a', { hasText: 'NostrHall-android.apk' })).toHaveAttribute(
+      'href',
+      `https://github.com/hdlopesrocha/nostr-webrtc/releases/download/v${appVersion}/NostrHall-android.apk`,
+    )
+    await expect(page.locator('#android')).toContainText('release/NostrHall-android.apk')
     await expect(page.locator('#android')).toContainText('NostrHallAndroid')
     await expect(page.locator('#android')).toContainText('minSdk 26')
     await expect(page.locator('#android')).toContainText('Download Android APK')
@@ -153,6 +161,10 @@ test.describe('API & protocol page + window.NostrWebRTC', () => {
     await expect(page.locator('#releases')).toContainText('SHA256SUMS.txt')
     await expect(page.locator('#releases')).toContainText('docs/RELEASE_PROTOCOL.md')
     await expect(page.locator('#releases')).toContainText('releases')
+    await expect(page.locator('#releases')).toContainText('release/NostrHall-android.apk')
+    await expect(page.locator('#releases')).toContainText('releases/download/vX.Y.Z/NostrHall-android.apk')
+    await expect(page.locator('#releases')).toContainText('APKs are downloaded only from these GitHub Release assets')
+    await expect(page.locator('#releases')).toContainText('GitHub Pages hosts only the web app and no APK file')
     await expect(page.locator('#calls')).toContainText('Android incoming calls')
     await expect(page.locator('#calls')).toContainText('CallListenerService')
     await expect(page.locator('#offer-event')).toContainText('kind 30069')

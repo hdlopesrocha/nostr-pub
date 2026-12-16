@@ -27,5 +27,11 @@ if (tagArg) {
     process.exit(1)
   }
 }
+// APKs are distributed only via GitHub Release assets, never GitHub Pages/public.
+const forbiddenPublicApk = path.join(root, 'public', 'NostrHall-android.apk')
+if (fs.existsSync(forbiddenPublicApk)) {
+  console.error('public/NostrHall-android.apk must not exist: APKs are distributed only from GitHub Release assets.')
+  process.exit(1)
+}
 const [major, minor, patch] = version.split('.').map(Number)
 console.log(`Nostr Hall v${version} · tag v${version} · Android versionCode ${major * 10000 + minor * 100 + patch}`)

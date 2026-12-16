@@ -100,11 +100,10 @@ function roomHost(room: (typeof rooms.value)[number]): string {
           <a
             class="btn btn-soft btn-lg apk-download-btn"
             :href="ANDROID_APK_URL"
-            download="NostrHall-android.apk"
             target="_blank"
             rel="noopener"
             data-testid="download-apk-btn"
-            :title="`Download the signed Nostr Hall Android APK · v${ANDROID_APP_VERSION} · ${ANDROID_APK_SIZE}`"
+            :title="`Download the signed Nostr Hall Android APK from GitHub Releases · v${ANDROID_APP_VERSION} · ${ANDROID_APK_SIZE}`"
           >
             <Download :size="17" /> Download Android APK
             <span class="apk-btn-meta mono">v{{ ANDROID_APP_VERSION }} · {{ ANDROID_APK_SIZE }}</span>

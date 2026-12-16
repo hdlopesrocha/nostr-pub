@@ -141,7 +141,6 @@ function openJoin(room: RoomGroup): void {
           <a
             class="apk-download topbar-apk-btn"
             :href="ANDROID_APK_URL"
-            download="NostrHall-android.apk"
             target="_blank"
             rel="noopener"
             data-testid="topbar-apk-btn"
@@ -201,7 +200,7 @@ function openJoin(room: RoomGroup): void {
           <a href="#/messenger">Messenger</a>
           <a href="#/cart">Cart</a>
           <a href="#/api">API &amp; Protocol</a>
-          <a :href="ANDROID_APK_URL" download="NostrHall-android.apk" target="_blank" rel="noopener">Android APK</a>
+          <a :href="ANDROID_APK_URL" target="_blank" rel="noopener">Android APK</a>
           <button type="button" class="foot-link-btn" @click="showSettings = true">Settings</button>
         </span>
       </div>

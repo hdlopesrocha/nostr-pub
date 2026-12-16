@@ -30,8 +30,10 @@ API calls.
   hardware-accelerated Chromium WebView served from a secure local origin, with native camera/microphone/geolocation
   permission bridges, Android document picker for uploads, chunked Downloads saving for guest file transfers, external
   link handling, back navigation, adaptive launcher icon and splash screen. The main page has a **Download Android
-  APK** button, the top bar has an **APK** button and the footer links to the APK; the binary is published alongside
-  GitHub Pages as `NostrHall-android.apk` (`npm run android:apk` builds, signs and copies it to `public/`).
+  APK** button, the top bar has an **APK** button and the footer links to the APK. APKs are downloaded only from
+  GitHub Release assets in the repository (never GitHub Pages): the buttons point to the version-pinned
+  `https://github.com/hdlopesrocha/nostr-webrtc/releases/download/vX.Y.Z/NostrHall-android.apk`
+  (`npm run android:apk` builds, signs and stages `release/NostrHall-android.apk` for the release workflow).
 - **Nostr Hall main page & P2P rename** — the root route (`#/`) is a dashboard with cards linking every tab
   (**P2P**, **Stores**, **Products**, **Messenger**, **Cart**, **API & Protocol**), live counts (open P2P rooms,
   stores, products, unread messages, cart items) and previews of recent products, live P2P rooms and stores. The old
@@ -438,10 +440,10 @@ a room or session is active. See the
 | `npm run typecheck` | `vue-tsc --noEmit` |
 | `npm run android:debug` | Build the web app + debug Android APK |
 | `npm run android:release` | Build the web app + signed release Android APK |
-| `npm run android:apk` | Build, sign and publish the release APK to `public/NostrHall-android.apk` |
+| `npm run android:apk` | Build, sign and stage the release APK at `release/NostrHall-android.apk` for GitHub Release upload |
 | `npm run android:install` | Install the debug APK on a connected device/emulator via adb |
 | `npm run version:show` / `version:patch` / `version:minor` / `version:major` | Show or bump the single-source `package.json`/lock version |
-| `npm run release:check [vX.Y.Z]` | Verify package/lock/tag version consistency |
+| `npm run release:check [vX.Y.Z]` | Verify package/lock/tag version consistency and reject any `public/NostrHall-android.apk` |
 | `npm run release:tag` / `release:tag:push` | Verify clean tree/lock/APK and create (or push) annotated `vX.Y.Z` tag |
 
 ### Dev relay
@@ -478,12 +480,18 @@ The full protocol is in [`docs/RELEASE_PROTOCOL.md`](docs/RELEASE_PROTOCOL.md) a
 - **Single source of truth:** `package.json` `version` (+ matching `package-lock.json`). Vite injects it into the
   web UI/`window.NostrHall.version`; `android/app/build.gradle` derives Android `versionName` and
   `versionCode = major*10000 + minor*100 + patch`.
+- **APK downloads only from GitHub Releases:** all app download buttons and docs links use `ANDROID_APK_URL`
+  (`src/lib/appLinks.ts`), which defaults to
+  `https://github.com/hdlopesrocha/nostr-webrtc/releases/download/vX.Y.Z/NostrHall-android.apk`.
+  GitHub Pages serves the web app only and never hosts an APK (`public/`/`dist/` contain no APK; the signed APK is
+  staged at `release/NostrHall-android.apk` solely as a release-workflow input). `VITE_ANDROID_APK_URL` is only an
+  explicit build-time override for special mirrors.
 - **Bump & verify locally:**
   ```bash
   npm run version:minor          # or version:patch / version:major / explicit semver
   npm run release:check
   npm run typecheck && npm test && npm run build && npm run test:e2e
-  npm run android:apk            # signed APK with the new versionName/versionCode
+  npm run android:apk            # signed release/NostrHall-android.apk with new versionName/versionCode
   git add -A && git commit -m "chore(release): vX.Y.Z" && git push origin main
   npm run release:tag:push       # annotated immutable tag vX.Y.Z
   ```
@@ -491,13 +499,16 @@ The full protocol is in [`docs/RELEASE_PROTOCOL.md`](docs/RELEASE_PROTOCOL.md) a
   - `.github/workflows/ci.yml` — web typecheck/unit tests/build, Android debug build and Playwright E2E on pushes to
     `main`, PRs and manual dispatch.
   - `.github/workflows/release.yml` — triggered by pushed `v*.*.*` tags or manual `workflow_dispatch` with an existing
-    tag: validates tag == package version, runs tests/build, verifies the signed APK (or rebuilds it with optional
-    `ANDROID_KEYSTORE_BASE64` / password / alias secrets) and checks `versionName`, packages
-    `NostrHall-android.apk`, `NostrHall-web-vX.Y.Z.zip`, `SHA256SUMS.txt`, creates/updates the GitHub Release with
-    generated notes and deploys `dist` to the `gh-pages` branch (site + APK download).
+    tag: validates tag == package version, runs tests/build, verifies the signed APK at
+    `release/NostrHall-android.apk` (or rebuilds it with optional `ANDROID_KEYSTORE_BASE64` / password / alias
+    secrets) and checks `versionName`, asserts no APK is in `dist/`, packages `NostrHall-android.apk`,
+    `NostrHall-web-vX.Y.Z.zip` (web app only) and `SHA256SUMS.txt`, creates/updates the GitHub Release with release
+    notes, verifies the APK downloads from the release asset byte-for-byte, then deploys the **web-only** `dist` to
+    `gh-pages`. Every app APK button downloads that GitHub Release asset.
 - **Governance:** tags and versions are immutable — never reuse a version/tag or lower Android `versionCode`; hotfix
   by bumping `patch`; roll back Pages by re-running the Release workflow (`workflow_dispatch`) on an existing older tag.
-- **Releases:** <https://github.com/hdlopesrocha/nostr-webrtc/releases>
+- **Releases & APK downloads:** <https://github.com/hdlopesrocha/nostr-webrtc/releases> — current APK asset:
+  <https://github.com/hdlopesrocha/nostr-webrtc/releases/latest/download/NostrHall-android.apk>
 
 ## Android app
 
@@ -532,15 +543,16 @@ The Android project lives in [`android/`](android/) (pure Android framework Java
   ```bash
   npm run android:debug      # android/app/build/outputs/apk/debug/app-debug.apk
   npm run android:release    # signed release APK (needs android/keystore.properties + keystore/nostrhall-release.jks)
-  npm run android:apk        # builds release and copies it to public/NostrHall-android.apk
+  npm run android:apk        # builds release and stages release/NostrHall-android.apk for GitHub Release upload
   npm run android:install    # adb install -r debug APK
   ```
   `android/local.properties` points at the Android SDK (`sdk.dir=/home/hdlrocha/android-sdk` locally; git-ignored).
   If `android/keystore.properties` is missing, run `bash scripts/gen-android-keystore.sh` once to create a local
   self-signed release keystore (git-ignored); keep it safe if you want install-over updates. `npm run android:*`
   automatically picks a JDK containing `javac` from `JAVA_HOME`, `~/.jdks/*` or `/usr/lib/jvm/*` via
-  `scripts/android-gradle.sh`. The web app's **Download Android APK** / **APK** buttons point to
-  `NostrHall-android.apk` next to the site (override with `VITE_ANDROID_APK_URL`).
+  `scripts/android-gradle.sh`. The web app's **Download Android APK** / **APK** buttons point to the version-matched
+  GitHub Release asset `releases/download/vX.Y.Z/NostrHall-android.apk` (override only with `VITE_ANDROID_APK_URL`).
+  Pages never hosts APKs; `release/NostrHall-android.apk` is a git-tracked release-workflow input, not a Pages file.
 
 ## Testing
 
@@ -714,7 +726,7 @@ android/                     native Android Gradle project (bundles dist/ into a
   app/src/main/java/com/nostrhall/app/BootReceiver.java restart listener after reboot
   app/src/main/java/com/nostrhall/app/WebAssets.java  secure local asset hosting helper
   app/src/main/res/...       adaptive icon, dark theme, labels
-public/NostrHall-android.apk signed release Android APK served by the web app's download buttons
+release/NostrHall-android.apk signed release APK staged as the GitHub Release asset uploaded by the Release workflow
 tests/unit, tests/e2e        Vitest + Playwright suites
 ```
 
