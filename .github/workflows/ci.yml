@@ -47,14 +47,6 @@ jobs:
         with:
           distribution: temurin
           java-version: 21
-      - uses: android-actions/setup-android@v3
-      - name: Install Android SDK packages
-        run: |
-          set -euo pipefail
-          SDK="${ANDROID_SDK_ROOT:-${ANDROID_HOME:-$HOME/android-sdk}}"
-          SDKMGR="$(command -v sdkmanager || echo "$SDK/cmdline-tools/latest/bin/sdkmanager")"
-          yes | "$SDKMGR" --licenses >/dev/null || true
-          "$SDKMGR" "platforms;android-35" "build-tools;35.0.0" >/dev/null
       - run: npm ci
       - run: npm run build
       - run: bash scripts/android-gradle.sh assembleDebug -PskipWebBuild
