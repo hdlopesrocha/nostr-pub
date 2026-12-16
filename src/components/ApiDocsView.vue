@@ -73,12 +73,13 @@ room.on('offers', () => console.log('open slots now:', room.snapshot().openOffer
 const quickGuest = `// Guest — a different browser / profile watching the same hashtag feed.
 const nw = window.NostrWebRTC
 
-const offer = nw.offers.list().find(o => !o.isMine)          // or a known offer.offerId
-const session = await nw.join(offer.offerId, {
+const room = nw.offers.rooms().find(r => !r.isMine)          // one entry per room (open slots grouped)
+const session = await nw.joinRoom(room.key, {               // picks a free slot; retries if it was just taken
   name: 'Bob',
   tracks: { mic: true, cam: true, screen: false },
-  // password: 'secret',                                        // for private offers
+  // password: 'secret',                                        // for private rooms
 })
+// nw.offers.list() still lists every individual single-use slot; nw.join(offerId, …) joins one directly.
 
 session.on('connected', () => console.log('connected!'))
 session.on('tracks', tiles => console.log('remote tracks:', tiles.map(t => t.label)))
@@ -127,7 +128,8 @@ const room = await window.NostrWebRTC.room.create({
 })
 
 // Guest (password is asked by the UI, or supplied programmatically)
-const session = await window.NostrWebRTC.join(offerId, {
+const room = window.NostrWebRTC.offers.rooms().find(r => !r.isMine)
+const session = await window.NostrWebRTC.joinRoom(room.key, {
   name: 'Bob', password: 'correct horse battery staple',
   tracks: { mic: true, cam: true, screen: false },
 })
@@ -290,12 +292,17 @@ const payloadReference = `// OfferPayload — content of kind 30069 (plaintext J
   createdAt: number
 }
 
-// RenegOfferPayload / RenegAnswerPayload — content of kind 20069
+// RenegOfferPayload / RenegAnswerPayload / AnswerRejectedPayload — content of kind 20069
 {
   v: 1, type: 'reneg-offer' | 'reneg-answer',
   sessionId: string, renegId: string,
   sdp: { type: 'offer' | 'answer', sdp: string },
   tracks?: TrackInfo[]                   // reneg-offer only
+}
+{
+  v: 1, type: 'answer-rejected',         // host -> guest: your chosen single-use slot is gone
+  offerId: string,                       // slot the guest answered
+  reason: 'taken' | 'unavailable'        // consumed by another guest / no longer open
 }
 type TrackInfo = {
   key: string       // "local:<slot>" for host media, "<sessionId>:<slot>" for relayed guest media
@@ -553,7 +560,10 @@ function onDocsClick(ev: MouseEvent): void {
               <strong>Single-use offers in a renewable pool.</strong>
               One kind-30069 event = one <code class="inline-code">RTCPeerConnection</code> = one guest. The host keeps
               N offers open (addressable by <code class="inline-code">d = offerId</code>), renews them before they
-              expire, deletes consumed ones and immediately publishes replacements.
+              expire, deletes consumed ones and immediately publishes replacements. The feed groups a host's slots for
+              the same <code class="inline-code">roomId</code> into one room card; if two guests pick the same slot,
+              the host rejects the second answer with an ephemeral
+              <code class="inline-code">answer-rejected</code> signal and that guest retries another open slot.
             </div>
             <div class="principle">
               <strong>Answers are separate events.</strong>
@@ -642,12 +652,14 @@ function onDocsClick(ev: MouseEvent): void {
                 <tr><td><code>identity.importKey(key)</code></td><td>Imports an <code>nsec1…</code> or 64-char hex key, persists it in localStorage and returns the new npub. Throws while hosting a room or attending a session.</td></tr>
                 <tr><td><code>config.get()</code></td><td>Returns <code>{ relays, hashtag, iceServers }</code>.</td></tr>
                 <tr><td><code>config.set(patch)</code></td><td>Updates any of <code>relays</code> (string[]), <code>hashtag</code> (string), <code>iceServers</code> (RTCIceServer[]), persists and returns the new config. The feed re-subscribes automatically. Changing <code>relays</code> or <code>hashtag</code> throws while hosting/attending.</td></tr>
-                <tr><td><code>offers.list()</code></td><td>Current open offers as plain summaries: <code>offerId, address, eventId, pubkey, npub, isMine, isPrivate, title, hostName, mode, caps, createdAt, expiresAt, event</code>.</td></tr>
+                <tr><td><code>offers.list()</code></td><td>Current open single-use offer slots as plain summaries: <code>offerId, roomId, address, eventId, pubkey, npub, isMine, isPrivate, title, hostName, mode, caps, createdAt, expiresAt, event</code>.</td></tr>
+                <tr><td><code>offers.rooms()</code></td><td>Feed grouped by room (one entry per host + <code>roomId</code> + privacy): <code>{ key, roomId, pubkey, npub, isMine, isPrivate, title, hostName, mode, caps, openSlots, createdAt, expiresAt, offerIds, offers }</code>. Use <code>key</code> with <code>joinRoom()</code>.</td></tr>
                 <tr><td><code>offers.subscribe(cb)</code></td><td>Calls <code>cb(offers)</code> on every feed change. Returns an unsubscribe function.</td></tr>
                 <tr><td><code>offers.refresh()</code></td><td>Clears the local feed cache and re-subscribes to relays.</td></tr>
                 <tr><td><code>room.create(options)</code></td><td>Creates and starts hosting a room; resolves with a <code>RoomHandle</code> after the first offers are published. Options: <code>{ title, mode, caps: { audio, video, data? }, isPrivate, password?, poolSize?, hostName }</code>. <code>caps.data</code> enables chat + file sharing and defaults to <code>true</code>; at least one capability is required.</td></tr>
                 <tr><td><code>room.current()</code></td><td><code>RoomHandle</code> for the active hosted room or <code>null</code>.</td></tr>
-                <tr><td><code>join(offerIdOrEventId, options)</code></td><td>Decrypts the offer and resolves with a <code>SessionHandle</code>; signaling continues asynchronously. Options: <code>{ name, password?, tracks: { mic, cam, screen } }</code>. Rejects with <code>WrongPasswordError</code> on a bad password.</td></tr>
+                <tr><td><code>joinRoom(roomKey, options)</code></td><td>Joins a grouped room from <code>offers.rooms()</code>. Picks a random open slot, and if another guest takes it first (host sends <code>answer-rejected</code>) automatically waits for the replacement offer and retries another slot. Same options as <code>join()</code>.</td></tr>
+                <tr><td><code>join(offerIdOrEventId, options)</code></td><td>Joins one specific single-use slot (offerId or offer event id from <code>offers.list()</code>). Decrypts the offer and resolves with a <code>SessionHandle</code>; signaling continues asynchronously. Options: <code>{ name, password?, tracks: { mic, cam, screen } }</code>. Rejects with <code>WrongPasswordError</code> on a bad password.</td></tr>
                 <tr><td><code>session.current()</code></td><td><code>SessionHandle</code> for the active guest session or <code>null</code>.</td></tr>
                 <tr><td><code>on(event, cb)</code></td><td>App events: <code>'room'</code> (roomId | null), <code>'session'</code> (offerId | null), <code>'identity'</code> (pubkey), <code>'log'</code> (log entry). Returns an unsubscribe function.</td></tr>
                 <tr><td><code>logs.list()</code></td><td>Recent relay and protocol log entries, newest first: <code>{ id, ts, level, scope, text }</code>.</td></tr>
@@ -942,6 +954,14 @@ function onDocsClick(ev: MouseEvent): void {
             <li>
               <strong>Private signals are encrypted too</strong> with the room password; their tags stay identical.
             </li>
+            <li>
+              <strong><code class="inline-code">answer-rejected</code> notices.</strong> When a guest answers a slot
+              that another guest already consumed (the common case when several people click Join on the same room
+              card), the host publishes <code class="inline-code">{ v:1, type:"answer-rejected", offerId, reason:"taken" | "unavailable" }</code>
+              as an ephemeral signal p-tagged to that guest. The guest deletes its rejected answer, waits briefly for
+              the host's replacement offer to appear in the feed, and starts again on another open slot (up to 5
+              attempts). The payload is encrypted for private rooms like every other signal.
+            </li>
           </ul>
         </section>
 
@@ -1069,7 +1089,9 @@ function onDocsClick(ev: MouseEvent): void {
               <strong>Host consumes.</strong> The matching slot flips to <code class="inline-code">consuming</code>,
               the answer is decrypted/validated, the slot is removed from the pool, a kind-5 deletion for the offer is
               published, the answer is applied to the slot's peer connection, and a replacement offer is created while
-              the room keeps N open slots.
+              the room keeps N open slots. A valid answer for a slot that is no longer open triggers an ephemeral
+              <code class="inline-code">answer-rejected</code> notice so the guest retries another slot. The UI feed
+              groups all open slots of one room into a single card.
             </li>
             <li>
               <strong>Host pushes outbound tracks.</strong> After applying the answer, the host compares the desired

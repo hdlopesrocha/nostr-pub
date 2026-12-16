@@ -51,6 +51,12 @@ export const TIMINGS = {
   feedPruneMs: 1000,
   /** Optional delay between file chunks (ms) — 0 in production; handy for demos/tests of progress & cancel. */
   fileChunkDelayMs: paramNonNegative('fileChunkMs', 0),
+  /**
+   * Grace period (ms) after consuming a slot before the host starts ICE/DTLS for it.
+   * Lets a competing guest that answered the same slot receive its rejection and
+   * close its peer connection first (overlapping attempts on one offer can stall DTLS).
+   */
+  collisionGraceMs: paramNonNegative('collisionMs', 400),
 }
 
 export const LIMITS = {

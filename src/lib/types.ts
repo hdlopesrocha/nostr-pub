@@ -131,6 +131,8 @@ export interface PeerSummary {
 /** Offer summary shown in the public feed. */
 export interface OfferSummary {
   offerId: string
+  /** Room identifier shared by all single-use offer slots of one hosted room. */
+  roomId: string
   address: string
   eventId: string
   pubkey: string
@@ -145,6 +147,29 @@ export interface OfferSummary {
   createdAt: number
   expiresAt: number | null
   event: import('nostr-tools').Event
+}
+
+/** One card in the UI feed: all currently open offer slots of a single hosted room. */
+export interface RoomGroup {
+  /** Stable grouping key: pubkey + roomId + privacy. */
+  key: string
+  roomId: string
+  pubkey: string
+  npub: string
+  isMine: boolean
+  isPrivate: boolean
+  title: string
+  hostName: string | null
+  mode: RoomMode | null
+  caps: Caps | null
+  /** All open single-use slots of this room, best slot first. */
+  offers: OfferSummary[]
+  /** The slot proposed when joining (latest expiry first). */
+  primary: OfferSummary
+  openSlots: number
+  /** Most recent update across all slots (ms). */
+  createdAt: number
+  expiresAt: number | null
 }
 
 export type OfferFormat = 'video' | 'audio' | 'data'

@@ -12,7 +12,7 @@ import Toasts from './components/Toasts.vue'
 import { app } from './lib/app'
 import { nostr } from './lib/nostr'
 import { shortNpub } from './lib/protocol'
-import type { OfferSummary } from './lib/types'
+import type { OfferSummary, RoomGroup } from './lib/types'
 
 app.init()
 
@@ -34,7 +34,7 @@ const npubShort = computed(() => shortNpub(nostr.npub.value, 10, 5))
 
 const showCreate = ref(false)
 const showSettings = ref(false)
-const joinTarget = ref<OfferSummary | null>(null)
+const joinTarget = ref<RoomGroup | null>(null)
 
 const showLivePill = computed(() => route.value === 'api' && (!!activeRoom.value || !!activeSession.value))
 const livePillText = computed(() => {
@@ -56,8 +56,8 @@ function refreshFeed(): void {
   app.feed.refresh()
 }
 
-function openJoin(offer: OfferSummary): void {
-  joinTarget.value = offer
+function openJoin(room: RoomGroup): void {
+  joinTarget.value = room
 }
 </script>
 
@@ -134,7 +134,7 @@ function openJoin(offer: OfferSummary): void {
     </footer>
 
     <CreateRoomModal v-if="showCreate" @close="showCreate = false" />
-    <JoinModal v-if="joinTarget" :offer="joinTarget" @close="joinTarget = null" />
+    <JoinModal v-if="joinTarget" :room="joinTarget" @close="joinTarget = null" />
     <SettingsModal v-if="showSettings" @close="showSettings = false" />
     <Toasts />
   </div>

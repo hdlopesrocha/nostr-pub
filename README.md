@@ -27,8 +27,9 @@ envelope, flow and the `window.NostrWebRTC` JavaScript API, plus a live console 
   Private offers leak no title, mode, capabilities, host name or guest name.
 - **Nostr-native signaling** — every post is tagged with the app hashtag (default `#nostr-webrtc`, configurable) and a
   protocol marker, so all traffic is filtered through standard Nostr `#t` filters.
-- **Live "Open offers" feed** listing current single-use offers with media/privacy/mode badges, expiry countdown,
-  search and filters.
+- **Live "Open rooms" feed** — one card per room, grouping all of its open single-use offer slots (with slot count,
+  media/privacy/mode badges, expiry countdown, search and filters). Joining a card picks an open slot and automatically
+  retries another slot if someone else takes it first.
 - **Share camera, microphone, screen — or just chat.** Remote audio, video and screen tiles, local previews and a
   chat panel that works across all peers.
 - **File sharing over the data channel** (`caps.data`):
@@ -49,7 +50,10 @@ envelope, flow and the `window.NostrWebRTC` JavaScript API, plus a live console 
   - maintain a pool of single-use, parameterized-replaceable offer events (`kind 30069`, `d = offerId`),
   - **renew offers** periodically (fresh `created_at`, fresh NIP-40 `expiration`) before they expire,
   - consume answers (`kind 1069`), delete the consumed offer and **immediately re-issue a replacement**,
-  - support **multiple guests joining concurrently** (pool size 1–6).
+  - support **multiple guests joining concurrently** (pool size 1–6). Because the feed groups slots into one room
+    card, two guests can answer the same slot at the same moment: the host claims one answer atomically, rejects the
+    other with an ephemeral `answer-rejected` signal, and that guest deletes its rejected answer, waits for the
+    replacement offer and retries another open slot automatically.
 - **Three room modes**:
   - **Send & receive (`duplex`)** — everyone shares; the host relays guest streams so all guests see/hear each other.
   - **Send only (`broadcast`)** — only the host sends media/chat; guests are receive-only.
@@ -168,11 +172,12 @@ room.setNodeShared(docs.id, false)          // hide folder + subtree from guests
 room.setNodeShared(docs.id, true)           // share again
 // room.moveNode / room.deleteNode / room.setAllShared / snapshot().filesystem
 
-// Guest
-const offer = NostrWebRTC.offers.list().find((o) => !o.isMine)
-const session = await NostrWebRTC.join(offer.offerId, {
+// Guest — offers.rooms() groups the single-use slots into one entry per room
+const room = NostrWebRTC.offers.rooms().find((r) => !r.isMine)
+const session = await NostrWebRTC.joinRoom(room.key, {
   name: 'Bob', tracks: { mic: true, cam: true, screen: false },
 })
+// offers.list() still exposes every slot; join(offerId, options) joins one specific slot.
 session.on('files', (nodes) => console.log('shared tree:', nodes))
 session.sendChat('hello')
 const file = session.snapshot().sharedNodes.find((n) => n.kind === 'file')
@@ -181,8 +186,8 @@ if (file) session.requestFile(file.id)       // host streams it -> browser downl
 ```
 
 Also available: `identity.getPublicKey() / getNpub() / exportNsec() / importKey(key)`,
-`config.get() / set(patch)`, `offers.list() / subscribe(cb) / refresh()`, `room.current()`, `session.current()`,
-`logs.list()` and app events via `on(event, cb)`. Room handles expose `addFiles / createFolder / renameNode /
+`config.get() / set(patch)`, `offers.list() / rooms() / subscribe(cb) / refresh()`, `joinRoom(roomKey, options)`,
+`join(offerId, options)`, `room.current()`, `session.current()`, `logs.list()` and app events via `on(event, cb)`. Room handles expose `addFiles / createFolder / renameNode /
 moveNode / deleteNode / setNodeShared / setAllShared`; session handles expose `requestFile(fileId) /
 cancelDownload()`. `identity`, `relays` and `hashtag` are locked while a room or session is active. See the
 **API & Protocol** page for the complete reference and examples.
@@ -214,7 +219,8 @@ deletions, NIP-40 expiration pruning, and `#<tag>` filters. Dev-only HTTP endpoi
 Query parameters override protocol timings, e.g.
 `http://127.0.0.1:5173/?renewMs=3000&offerTtl=12&answerTtl=10&answerWaitMs=8000&iceMs=800&renegMs=6000&fileChunkMs=20`.
 Defaults: `renewMs=45000`, `offerTtl=150` (seconds), `answerTtl=120` (seconds), `answerWaitMs≈75s`, `iceMs=3000`,
-`renegMs=10000`, `fileChunkMs=0` (delay between file chunks, useful to demo progress/cancel).
+`renegMs=10000`, `fileChunkMs=0` (delay between file chunks, useful to demo progress/cancel), `collisionMs=400`
+(host grace period before starting ICE/DTLS on a consumed slot so a rejected guest can close its competing attempt).
 
 ## Testing
 
@@ -227,7 +233,8 @@ Defaults: `renewMs=45000`, `offerTtl=150` (seconds), `answerTtl=120` (seconds), 
   - `smoke.spec.ts` — public duplex room: feed listing, join, two-way media, chat, cleanup, room close.
   - `rooms.spec.ts` — multi-guest redistribution with track toggles and chat forwarding; private room encryption and
     wrong-password rejection; broadcast receive-only room; relay-mode redistribution + host sharing later; audio-only
-    and data-only (chat-only) rooms.
+    and data-only rooms; media-only capability gating; one-card-per-room grouping plus two guests racing for the same
+    single slot (loser receives `answer-rejected` and retries the replacement slot).
   - `renewal.spec.ts` — periodic offer renewal (same `d`, new event id/timestamps, still one stored event),
     replenishment after consumption, NIP-40 expiry pruning.
   - `api.spec.ts` — API & Protocol docs page, TOC scrolling, live console, full `window.NostrWebRTC` flow, identity
@@ -239,8 +246,9 @@ Defaults: `renewMs=45000`, `offerTtl=150` (seconds), `answerTtl=120` (seconds), 
     concurrent guests, private data-only room file sharing + chat, mid-transfer cancel, and the file-system API.
 
 Playwright uses `CHROME_PATH` if set (defaults to `/usr/bin/google-chrome`) and launches Chrome headless with
-`--use-fake-device-for-media-stream --use-fake-ui-for-media-stream`. `webServer` starts the dev relay and Vite unless
-they are already running.
+`--use-fake-device-for-media-stream --use-fake-ui-for-media-stream`. `webServer` starts the dev relay and Vite on a
+dedicated test port (`5174`, override with `E2E_PORT`) unless they are already running, so it never collides with a
+local `npm run dev` server on `5173`.
 
 ### File system details
 

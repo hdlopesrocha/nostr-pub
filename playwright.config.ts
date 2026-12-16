@@ -9,7 +9,8 @@ export default defineConfig({
   retries: 0,
   reporter: [['list']],
   use: {
-    baseURL: 'http://127.0.0.1:5173',
+    // Use a dedicated dev-server port so tests never collide with a locally running app/portfolio dev server.
+    baseURL: `http://127.0.0.1:${process.env.E2E_PORT || 5174}`,
     headless: true,
     actionTimeout: 20_000,
     navigationTimeout: 30_000,
@@ -35,8 +36,8 @@ export default defineConfig({
       timeout: 20_000,
     },
     {
-      command: 'npm run dev',
-      url: 'http://127.0.0.1:5173',
+      command: `npm run dev -- --port ${process.env.E2E_PORT || 5174}`,
+      url: `http://127.0.0.1:${process.env.E2E_PORT || 5174}`,
       reuseExistingServer: true,
       timeout: 40_000,
     },

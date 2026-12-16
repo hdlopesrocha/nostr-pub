@@ -10,6 +10,7 @@ import type { GuestSessionEvents, GuestSessionState } from './guestSession'
 import type { HostRoomEvents, HostRoomState } from './hostRoom'
 import { FS_LIMIT_BYTES, effectiveSharedNodes, localFs } from './localFs'
 import { nostr } from './nostr'
+import { groupOffersByRoom } from './offers'
 import { KINDS, PROTOCOL_ID, PROTOCOL_VERSION } from './protocol'
 import type {
   CreateRoomOptions,
@@ -19,6 +20,7 @@ import type {
   JoinOptions,
   OfferSummary,
   PublicConfig,
+  RoomGroup,
   SlotName,
 } from './types'
 
@@ -253,6 +255,7 @@ export class SessionHandle {
 export function summarizeOffer(offer: OfferSummary) {
   return {
     offerId: offer.offerId,
+    roomId: offer.roomId,
     address: offer.address,
     eventId: offer.eventId,
     pubkey: offer.pubkey,
@@ -266,6 +269,26 @@ export function summarizeOffer(offer: OfferSummary) {
     createdAt: offer.createdAt,
     expiresAt: offer.expiresAt,
     event: offer.event,
+  }
+}
+
+export function summarizeRoom(group: RoomGroup) {
+  return {
+    key: group.key,
+    roomId: group.roomId,
+    pubkey: group.pubkey,
+    npub: group.npub,
+    isMine: group.isMine,
+    isPrivate: group.isPrivate,
+    title: group.title,
+    hostName: group.hostName,
+    mode: group.mode,
+    caps: group.caps ? { ...group.caps } : null,
+    openSlots: group.openSlots,
+    createdAt: group.createdAt,
+    expiresAt: group.expiresAt,
+    offerIds: group.offers.map((offer) => offer.offerId),
+    offers: group.offers.map(summarizeOffer),
   }
 }
 
@@ -310,8 +333,10 @@ export const api = {
   },
 
   offers: {
-    /** Currently open offers in the live feed. */
+    /** Currently open single-use offers (one entry per slot) in the live feed. */
     list: () => app.feed.offers.value.map(summarizeOffer),
+    /** Rooms grouped from their open offer slots (one entry per room). */
+    rooms: () => groupOffersByRoom(app.feed.offers.value).map(summarizeRoom),
     /** Subscribe to feed updates. Returns an unsubscribe function. */
     subscribe: (cb: (offers: ReturnType<typeof summarizeOffer>[]) => void): (() => void) =>
       app.feed.on('offers', (offers) => cb(offers.map(summarizeOffer))),
@@ -329,7 +354,13 @@ export const api = {
     current: (): RoomHandle | null => (app.activeRoom.value ? new RoomHandle(app.activeRoom.value) : null),
   },
 
-  /** Join an open offer (pass an offerId or event id from `offers.list()`). */
+  /** Join a grouped room from `offers.rooms()` (picks an open slot and retries if it is taken). */
+  joinRoom: async (roomKey: string, options: JoinOptions): Promise<SessionHandle> => {
+    const session = await app.joinRoom(roomKey, options)
+    return new SessionHandle(session)
+  },
+
+  /** Join one specific open slot (pass an offerId or event id from `offers.list()`). */
   join: async (offerId: string, options: JoinOptions): Promise<SessionHandle> => {
     const session = await app.joinOffer(offerId, options)
     return new SessionHandle(session)

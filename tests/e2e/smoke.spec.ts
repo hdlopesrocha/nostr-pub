@@ -27,11 +27,13 @@ test('host creates a public duplex room, guest joins, media + chat flow, posts a
   await host.page.locator('[data-testid="host-mic"]').click()
   await expect(host.page.locator('.tile')).toHaveCount(1, { timeout: 15_000 })
 
-  // Feed on the guest lists both open slots.
+  // Feed on the guest shows ONE card for the room, bundling its 2 open slots.
   const cards = guest.page.locator('.offer-card', { hasText: 'Smoke room' })
-  await expect(cards).toHaveCount(2, { timeout: 25_000 })
+  await expect(cards).toHaveCount(1, { timeout: 25_000 })
   await expect(cards.first()).toContainText('Send & receive')
   await expect(cards.first()).toContainText('Public')
+  await expect(cards.first()).toContainText('2 open slots')
+  await expect(cards.first()).toHaveAttribute('data-slots', '2')
 
   await openJoinAndSubmit(guest.page, 'Smoke room', { name: 'Bob' })
   await expectGuestConnected(guest.page)

@@ -112,7 +112,19 @@ export interface RenegAnswerPayload {
   sdp: SdpData & { type: 'answer' }
 }
 
-export type SignalPayload = RenegOfferPayload | RenegAnswerPayload
+/**
+ * Sent by the host when a valid answer targets an offer slot that is no longer
+ * open (e.g. another guest consumed the same single-use slot first). The guest
+ * can then retry with another open slot of the same room.
+ */
+export interface AnswerRejectedPayload {
+  v: 1
+  type: 'answer-rejected'
+  offerId: string
+  reason: 'taken' | 'unavailable'
+}
+
+export type SignalPayload = RenegOfferPayload | RenegAnswerPayload | AnswerRejectedPayload
 export type AnyPayload = OfferPayload | AnswerPayload | SignalPayload
 
 export function nowSec(): number {
@@ -304,6 +316,17 @@ export function normalizeSignalPayload(p: unknown): SignalPayload {
       sessionId: rec.sessionId,
       renegId: rec.renegId,
       sdp: normalizeSdp(rec.sdp, 'answer') as RenegAnswerPayload['sdp'],
+    }
+  }
+  if (rec.type === 'answer-rejected') {
+    if (typeof rec.offerId !== 'string' || !rec.offerId) {
+      throw new ProtocolError('Answer rejection is missing offerId')
+    }
+    return {
+      v: 1,
+      type: 'answer-rejected',
+      offerId: rec.offerId,
+      reason: rec.reason === 'unavailable' ? 'unavailable' : 'taken',
     }
   }
   throw new ProtocolError('Unsupported signal type')

@@ -27,6 +27,7 @@ import {
   randomId,
   signalFilter,
   type AnswerPayload,
+  type AnswerRejectedPayload,
   type OfferPayload,
   type RenegAnswerPayload,
   type SignalPayload,
@@ -130,10 +131,12 @@ export class GuestSession extends Emitter<GuestSessionEvents> {
   readonly state: GuestSessionState
 
   private readonly nostr: NostrService
-  private readonly offerEvent: Event
-  private readonly payload: OfferPayload
+  private offerEvent: Event
+  private payload: OfferPayload
   private readonly options: JoinOptions
   private readonly password: string
+  /** Returns the currently open offers of this room so a rejected slot can be retried. */
+  private readonly getRoomOffers: (() => OfferSummary[]) | null
 
   private pc: RTCPeerConnection | null = null
   private dc: RTCDataChannel | null = null
@@ -153,15 +156,23 @@ export class GuestSession extends Emitter<GuestSessionEvents> {
   private closed = false
   private lastSignalSec = 0
   private incoming: IncomingTransfer | null = null
+  private attemptSerial = 0
+  private triedOfferIds = new Set<string>()
+  private retryCount = 0
 
   /** Decrypt/validate the offer before creating the session. Throws on wrong password. */
-  static async create(nostr: NostrService, offer: OfferSummary, options: JoinOptions): Promise<GuestSession> {
+  static async create(
+    nostr: NostrService,
+    offer: OfferSummary,
+    options: JoinOptions,
+    getRoomOffers: (() => OfferSummary[]) | null = null,
+  ): Promise<GuestSession> {
     if (offer.expiresAt !== null && offer.expiresAt <= Date.now()) {
       throw new Error('This offer has expired')
     }
     const { payload, isPrivate } = await parseOfferEvent(offer.event, { password: options.password })
     if (offer.event.pubkey !== offer.pubkey) throw new Error('Offer author mismatch')
-    return new GuestSession(nostr, offer.event, payload, isPrivate, options)
+    return new GuestSession(nostr, offer.event, payload, isPrivate, options, getRoomOffers)
   }
 
   private constructor(
@@ -170,12 +181,15 @@ export class GuestSession extends Emitter<GuestSessionEvents> {
     payload: OfferPayload,
     isPrivate: boolean,
     options: JoinOptions,
+    getRoomOffers: (() => OfferSummary[]) | null,
   ) {
     super()
     this.nostr = nostr
     this.offerEvent = offerEvent
     this.payload = payload
     this.options = options
+    this.getRoomOffers = getRoomOffers
+    this.triedOfferIds.add(payload.offerId)
     this.password = options.password ?? ''
     const name = (options.name || '').replace(/[\u0000-\u001f\u007f]/g, '').trim().slice(0, LIMITS.maxNameLength) || 'Guest'
     const hashtag = normalizeHashtag(payload.hashtag)
@@ -213,14 +227,23 @@ export class GuestSession extends Emitter<GuestSessionEvents> {
 
   async start(): Promise<void> {
     if (this.closed || this.state.status !== 'joining') return
+    const attempt = ++this.attemptSerial
+    const stale = (): boolean => this.closed || this.attemptSerial !== attempt
     const nostr = this.nostr
     const me = nostr.pubkey.value
+    const offerEvent = this.offerEvent
+    const payload = this.payload
 
-    // Signals are ephemeral: subscribe before our answer can trigger renegotiation.
+    // Signals are ephemeral: subscribe before our answer can trigger renegotiation
+    // (or a rejection notice if another guest takes the slot first).
+    if (this.unsub) {
+      this.unsub()
+      this.unsub = null
+    }
     this.unsub = nostr.subscribe([signalFilter(this.state.hashtag, me)], {
       onevent: (event) => this.onSignalEvent(event),
       onclose: (reasons) => {
-        if (!this.closed && reasons.length) {
+        if (!this.closed && this.attemptSerial === attempt && reasons.length) {
           this.nostr.log('warn', 'session', `Signal subscription closed on ${reasons.length} relay(s)`)
         }
       },
@@ -236,11 +259,11 @@ export class GuestSession extends Emitter<GuestSessionEvents> {
       pc.ontrack = (ev) => this.onRemoteTrack(ev)
       pc.onconnectionstatechange = () => this.onConnectionState()
 
-      await pc.setRemoteDescription(this.payload.sdp)
-      if (this.closed) return
+      await pc.setRemoteDescription(payload.sdp)
+      if (stale()) return
 
       // Map the host's ordered guest-send slots onto our transceivers.
-      const slotNames = this.state.canSend ? this.payload.guestSlots : []
+      const slotNames = this.state.canSend ? payload.guestSlots : []
       if (slotNames.length) {
         const candidates = pc.getTransceivers().filter((t) => {
           const kind = t.receiver.track?.kind
@@ -264,12 +287,12 @@ export class GuestSession extends Emitter<GuestSessionEvents> {
       if (this.slotTx.screen && this.options.tracks.screen) wanted.push('screen')
       for (const slot of wanted) {
         await this.enableTrack(slot)
-        if (this.closed) return
+        if (stale()) return
       }
 
       await pc.setLocalDescription(await pc.createAnswer())
       await completeIce(pc, TIMINGS.iceGatherMs)
-      if (this.closed) return
+      if (stale()) return
       const local = pc.localDescription
       if (!local?.sdp) throw new Error('Could not create local SDP answer')
 
@@ -288,31 +311,36 @@ export class GuestSession extends Emitter<GuestSessionEvents> {
         isPrivate: this.state.isPrivate,
         password: this.password,
         hostPubkey: this.state.hostPubkey,
-        offerEventId: this.offerEvent.id,
+        offerEventId: offerEvent.id,
         hashtag: this.state.hashtag,
         expirationSec,
       })
-      if (this.closed) return
+      if (stale()) return
       const event = nostr.sign(template)
       this.answerEventId = event.id
       if (this.state.status === 'joining') this.state.status = 'waiting'
 
       const { ok } = await nostr.publishSigned(event, `answer→${this.state.hostName}`)
-      if (this.closed) return
+      if (stale()) return
       if (ok === 0) {
         this.fail('Could not publish your answer to any relay — check Settings → Relays')
         return
       }
-      nostr.log('info', 'session', `Answer published · waiting for ${this.state.hostName} to pick it up`)
+      nostr.log(
+        'info',
+        'session',
+        `Answer published for slot ${this.state.offerId.split('-s').pop() ?? ''} · waiting for ${this.state.hostName} to pick it up`,
+      )
 
       if (this.answerTimer !== null) window.clearTimeout(this.answerTimer)
       this.answerTimer = window.setTimeout(() => {
         this.answerTimer = null
-        if (!this.closed && !this.isConnected()) {
+        if (!this.closed && this.attemptSerial === attempt && !this.isConnected()) {
           this.fail('The host did not pick up your answer in time')
         }
       }, TIMINGS.answerWaitMs)
     } catch (err) {
+      if (stale()) return
       this.fail(describeError(err))
     }
   }
@@ -499,6 +527,10 @@ export class GuestSession extends Emitter<GuestSessionEvents> {
       this.nostr.log('warn', 'session', `Ignored invalid signal: ${describeError(err)}`)
       return
     }
+    if (payload.type === 'answer-rejected') {
+      await this.handleAnswerRejected(payload)
+      return
+    }
     if (payload.type !== 'reneg-offer') return
     if (this.sessionId && payload.sessionId !== this.sessionId) return
     if (!this.sessionId) {
@@ -565,6 +597,121 @@ export class GuestSession extends Emitter<GuestSessionEvents> {
     if (this.closed) return
     const id = this.nostr.sign(template)
     await this.nostr.publishSigned(id, label)
+  }
+
+  // -------------------------------------------------------------------------
+  // Slot collision recovery (host rejected our answer because the slot was taken)
+  // -------------------------------------------------------------------------
+
+  private async handleAnswerRejected(payload: AnswerRejectedPayload): Promise<void> {
+    if (this.closed) return
+    if (this.state.connectedAt !== null || this.isConnected()) return
+    if (this.state.status === 'failed' || this.state.status === 'left') return
+    if (payload.offerId !== this.state.offerId) return
+    if (this.retryCount >= 5) {
+      this.fail('That offer slot was already taken by another guest and no other slot could be secured')
+      return
+    }
+    if (this.answerTimer !== null) {
+      window.clearTimeout(this.answerTimer)
+      this.answerTimer = null
+    }
+    this.nostr.log(
+      'warn',
+      'session',
+      `Slot ${payload.offerId.split('-s').pop() ?? payload.offerId} is no longer open (${payload.reason}); looking for another open slot of this room`,
+    )
+    if (!this.getRoomOffers) {
+      this.fail('That offer slot was already taken by another guest — try joining again')
+      return
+    }
+    const findCandidate = (): OfferSummary | null => {
+      const now = Date.now()
+      const candidates = (this.getRoomOffers?.() ?? []).filter(
+        (offer) =>
+          !this.triedOfferIds.has(offer.offerId) &&
+          offer.pubkey === this.state.hostPubkey &&
+          offer.roomId === this.state.roomId &&
+          (offer.expiresAt === null || offer.expiresAt > now),
+      )
+      if (!candidates.length) return null
+      return candidates[Math.floor(Math.random() * candidates.length)]
+    }
+
+    // The host publishes a replacement offer right after consuming a slot; give
+    // the feed a short moment to receive it before giving up.
+    let next = findCandidate()
+    for (let i = 0; !next && i < 40; i++) {
+      await new Promise((resolve) => window.setTimeout(resolve, 150))
+      const statusNow: string = this.state.status
+      if (this.closed || statusNow === 'failed' || statusNow === 'left') return
+      if (this.state.offerId !== payload.offerId) return
+      next = findCandidate()
+    }
+    if (this.closed) return
+    if (!next) {
+      this.fail('That offer slot was already taken and this room has no other open slot right now')
+      return
+    }
+
+    let parsed: { payload: OfferPayload; isPrivate: boolean }
+    try {
+      parsed = await parseOfferEvent(next.event, { password: this.password })
+    } catch (err) {
+      this.fail(`Could not open another offer slot: ${describeError(err)}`)
+      return
+    }
+    if (this.closed) return
+    if (parsed.payload.roomId !== this.state.roomId || next.pubkey !== this.state.hostPubkey) {
+      this.fail('Another open slot belonged to a different room')
+      return
+    }
+    this.retryCount++
+    this.triedOfferIds.add(next.offerId)
+    this.nostr.log('info', 'session', `Retrying with another open slot (${next.offerId.split('-s').pop() ?? next.offerId})`)
+    await this.restartAttempt(next, parsed.payload)
+  }
+
+  /** Tear down a pending join attempt and start over on another open offer slot. */
+  private async restartAttempt(offer: OfferSummary, payload: OfferPayload): Promise<void> {
+    if (this.closed) return
+    const previousAnswerId = this.answerEventId
+    const previousDeleted = this.answerDeleted
+    if (previousAnswerId && !previousDeleted) {
+      // Remove the answer that referenced the taken slot; only the author can delete it.
+      void this.deleteAnswerPost(previousAnswerId, 'Offer slot was taken — retrying another slot')
+    }
+    this.clearTimers()
+    this.closeTransport()
+    this.dcQueue = []
+    this.midMeta.clear()
+    this.handledRenegs.clear()
+    this.sessionId = null
+    this.answerEventId = null
+    this.answerDeleted = false
+    this.offerEvent = offer.event
+    this.payload = payload
+    this.state.offerId = payload.offerId
+    this.state.roomId = payload.roomId
+    this.state.title = payload.title
+    this.state.mode = payload.mode
+    this.state.caps = { ...payload.caps }
+    this.state.hashtag = normalizeHashtag(payload.hashtag)
+    this.state.hostName = payload.hostName
+    this.state.hostPubkey = offer.pubkey
+    this.state.hostNpub = nip19.npubEncode(offer.pubkey)
+    this.state.canSend = payload.mode !== 'broadcast' && payload.guestSlots.length > 0
+    this.state.answerDeleted = false
+    this.state.localTracks = emptyLocalTracks()
+    this.state.localTiles = []
+    this.state.remoteTiles = []
+    this.state.messages = []
+    this.state.incomingFile = null
+    this.state.sharedNodes = []
+    this.state.connectedAt = null
+    this.state.error = null
+    this.state.status = 'joining'
+    await this.start()
   }
 
   // -------------------------------------------------------------------------
@@ -988,20 +1135,22 @@ export class GuestSession extends Emitter<GuestSessionEvents> {
   // Cleanup
   // -------------------------------------------------------------------------
 
-  private async deleteAnswer(reason: string): Promise<void> {
-    if (this.answerDeleted || !this.answerEventId) return
-    this.answerDeleted = true
-    this.state.answerDeleted = true
-    const id = this.answerEventId
-    const hashtag = this.state.hashtag
+  private async deleteAnswerPost(id: string, reason: string): Promise<void> {
     try {
       await this.nostr.deletePosts(
-        { eventIds: [id], kinds: [KINDS.ANSWER], hashtag, reason },
+        { eventIds: [id], kinds: [KINDS.ANSWER], hashtag: this.state.hashtag, reason },
         'delete answer',
       )
     } catch (err) {
       this.nostr.log('warn', 'session', `Could not delete answer: ${describeError(err)}`)
     }
+  }
+
+  private async deleteAnswer(reason: string): Promise<void> {
+    if (this.answerDeleted || !this.answerEventId) return
+    this.answerDeleted = true
+    this.state.answerDeleted = true
+    await this.deleteAnswerPost(this.answerEventId, reason)
   }
 
   private clearTimers(): void {

@@ -137,9 +137,10 @@ test.describe('rooms', () => {
     await host.page.locator('[data-testid="host-cam"]').click()
     await expect(host.page.locator('.tile--local', { hasText: 'Camera' })).toBeVisible({ timeout: 15_000 })
 
-    // Feed hides title, mode and capabilities of private offers.
+    // Feed hides title, mode and capabilities of private rooms and groups the 2 slots into one card.
     const cards = guest.page.locator('.offer-card', { hasText: 'Private room' })
-    await expect(cards).toHaveCount(2, { timeout: 25_000 })
+    await expect(cards).toHaveCount(1, { timeout: 25_000 })
+    await expect(cards.first()).toContainText('2 open slots')
     await expect(cards.first()).toContainText('Encrypted')
     await expect(cards.first()).not.toContainText('Secret board')
     await expect(guest.page.locator('.offer-card', { hasText: 'Secret board' })).toHaveCount(0)
@@ -470,6 +471,97 @@ test.describe('rooms', () => {
     await expect.poll(async () => (await relayEvents(request, 30069)).length, { timeout: 15_000 }).toBe(0)
     await host.context.close()
     await guest.context.close()
+  })
+
+
+  test('feed groups slots into one card per room; two guests joining the same card both connect even when they pick the same slot', async ({
+    browser,
+    request,
+  }) => {
+    test.setTimeout(120_000)
+    await resetRelay(request)
+    const host = await newClient(browser)
+    const bob = await newClient(browser)
+    const carol = await newClient(browser)
+
+    await createRoom(host.page, { title: 'Solo room', slots: 1, hostName: 'Alice' })
+    await expect(host.page.locator('[data-testid="host-open-offers"]')).toContainText('1/1', { timeout: 25_000 })
+
+    // Both guests see exactly ONE room card (not one card per slot), advertising its open slot.
+    for (const guest of [bob, carol]) {
+      const card = guest.page.locator('.offer-card', { hasText: 'Solo room' })
+      await expect(card).toHaveCount(1, { timeout: 25_000 })
+      await expect(card).toContainText('1 open slot')
+      await expect(card).toHaveAttribute('data-slots', '1')
+    }
+    // Grouped API matches the UI: one room entry for the single open slot.
+    const grouped = await bob.page.evaluate(() => window.NostrWebRTC.offers.rooms())
+    expect(grouped.filter((r) => r.title === 'Solo room')).toHaveLength(1)
+    expect(grouped.find((r) => r.title === 'Solo room')).toMatchObject({ openSlots: 1, isMine: false })
+    expect(grouped.find((r) => r.title === 'Solo room')!.offers).toHaveLength(1)
+    const rawOffers = await bob.page.evaluate(() => window.NostrWebRTC.offers.list())
+    expect(rawOffers.filter((o) => o.title === 'Solo room')).toHaveLength(1)
+    expect(rawOffers.find((o) => o.title === 'Solo room')!.roomId).toBeTruthy()
+
+    // Both guests open the join dialog from the same room card before either submits.
+    for (const [guest, name] of [
+      [bob, 'Bob'],
+      [carol, 'Carol'],
+    ] as const) {
+      await guest.page.locator('.offer-card', { hasText: 'Solo room' }).locator('.join-btn').click()
+      const modal = guest.page.locator('.modal')
+      await modal.locator('input[placeholder="Guest"]').fill(name)
+      await modal.locator('.check-chip', { hasText: 'Microphone' }).click()
+      await modal.locator('.check-chip', { hasText: 'Camera' }).click()
+    }
+
+    // Submit both nearly simultaneously: both target the single open slot.
+    await Promise.all([
+      bob.page.locator('.modal').getByRole('button', { name: /Join room/i }).click(),
+      carol.page.locator('.modal').getByRole('button', { name: /Join room/i }).click(),
+    ])
+
+    // The host consumes the slot for the first answer, rejects the second via an
+    // ephemeral answer-rejected signal, and that guest retries the replacement slot.
+    await expectGuestConnected(bob.page)
+    await expectGuestConnected(carol.page)
+    await expect(host.page.locator('[data-testid="host-peers"]')).toHaveText('2', { timeout: 25_000 })
+    await expect(host.page.locator('[data-testid="host-open-offers"]')).toContainText('1/1', { timeout: 25_000 })
+
+    await expect
+      .poll(
+        async () => {
+          const logs = await Promise.all([
+            bob.page.evaluate(() => window.NostrWebRTC.logs.list().map((l) => l.text)),
+            carol.page.evaluate(() => window.NostrWebRTC.logs.list().map((l) => l.text)),
+          ])
+          return logs.flat().filter((text) => text.includes('Retrying with another open slot')).length
+        },
+        { timeout: 15_000 },
+      )
+      .toBeGreaterThanOrEqual(1)
+
+    const hostLogs = await host.page.evaluate(() => window.NostrWebRTC.logs.list().map((l) => l.text))
+    expect(hostLogs.some((text) => text.includes('is no longer open; rejecting answer'))).toBe(true)
+
+    // No stale answers or leaked slots: 1 open offer, 0 stored answers, both guests connected.
+    await expect.poll(async () => (await relayEvents(request, 30069)).length, { timeout: 15_000 }).toBe(1)
+    await expect.poll(async () => (await relayEvents(request, 1069)).length, { timeout: 15_000 }).toBe(0)
+    await expect.poll(async () => (await relayEvents(request, 20069)).length).toBe(0)
+    const names = await host.page.evaluate(() =>
+      window.NostrWebRTC.room
+        .current()!
+        .snapshot()
+        .peers.map((p) => p.name)
+        .sort(),
+    )
+    expect(names).toEqual(['Bob', 'Carol'])
+
+    await host.page.locator('[data-testid="host-close"]').click()
+    await expect.poll(async () => (await relayEvents(request, 30069)).length, { timeout: 15_000 }).toBe(0)
+    await host.context.close()
+    await bob.context.close()
+    await carol.context.close()
   })
 
 })

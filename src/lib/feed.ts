@@ -10,6 +10,7 @@ import { ref, watch } from 'vue'
 import { nip19, type Event } from 'nostr-tools'
 import { Emitter } from './emitter'
 import type { NostrService } from './nostr'
+import { roomIdFromOfferId } from './offers'
 import {
   KINDS,
   deletionFeedFilter,
@@ -176,6 +177,7 @@ export class OfferFeed extends Emitter<{ offers: (offers: OfferSummary[]) => voi
     if (fields.isPrivate) {
       summary = {
         offerId: fields.offerId,
+        roomId: roomIdFromOfferId(fields.offerId),
         address,
         eventId: event.id,
         pubkey: event.pubkey,
@@ -199,6 +201,7 @@ export class OfferFeed extends Emitter<{ offers: (offers: OfferSummary[]) => voi
       }
       summary = {
         offerId: fields.offerId,
+        roomId: payload.roomId,
         address,
         eventId: event.id,
         pubkey: event.pubkey,

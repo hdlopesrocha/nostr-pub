@@ -30,6 +30,7 @@ import {
   randomId,
   signalFilter,
   type AnswerPayload,
+  type AnswerRejectedPayload,
   type OfferPayload,
   type RenegOfferPayload,
   type SignalPayload,
@@ -603,10 +604,21 @@ export class HostRoom extends Emitter<HostRoomEvents> {
     if (this.closed) return
     const offerId = answerOfferIdFromTags(event)
     if (!offerId) return
-    const slot = this.pool.get(offerId)
-    if (!slot || slot.status !== 'open') return
-    slot.status = 'consuming'
-    this.updatePoolState()
+
+    // Claim a free slot synchronously so two near-simultaneous answers cannot
+    // both consume the same single-use offer.
+    const current = this.pool.get(offerId)
+    const claimedSlot = current && current.status === 'open' ? current : null
+    if (claimedSlot) {
+      claimedSlot.status = 'consuming'
+      this.updatePoolState()
+    }
+    const releaseClaim = (): void => {
+      if (claimedSlot && claimedSlot.status === 'consuming' && this.pool.get(offerId) === claimedSlot) {
+        claimedSlot.status = 'open'
+        this.updatePoolState()
+      }
+    }
 
     let parsed: { payload: AnswerPayload; isPrivate: boolean }
     try {
@@ -614,39 +626,78 @@ export class HostRoom extends Emitter<HostRoomEvents> {
     } catch (err) {
       const msg = err instanceof PasswordRequiredError ? 'Password required' : describeError(err)
       this.nostr.log('warn', 'room', `Ignored invalid answer for ${offerId}: ${msg}`)
-      if (slot.status === 'consuming' && this.pool.get(offerId) === slot) {
-        slot.status = 'open'
-        this.updatePoolState()
-      }
+      releaseClaim()
       return
     }
-    if (this.closed || slot.status !== 'consuming' || this.pool.get(offerId) !== slot) return
-    if (parsed.payload.offerId !== offerId || parsed.payload.roomId !== this.roomId) {
-      this.nostr.log('warn', 'room', `Ignored mismatched answer for ${offerId}`)
-      slot.status = 'open'
-      this.updatePoolState()
+    if (this.closed) return
+
+    const matchesRoom = parsed.payload.offerId === offerId && parsed.payload.roomId === this.roomId
+    const slot = this.pool.get(offerId)
+    const consumed: PoolSlot | null =
+      matchesRoom && claimedSlot && slot === claimedSlot && slot.status === 'consuming' ? slot : null
+    if (!consumed) {
+      releaseClaim()
+      if (matchesRoom) {
+        // A valid answer for this room, but its single-use slot is no longer
+        // open (usually another guest consumed it first). Tell the guest so it
+        // can retry with another open slot of the same room.
+        const reason: 'taken' | 'unavailable' = slot ? 'taken' : 'unavailable'
+        this.nostr.log(
+          'info',
+          'room',
+          `Offer ${offerId} is no longer open; rejecting answer from ${event.pubkey.slice(0, 8)}… (${reason})`,
+        )
+        void this.rejectAnswer(event.pubkey, offerId, reason)
+      } else {
+        this.nostr.log('warn', 'room', `Ignored mismatched answer for ${offerId}`)
+      }
       return
     }
 
     // Consume the single-use offer slot.
-    slot.status = 'consumed'
+    consumed.status = 'consumed'
     this.pool.delete(offerId)
     this.updatePoolState()
-    void this.nostr
-      .deleteOfferSlot(offerId, slot.eventIds, this.hashtag, 'Offer consumed')
-      .catch(() => undefined)
+    void this.nostr.deleteOfferSlot(offerId, consumed.eventIds, this.hashtag, 'Offer consumed').catch(() => undefined)
 
+    // If another guest answered the same slot a moment later, the host rejects
+    // that answer with an ephemeral answer-rejected signal. Give that guest a
+    // brief moment to receive the rejection and close its peer connection
+    // before we start ICE/DTLS with the winner: overlapping ICE agents that
+    // both answer the same offer can otherwise collide on the same remote
+    // credentials and stall the DTLS handshake.
+    await new Promise((resolve) => window.setTimeout(resolve, TIMINGS.collisionGraceMs))
+    if (this.closed) return
     try {
-      await this.attachPeerFromSlot(slot, event, parsed.payload)
+      await this.attachPeerFromSlot(consumed, event, parsed.payload)
     } catch (err) {
       this.nostr.log('error', 'room', `Could not establish peer from ${offerId}: ${describeError(err)}`)
       try {
-        slot.pc.close()
+        consumed.pc.close()
       } catch {
         /* ignore */
       }
     }
     if (!this.closed) void this.ensurePool()
+  }
+
+  /** Notify a guest via an ephemeral p-tagged signal that its chosen slot is gone. */
+  private async rejectAnswer(guestPubkey: string, offerId: string, reason: 'taken' | 'unavailable'): Promise<void> {
+    if (this.closed) return
+    try {
+      const payload: AnswerRejectedPayload = { v: 1, type: 'answer-rejected', offerId, reason }
+      const template = await buildSignalTemplate(payload, {
+        isPrivate: this.state.isPrivate,
+        password: this.password,
+        recipient: guestPubkey,
+        hashtag: this.hashtag,
+      })
+      if (this.closed) return
+      const event = this.nostr.sign(template)
+      await this.nostr.publishSigned(event, `answer-rejected→${guestPubkey.slice(0, 8)}`)
+    } catch (err) {
+      this.nostr.log('warn', 'room', `Could not notify guest about a rejected answer: ${describeError(err)}`)
+    }
   }
 
   private async attachPeerFromSlot(slot: PoolSlot, answerEvent: Event, payload: AnswerPayload): Promise<void> {

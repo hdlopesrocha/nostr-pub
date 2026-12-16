@@ -10,6 +10,7 @@ import { GuestSession } from './guestSession'
 import { HostRoom } from './hostRoom'
 import { localFs } from './localFs'
 import { nostr, type LogEntry, type NostrService } from './nostr'
+import { groupOffersByRoom, offerRoomKey } from './offers'
 import type { CreateRoomOptions, JoinOptions, OfferSummary } from './types'
 
 export interface AppEvents extends Record<string, (...args: any[]) => void> {
@@ -83,13 +84,43 @@ export class AppController extends Emitter<AppEvents> {
     if (room) await room.close()
   }
 
-  async joinOffer(offerIdOrEventId: string, options: JoinOptions): Promise<GuestSession> {
+  private assertCanJoin(): void {
     if (this.activeSession.value) throw new Error('Leave your current session before joining another offer')
     if (this.activeRoom.value) throw new Error('Close your hosted room before joining as a guest')
+  }
+
+  /** Join one specific single-use offer slot (by offerId or offer event id). */
+  async joinOffer(offerIdOrEventId: string, options: JoinOptions): Promise<GuestSession> {
+    this.assertCanJoin()
     const offer = this.feed.findByOfferId(offerIdOrEventId) ?? this.feed.findByEventId(offerIdOrEventId)
     if (!offer) throw new Error('This offer is no longer available')
     if (offer.isMine) throw new Error('You cannot join your own offer')
-    const session = await GuestSession.create(this.nostr, offer, options)
+    return this.startGuestSession(offer, options)
+  }
+
+  /**
+   * Join a room from the grouped feed: picks one of its currently open slots
+   * and automatically retries another slot if another guest takes it first.
+   */
+  async joinRoom(roomKey: string, options: JoinOptions): Promise<GuestSession> {
+    this.assertCanJoin()
+    const group = groupOffersByRoom(this.feed.offers.value).find((candidate) => candidate.key === roomKey)
+    if (!group) throw new Error('This room no longer has open offers')
+    if (group.isMine) throw new Error('You cannot join your own room')
+    const now = Date.now()
+    const open = group.offers.filter((offer) => offer.expiresAt === null || offer.expiresAt > now)
+    if (!open.length) throw new Error('This room no longer has open offers')
+    // Random slot selection spreads simultaneous guests across the pool; if two
+    // pick the same slot, the host rejects the second answer and it retries.
+    const offer = open[Math.floor(Math.random() * open.length)]
+    return this.startGuestSession(offer, options)
+  }
+
+  private async startGuestSession(offer: OfferSummary, options: JoinOptions): Promise<GuestSession> {
+    const roomKey = offerRoomKey(offer)
+    const session = await GuestSession.create(this.nostr, offer, options, () =>
+      this.feed.offers.value.filter((candidate) => offerRoomKey(candidate) === roomKey),
+    )
     this.activeSession.value = session
     session.on('closed', () => {
       if (this.activeSession.value === session) {

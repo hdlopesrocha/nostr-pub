@@ -19,7 +19,7 @@ test.describe('UI', () => {
     await expect(page.locator('.hero-title')).toContainText('No signaling server.')
     await expect(page.locator('.hero-stats')).toContainText('#nostr-webrtc')
     await expect(page.locator('.hero-stats')).toContainText('1 relay')
-    await expect(page.locator('.empty-card h3')).toContainText('No open offers on #nostr-webrtc yet', {
+    await expect(page.locator('.empty-card h3')).toContainText('No open rooms on #nostr-webrtc yet', {
       timeout: 20_000,
     })
 
@@ -29,7 +29,7 @@ test.describe('UI', () => {
     expect(page.url()).toContain('#/api')
     await page.locator('.nav-tab', { hasText: 'Offers' }).click()
     await expect(page.locator('.hero-title')).toBeVisible()
-    await expect(page.locator('.empty-card h3')).toContainText('No open offers', { timeout: 20_000 })
+    await expect(page.locator('.empty-card h3')).toContainText('No open rooms', { timeout: 20_000 })
 
     // Create modal: private room requires a password of at least 4 characters.
     await page.getByRole('button', { name: /Create a room/i }).first().click()

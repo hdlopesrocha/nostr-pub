@@ -6,6 +6,7 @@ import {
   EyeOff,
   Globe,
   KeyRound,
+  Layers,
   LoaderCircle,
   LockKeyhole,
   LogIn,
@@ -20,10 +21,10 @@ import {
 import BaseModal from './BaseModal.vue'
 import { app } from '../lib/app'
 import { LS_KEYS, loadStoredName, store } from '../lib/nostr'
-import { MODE_LABELS, type OfferSummary, type RoomMode } from '../lib/types'
+import { MODE_LABELS, type RoomGroup, type RoomMode } from '../lib/types'
 import { describeError } from '../lib/ui'
 
-const props = defineProps<{ offer: OfferSummary }>()
+const props = defineProps<{ room: RoomGroup }>()
 const emit = defineEmits<{ (e: 'close'): void }>()
 
 const form = reactive({
@@ -43,23 +44,24 @@ const modeIcon: Record<RoomMode, unknown> = {
   relay: Waypoints,
 }
 
-const isPrivate = computed(() => props.offer.isPrivate)
-const noMedia = computed(() => !!props.offer.caps && !props.offer.caps.audio && !props.offer.caps.video)
-const noData = computed(() => !!props.offer.caps && !props.offer.caps.data)
-const modeLabel = computed(() => (props.offer.mode ? MODE_LABELS[props.offer.mode] : 'Encrypted room'))
+const isPrivate = computed(() => props.room.isPrivate)
+const noMedia = computed(() => !!props.room.caps && !props.room.caps.audio && !props.room.caps.video)
+const noData = computed(() => !!props.room.caps && !props.room.caps.data)
+const modeLabel = computed(() => (props.room.mode ? MODE_LABELS[props.room.mode] : 'Encrypted room'))
+const slotLabel = computed(() => `${props.room.openSlots} open slot${props.room.openSlots === 1 ? '' : 's'}`)
 
 const sendNote = computed(() => {
   if (isPrivate.value) return 'Media options only apply if the room lets guests send after unlocking.'
-  if (props.offer.mode === 'broadcast') return 'Send-only room — you will receive the host’s media, chat and shared files.'
+  if (props.room.mode === 'broadcast') return 'Send-only room — you will receive the host’s media, chat and shared files.'
   if (noMedia.value) return 'Data-only room — chat with the host and download shared files, no audio or video.'
   if (noData.value) return 'Media-only room — chat and file sharing are disabled.'
   return 'You can change these later. Your answer is published to Nostr and deleted once connected.'
 })
 
-const canPickMic = computed(() => isPrivate.value || !!props.offer.caps?.audio)
-const canPickVideo = computed(() => isPrivate.value || !!props.offer.caps?.video)
+const canPickMic = computed(() => isPrivate.value || !!props.room.caps?.audio)
+const canPickVideo = computed(() => isPrivate.value || !!props.room.caps?.video)
 const showSendOptions = computed(
-  () => isPrivate.value || (props.offer.mode !== 'broadcast' && (!!props.offer.caps?.audio || !!props.offer.caps?.video)),
+  () => isPrivate.value || (props.room.mode !== 'broadcast' && (!!props.room.caps?.audio || !!props.room.caps?.video)),
 )
 
 async function submit(): Promise<void> {
@@ -73,7 +75,7 @@ async function submit(): Promise<void> {
   submitting.value = true
   try {
     store(LS_KEYS.guestName, name)
-    await app.joinOffer(props.offer.offerId, {
+    await app.joinRoom(props.room.key, {
       name,
       password: isPrivate.value ? form.password : undefined,
       tracks: { mic: form.mic, cam: form.cam, screen: form.screen },
@@ -93,29 +95,30 @@ async function submit(): Promise<void> {
 
 <template>
   <BaseModal
-    :title="isPrivate ? 'Join private room' : `Join “${offer.title}”`"
-    :subtitle="isPrivate ? 'This offer is password encrypted. Enter the password to unlock it.' : 'An answer will be published to Nostr and consumed by the host.'"
+    :title="isPrivate ? 'Join private room' : `Join “${room.title}”`"
+    :subtitle="isPrivate ? 'This room is password encrypted. Enter the password to unlock it.' : 'An answer will be published to Nostr and consumed by the host. If your slot was just taken, another open slot is tried automatically.'"
     :close-disabled="submitting"
     @close="emit('close')"
   >
     <div class="offer-summary">
       <div class="summary-row">
         <span class="badge badge-violet badge-lg">
-          <component :is="isPrivate ? LockKeyhole : (offer.mode ? modeIcon[offer.mode] : Globe)" :size="13" />
+          <component :is="isPrivate ? LockKeyhole : (room.mode ? modeIcon[room.mode] : Globe)" :size="13" />
           {{ modeLabel }}
         </span>
         <span v-if="isPrivate" class="badge badge-amber badge-lg"><LockKeyhole :size="12" /> Encrypted</span>
         <span v-else class="badge badge-cyan badge-lg"><Globe :size="12" /> Public</span>
-        <template v-if="!isPrivate && offer.caps">
-          <span v-if="offer.caps.video" class="badge badge-lg"><Video :size="12" /> Video</span>
-          <span v-if="offer.caps.audio" class="badge badge-lg"><Mic :size="12" /> Audio</span>
-          <span v-if="offer.caps.data" class="badge badge-lg"><MessageSquare :size="12" /> Data</span>
+        <template v-if="!isPrivate && room.caps">
+          <span v-if="room.caps.video" class="badge badge-lg"><Video :size="12" /> Video</span>
+          <span v-if="room.caps.audio" class="badge badge-lg"><Mic :size="12" /> Audio</span>
+          <span v-if="room.caps.data" class="badge badge-lg"><MessageSquare :size="12" /> Data</span>
         </template>
       </div>
       <div class="host-line">
         <UserRound :size="14" />
-        <span>Hosted by <strong>{{ isPrivate ? 'encrypted host' : offer.hostName || 'Host' }}</strong></span>
-        <span class="mono host-npub">{{ offer.npub.slice(0, 14) }}…{{ offer.npub.slice(-6) }}</span>
+        <span>Hosted by <strong>{{ isPrivate ? 'encrypted host' : room.hostName || 'Host' }}</strong></span>
+        <span class="mono host-npub">{{ room.npub.slice(0, 14) }}…{{ room.npub.slice(-6) }}</span>
+        <span class="badge slot-badge"><Layers :size="11" /> {{ slotLabel }}</span>
       </div>
     </div>
 
@@ -168,7 +171,7 @@ async function submit(): Promise<void> {
       <p class="field-hint">{{ sendNote }}</p>
     </div>
     <div v-else class="banner banner-info">
-      <component :is="offer.mode === 'broadcast' ? Radio : MessageSquare" :size="16" />
+      <component :is="room.mode === 'broadcast' ? Radio : MessageSquare" :size="16" />
       <span>{{ sendNote }}</span>
     </div>
 
@@ -218,6 +221,9 @@ async function submit(): Promise<void> {
 .host-npub {
   font-size: 11px;
   color: var(--faint);
+}
+.slot-badge {
+  margin-left: auto;
 }
 .send-box {
   display: flex;

@@ -367,6 +367,60 @@ describe('signal events (kind 20069, ephemeral)', () => {
     expect(parsed).toEqual(renegOffer)
   })
 
+  it('builds and parses answer-rejected notices (public and private)', async () => {
+    const rejected = { v: 1 as const, type: 'answer-rejected' as const, offerId: 'room1-s1', reason: 'taken' as const }
+    const pubTemplate = await buildSignalTemplate(rejected, {
+      isPrivate: false,
+      recipient: guestPk,
+      hashtag: 'nostr-webrtc',
+      createdAt: 1766000020,
+    })
+    expect(pubTemplate.kind).toBe(20069)
+    expect(tagValues(pubTemplate, 'p')).toEqual([guestPk])
+    const pubEvent = finalizeEvent(pubTemplate, hostSk)
+    expect(await parseSignalEvent(pubEvent)).toEqual(rejected)
+
+    const privTemplate = await buildSignalTemplate(rejected, {
+      isPrivate: true,
+      password: 'pw',
+      recipient: guestPk,
+      hashtag: 'nostr-webrtc',
+    })
+    expect(privTemplate.content).not.toContain('room1-s1')
+    const privEvent = finalizeEvent(privTemplate, hostSk)
+    await expect(parseSignalEvent(privEvent, { isPrivate: true, password: 'bad' })).rejects.toBeInstanceOf(
+      WrongPasswordError,
+    )
+    expect(await parseSignalEvent(privEvent, { isPrivate: true, password: 'pw' })).toEqual(rejected)
+
+    // Unknown reasons normalize to 'taken'; missing offerId is rejected.
+    const fallback = finalizeEvent(
+      {
+        kind: 20069,
+        created_at: 1,
+        tags: [['t', 'nostr-webrtc'], ['t', 'webrtc-signal'], ['p', guestPk]],
+        content: JSON.stringify({ v: 1, type: 'answer-rejected', offerId: 'x-s1', reason: 'bogus' }),
+      },
+      hostSk,
+    )
+    expect(await parseSignalEvent(fallback)).toEqual({
+      v: 1,
+      type: 'answer-rejected',
+      offerId: 'x-s1',
+      reason: 'taken',
+    })
+    const missing = finalizeEvent(
+      {
+        kind: 20069,
+        created_at: 1,
+        tags: [['t', 'nostr-webrtc'], ['t', 'webrtc-signal'], ['p', guestPk]],
+        content: JSON.stringify({ v: 1, type: 'answer-rejected' }),
+      },
+      hostSk,
+    )
+    await expect(parseSignalEvent(missing)).rejects.toBeInstanceOf(ProtocolError)
+  })
+
   it('rejects malformed signals and bad SDP types', async () => {
     const template = await buildSignalTemplate({ ...renegAnswer, sdp: { type: 'offer', sdp: 'v=0\r\nx' } } as any, {
       isPrivate: false,

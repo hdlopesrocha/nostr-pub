@@ -7,6 +7,7 @@ import {
   Clock,
   Globe,
   Hash,
+  Layers,
   LockKeyhole,
   MessageSquare,
   Mic,
@@ -23,7 +24,8 @@ import {
   Waypoints,
   Wifi,
 } from '@lucide/vue'
-import { MODE_LABELS, type OfferSummary, type RoomMode } from '../lib/types'
+import { groupOffersByRoom } from '../lib/offers'
+import { MODE_LABELS, type OfferSummary, type RoomGroup, type RoomMode } from '../lib/types'
 import { shortNpub } from '../lib/protocol'
 
 const props = defineProps<{
@@ -35,7 +37,7 @@ const props = defineProps<{
 
 const emit = defineEmits<{
   (e: 'create'): void
-  (e: 'join', offer: OfferSummary): void
+  (e: 'join', room: RoomGroup): void
   (e: 'refresh'): void
 }>()
 
@@ -70,25 +72,39 @@ const modeBadgeClass: Record<RoomMode, string> = {
   relay: 'badge-cyan',
 }
 
-const privateOffers = computed(() => props.offers.filter((o) => o.isPrivate))
-const hiddenPrivateCount = computed(() => (formatFilter.value === 'all' ? 0 : privateOffers.value.length))
+const rooms = computed(() => groupOffersByRoom(props.offers))
+const privateRooms = computed(() => rooms.value.filter((room) => room.isPrivate))
+const hiddenPrivateCount = computed(() => (formatFilter.value === 'all' ? 0 : privateRooms.value.length))
 
-const filtered = computed(() => {
+const filteredRooms = computed(() => {
   const q = search.value.trim().toLowerCase()
-  return props.offers.filter((o) => {
+  return rooms.value.filter((room) => {
     if (formatFilter.value !== 'all') {
-      if (o.isPrivate || !o.caps) return false
-      if (formatFilter.value === 'video' && !o.caps.video) return false
-      if (formatFilter.value === 'audio' && !o.caps.audio) return false
-      if (formatFilter.value === 'data' && (o.caps.video || o.caps.audio || !o.caps.data)) return false
+      if (room.isPrivate || !room.caps) return false
+      if (formatFilter.value === 'video' && !room.caps.video) return false
+      if (formatFilter.value === 'audio' && !room.caps.audio) return false
+      if (formatFilter.value === 'data' && (room.caps.video || room.caps.audio || !room.caps.data)) return false
     }
     if (!q) return true
-    const haystack = [o.title, o.hostName ?? '', o.offerId, o.npub, o.pubkey, o.mode ?? '', o.isPrivate ? 'private' : 'public']
+    const haystack = [
+      room.title,
+      room.hostName ?? '',
+      room.roomId,
+      room.npub,
+      room.pubkey,
+      room.mode ?? '',
+      room.isPrivate ? 'private' : 'public',
+      ...room.offers.map((offer) => offer.offerId),
+    ]
       .join(' ')
       .toLowerCase()
     return haystack.includes(q)
   })
 })
+
+function slotLabel(room: RoomGroup): string {
+  return `${room.openSlots} open slot${room.openSlots === 1 ? '' : 's'}`
+}
 
 function refresh(): void {
   spinning.value = true
@@ -110,15 +126,15 @@ function formatCountdown(ms: number): string {
   return `${m}:${String(s).padStart(2, '0')}`
 }
 
-function expiryText(offer: OfferSummary): string {
-  if (offer.expiresAt === null) return 'No expiry set'
-  const left = offer.expiresAt - now.value
+function expiryText(room: RoomGroup): string {
+  if (room.expiresAt === null) return 'No expiry set'
+  const left = room.expiresAt - now.value
   if (left <= 0) return 'Expired'
   return `Expires in ${formatCountdown(left)}`
 }
 
-function expiryUrgent(offer: OfferSummary): boolean {
-  return offer.expiresAt !== null && offer.expiresAt - now.value < 30_000
+function expiryUrgent(room: RoomGroup): boolean {
+  return room.expiresAt !== null && room.expiresAt - now.value < 30_000
 }
 
 function timeAgo(ts: number): string {
@@ -130,8 +146,8 @@ function timeAgo(ts: number): string {
   return `updated ${Math.floor(m / 60)}h ago`
 }
 
-function hostInitial(offer: OfferSummary): string {
-  const source = offer.isPrivate ? 'P' : offer.hostName || 'H'
+function hostInitial(room: RoomGroup): string {
+  const source = room.isPrivate ? 'P' : room.hostName || 'H'
   return source.trim().charAt(0).toUpperCase() || 'H'
 }
 </script>
@@ -161,7 +177,10 @@ function hostInitial(offer: OfferSummary): string {
         <div class="hero-stats">
           <span class="stat-chip"><Wifi :size="13" /> <strong>{{ relayCount }}</strong> relay{{ relayCount === 1 ? '' : 's' }}</span>
           <span class="stat-chip"><Hash :size="13" /> #{{ hashtag }}</span>
-          <span class="stat-chip"><Antenna :size="13" /> <strong>{{ offers.length }}</strong> open offer{{ offers.length === 1 ? '' : 's' }}</span>
+          <span class="stat-chip">
+            <Antenna :size="13" /> <strong>{{ rooms.length }}</strong> open room{{ rooms.length === 1 ? '' : 's' }}
+            <template v-if="offers.length > rooms.length"> · {{ offers.length }} slots</template>
+          </span>
         </div>
       </div>
 
@@ -208,10 +227,10 @@ function hostInitial(offer: OfferSummary): string {
     <section class="feed container">
       <div class="feed-head">
         <div>
-          <h2 class="feed-title">Open offers</h2>
+          <h2 class="feed-title">Open rooms</h2>
           <p class="feed-sub">
             Live from relays tagged <code class="inline-code">#{{ hashtag }}</code
-            >. Each card is a single-use WebRTC offer slot.
+            >. One card per room — each room keeps single-use offer slots open, renews them and re-issues consumed slots.
           </p>
         </div>
         <button type="button" class="btn btn-outline btn-sm" @click="refresh">
@@ -220,7 +239,7 @@ function hostInitial(offer: OfferSummary): string {
       </div>
 
       <div class="feed-toolbar">
-        <div class="filter-row" role="group" aria-label="Filter offers">
+        <div class="filter-row" role="group" aria-label="Filter rooms">
           <button
             v-for="f in formatFilters"
             :key="f.value"
@@ -234,18 +253,18 @@ function hostInitial(offer: OfferSummary): string {
         </div>
         <div class="search-wrap">
           <Search :size="15" class="search-icon" />
-          <input v-model="search" class="input search-input" placeholder="Search title, host or offer id…" />
+          <input v-model="search" class="input search-input" placeholder="Search room, host or offer id…" />
         </div>
       </div>
 
       <p v-if="hiddenPrivateCount > 0" class="filter-note">
         <LockKeyhole :size="13" />
-        {{ hiddenPrivateCount }} private offer{{ hiddenPrivateCount === 1 ? '' : 's' }} hidden while filtering by media
-        type — private offers keep their capabilities encrypted. Switch to “All offers” to see them.
+        {{ hiddenPrivateCount }} private room{{ hiddenPrivateCount === 1 ? '' : 's' }} hidden while filtering by media
+        type — private rooms keep their capabilities encrypted. Switch to “All offers” to see them.
       </p>
 
       <!-- Loading skeleton -->
-      <div v-if="loading && offers.length === 0" class="offers-grid">
+      <div v-if="loading && rooms.length === 0" class="offers-grid">
         <div v-for="n in 3" :key="n" class="offer-card skeleton">
           <div class="sk sk-badge"></div>
           <div class="sk sk-title"></div>
@@ -256,12 +275,12 @@ function hostInitial(offer: OfferSummary): string {
       </div>
 
       <!-- Empty: no offers at all -->
-      <div v-else-if="offers.length === 0" class="empty-card panel">
+      <div v-else-if="rooms.length === 0" class="empty-card panel">
         <span class="empty-icon"><Antenna :size="26" /></span>
-        <h3>{{ loading ? 'Listening for offers…' : `No open offers on #${hashtag} yet` }}</h3>
+        <h3>{{ loading ? 'Listening for rooms…' : `No open rooms on #${hashtag} yet` }}</h3>
         <p>
-          Be the first: create a room and your browser will publish single-use offers straight to Nostr relays. Anyone
-          with the offer feed can join with one click.
+          Be the first: create a room and your browser will publish its single-use offer slots straight to Nostr relays.
+          The room appears here once, with every open slot bundled into one card.
         </p>
         <div class="empty-actions">
           <button type="button" class="btn btn-primary" @click="emit('create')"><Plus :size="16" /> Create a room</button>
@@ -276,75 +295,80 @@ function hostInitial(offer: OfferSummary): string {
       </div>
 
       <!-- Empty: filters exclude everything -->
-      <div v-else-if="filtered.length === 0" class="empty-card panel">
+      <div v-else-if="filteredRooms.length === 0" class="empty-card panel">
         <span class="empty-icon"><Search :size="24" /></span>
-        <h3>No offers match your filters</h3>
+        <h3>No rooms match your filters</h3>
         <p>Try clearing the search or choosing another media type.</p>
         <div class="empty-actions">
           <button type="button" class="btn btn-outline" @click="clearFilters">Clear filters</button>
         </div>
       </div>
 
-      <!-- Offer grid -->
+      <!-- Room grid (one card per room, grouping its open offer slots) -->
       <div v-else class="offers-grid">
         <article
-          v-for="offer in filtered"
-          :key="offer.address"
+          v-for="room in filteredRooms"
+          :key="room.key"
           class="offer-card fade-up"
-          :class="{ 'is-private': offer.isPrivate, 'is-mine': offer.isMine }"
+          :class="{ 'is-private': room.isPrivate, 'is-mine': room.isMine }"
+          :data-room-id="room.roomId"
+          :data-slots="room.openSlots"
         >
           <div class="card-top">
-            <span v-if="offer.isPrivate" class="badge badge-amber">
+            <span v-if="room.isPrivate" class="badge badge-amber">
               <LockKeyhole :size="12" /> Encrypted
             </span>
-            <span v-else-if="offer.mode" class="badge" :class="modeBadgeClass[offer.mode]">
-              <component :is="modeIcons[offer.mode]" :size="12" /> {{ MODE_LABELS[offer.mode] }}
+            <span v-else-if="room.mode" class="badge" :class="modeBadgeClass[room.mode]">
+              <component :is="modeIcons[room.mode]" :size="12" /> {{ MODE_LABELS[room.mode] }}
             </span>
-            <span v-if="offer.isPrivate" class="badge"><LockKeyhole :size="12" /> Private</span>
+            <span v-if="room.isPrivate" class="badge"><LockKeyhole :size="12" /> Private</span>
             <span v-else class="badge badge-green"><Globe :size="12" /> Public</span>
+            <span class="slot-pill" :title="`${slotLabel(room)} · each slot is a separate single-use WebRTC offer`">
+              <Layers :size="11" /> {{ slotLabel(room) }}
+            </span>
           </div>
 
           <h3 class="card-title">
-            <LockKeyhole v-if="offer.isPrivate" :size="17" class="title-lock" />
-            <span class="truncate">{{ offer.title }}</span>
+            <LockKeyhole v-if="room.isPrivate" :size="17" class="title-lock" />
+            <span class="truncate">{{ room.title }}</span>
           </h3>
 
           <div class="card-host">
-            <span class="host-avatar" :class="{ private: offer.isPrivate }">{{ hostInitial(offer) }}</span>
+            <span class="host-avatar" :class="{ private: room.isPrivate }">{{ hostInitial(room) }}</span>
             <div class="host-text">
               <div class="host-name">
-                {{ offer.isPrivate ? 'Encrypted host' : offer.hostName || 'Host' }}
-                <span v-if="offer.isMine" class="mine-tag">You</span>
+                {{ room.isPrivate ? 'Encrypted host' : room.hostName || 'Host' }}
+                <span v-if="room.isMine" class="mine-tag">You</span>
               </div>
-              <div class="host-npub mono">{{ shortNpub(offer.npub, 14, 6) }}</div>
+              <div class="host-npub mono">{{ shortNpub(room.npub, 14, 6) }}</div>
             </div>
           </div>
 
           <div class="card-caps">
-            <template v-if="offer.isPrivate">
+            <template v-if="room.isPrivate">
               <span class="cap-chip"><LockKeyhole :size="12" /> Title &amp; media encrypted</span>
             </template>
-            <template v-else-if="offer.caps">
-              <template v-if="offer.caps.video"><span class="cap-chip"><Video :size="12" /> Video</span></template>
-              <template v-if="offer.caps.audio"><span class="cap-chip"><Mic :size="12" /> Audio</span></template>
+            <template v-else-if="room.caps">
+              <template v-if="room.caps.video"><span class="cap-chip"><Video :size="12" /> Video</span></template>
+              <template v-if="room.caps.audio"><span class="cap-chip"><Mic :size="12" /> Audio</span></template>
               <span
-                v-if="offer.caps.data && (offer.caps.video || offer.caps.audio)"
+                v-if="room.caps.data && (room.caps.video || room.caps.audio)"
                 class="cap-chip"
               ><MessageSquare :size="12" /> Data</span>
-              <span v-if="offer.caps.data && !offer.caps.video && !offer.caps.audio" class="cap-chip">Data only</span>
+              <span v-if="room.caps.data && !room.caps.video && !room.caps.audio" class="cap-chip">Data only</span>
             </template>
           </div>
 
           <div class="card-foot">
             <div class="card-meta">
-              <span :class="{ urgent: expiryUrgent(offer) }"><Clock :size="12" /> {{ expiryText(offer) }}</span>
+              <span :class="{ urgent: expiryUrgent(room) }"><Clock :size="12" /> {{ expiryText(room) }}</span>
               <span class="meta-sep">·</span>
-              <span>{{ timeAgo(offer.createdAt) }}</span>
+              <span>{{ timeAgo(room.createdAt) }}</span>
             </div>
-            <span v-if="offer.isMine" class="btn btn-outline btn-sm mine-btn"><UserRound :size="14" /> Your offer</span>
-            <button v-else type="button" class="btn btn-soft btn-sm join-btn" @click="emit('join', offer)">
-              <component :is="offer.isPrivate ? LockKeyhole : ArrowRight" :size="14" />
-              {{ offer.isPrivate ? 'Unlock & join' : 'Join' }}
+            <span v-if="room.isMine" class="btn btn-outline btn-sm mine-btn"><UserRound :size="14" /> Your room</span>
+            <button v-else type="button" class="btn btn-soft btn-sm join-btn" @click="emit('join', room)">
+              <component :is="room.isPrivate ? LockKeyhole : ArrowRight" :size="14" />
+              {{ room.isPrivate ? 'Unlock & join' : 'Join' }}
             </button>
           </div>
         </article>
@@ -359,8 +383,8 @@ function hostInitial(offer: OfferSummary): string {
           <h3><Server :size="16" /> Host publishes offers</h3>
           <p>
             Your browser opens one <code class="inline-code">RTCPeerConnection</code> per slot and publishes the SDP as
-            a replaceable <code class="inline-code">kind 30069</code> event. Offers renew before they expire and are
-            deleted the moment a guest answers.
+            a replaceable <code class="inline-code">kind 30069</code> event. The room card bundles all open slots; they
+            renew before they expire and are deleted the moment a guest answers.
           </p>
         </div>
         <div class="how-card panel">
@@ -368,7 +392,8 @@ function hostInitial(offer: OfferSummary): string {
           <h3><ArrowRight :size="16" /> Guest answers once</h3>
           <p>
             Answering consumes one slot: the guest posts a <code class="inline-code">kind 1069</code> answer referencing
-            the offer, then deletes its own answer once the peer connection is live. A fresh slot is issued right away.
+            the offer, then deletes its own answer once the peer connection is live. A fresh slot is issued right away —
+            if two guests pick the same slot, the host rejects the second answer and that guest retries another slot.
           </p>
         </div>
         <div class="how-card panel">
@@ -817,6 +842,21 @@ function hostInitial(offer: OfferSummary): string {
   align-items: center;
   flex-wrap: wrap;
   gap: 6px;
+}
+.slot-pill {
+  margin-left: auto;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  height: 22px;
+  padding: 0 8px;
+  border-radius: 999px;
+  border: 1px solid var(--border);
+  background: rgba(255, 255, 255, 0.035);
+  color: var(--muted);
+  font-size: 10.5px;
+  font-weight: 600;
+  white-space: nowrap;
 }
 .card-title {
   display: flex;
