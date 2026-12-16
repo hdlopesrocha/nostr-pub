@@ -17,10 +17,14 @@ interface NostrHallAndroidBridge {
   showIncomingCall?(callId: string, callerName: string, media: string): void
   /** Dismiss the native call notification and stop ringing when the call is answered/declined/ends. */
   cancelIncomingCall?(callId: string): void
+  /** Start/refresh the persistent Android foreground call-listener service. */
+  startCallListenerService?(): void
 }
 
 interface Window {
   NostrHallAndroid?: NostrHallAndroidBridge
   /** Invoked by the Android notification Accept/Decline actions. */
   __nostrHallNativeCallAction?: (action: 'accept' | 'decline', callId?: string) => boolean
+  /** Set by the lightweight `?callListener=1` headless background listener mode. */
+  __nostrHallBackgroundListener?: boolean
 }

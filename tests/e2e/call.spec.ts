@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test'
-import { newClient, relayEvents, resetRelay } from './helpers'
+import { FAST, newClient, relayEvents, resetRelay } from './helpers'
 
 test.describe('Call mode', () => {
   test('calling a Nostr contact sends a protected password via DM, opens the online contact call screen, connects media and cleans up on hangup', async ({
@@ -373,6 +373,114 @@ test.describe('Call mode', () => {
     expect(callerNpub).toMatch(/^npub1/)
     expect((await relayEvents(request, 30069)).length).toBe(0)
 
+    await caller.context.close()
+    await callee.context.close()
+  })
+
+  test('background call listener mode rings for incoming calls and cancels on hangup; normal app starts the service', async ({
+    browser,
+    request,
+  }) => {
+    await resetRelay(request)
+    const caller = await newClient(browser)
+    const callee = await newClient(browser)
+    const calleeNpub = await callee.page.evaluate(() => window.NostrWebRTC.identity.getNpub())
+
+    // Headless background listener page (same origin/storage/identity as the app).
+    const listenerPage = await callee.context.newPage()
+    await listenerPage.addInitScript(() => {
+      const calls: Array<{ type: string; callId?: string; callerName?: string; media?: string }> = []
+      ;(window as unknown as { __listenerNativeCalls: typeof calls }).__listenerNativeCalls = calls
+      window.NostrHallAndroid = {
+        beginDownload: () => false,
+        appendDownloadChunk: () => false,
+        finishDownload: () => '{}',
+        abortDownload: () => {},
+        getDeviceInfo: () => '{"platform":"android","callListener":true}',
+        showIncomingCall: (callId, callerName, media) => {
+          calls.push({ type: 'show', callId, callerName, media })
+        },
+        cancelIncomingCall: (callId) => {
+          calls.push({ type: 'cancel', callId })
+        },
+        startCallListenerService: () => {
+          calls.push({ type: 'service-start' })
+        },
+      }
+    })
+    await listenerPage.goto(`/${FAST}&callListener=1`)
+    await listenerPage.waitForFunction(() => window.__nostrHallBackgroundListener === true)
+    await expect(listenerPage.locator('.topbar')).toHaveCount(0)
+
+    await caller.page.evaluate(
+      async (npub) => {
+        await window.NostrWebRTC.calls.start(npub, { media: 'audio', title: 'Background call', hostName: 'Alice' })
+      },
+      calleeNpub,
+    )
+    await expect
+      .poll(
+        async () =>
+          listenerPage.evaluate(
+            () =>
+              (window as unknown as { __listenerNativeCalls: Array<{ type: string }> }).__listenerNativeCalls.filter(
+                (c) => c.type === 'show',
+              ).length,
+          ),
+        { timeout: 20_000 },
+      )
+      .toBe(1)
+    const shown = await listenerPage.evaluate(
+      () =>
+        (window as unknown as { __listenerNativeCalls: Array<{ type: string; callId?: string; callerName?: string; media?: string }> })
+          .__listenerNativeCalls.find((c) => c.type === 'show'),
+    )
+    expect(shown).toMatchObject({ type: 'show', callerName: 'Alice', media: 'audio' })
+    expect(shown?.callId).toBeTruthy()
+
+    // Caller cancels: listener receives the encrypted call-signal cancellation and clears the native alert.
+    await caller.page.evaluate(async () => {
+      await window.NostrWebRTC.calls.hangup()
+    })
+    await expect
+      .poll(
+        async () =>
+          listenerPage.evaluate(
+            (id) =>
+              (window as unknown as { __listenerNativeCalls: Array<{ type: string; callId?: string }> })
+                .__listenerNativeCalls.filter((c) => c.type === 'cancel' && c.callId === id).length,
+            shown!.callId,
+          ),
+        { timeout: 20_000 },
+      )
+      .toBeGreaterThanOrEqual(1)
+    const listenerCalls = await listenerPage.evaluate(
+      () =>
+        (window as unknown as { __listenerNativeCalls: Array<{ type: string }> }).__listenerNativeCalls,
+    )
+    expect(listenerCalls.filter((c) => c.type === 'service-start')).toHaveLength(0)
+
+    // Opening the normal app with the Android bridge asks the native shell to start the foreground service.
+    const appPage = await callee.context.newPage()
+    await appPage.addInitScript(() => {
+      ;(window as unknown as { __serviceStarts: number }).__serviceStarts = 0
+      window.NostrHallAndroid = {
+        beginDownload: () => false,
+        appendDownloadChunk: () => false,
+        finishDownload: () => '{}',
+        abortDownload: () => {},
+        getDeviceInfo: () => '{"platform":"android"}',
+        startCallListenerService: () => {
+          ;(window as unknown as { __serviceStarts: number }).__serviceStarts += 1
+        },
+      }
+    })
+    await appPage.goto(`/${FAST}#/`)
+    await appPage.waitForSelector('.topbar')
+    expect(await appPage.evaluate(() => (window as unknown as { __serviceStarts: number }).__serviceStarts)).toBe(1)
+
+    await appPage.close()
+    await listenerPage.close()
     await caller.context.close()
     await callee.context.close()
   })

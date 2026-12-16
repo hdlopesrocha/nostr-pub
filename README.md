@@ -124,7 +124,9 @@ API calls.
   the room and answer). Call rooms are invite-only and never listed in WebRTC rooms. On Android, incoming calls also
   trigger a native high-priority system notification with **Accept** / **Decline** actions, looping ringtone and
   vibration, and a full-screen/lock-screen intent that brings the incoming call UI over everything; notification
-  actions are delivered straight into the call flow.
+  actions are delivered straight into the call flow. A persistent foreground **CallListenerService** (ongoing
+  notification, `START_STICKY`, boot receiver) keeps a hidden lightweight `?callListener=1` web listener subscribed to
+  encrypted NIP-04 call invites even when the app is backgrounded or closed.
 - **Private WebRTC room invitations with generated strong passwords** — in any Messenger thread, **Invite to WebRTC
   room** creates a password-protected room (or reuses the private room you are already hosting) with a generated
   24-character strong password (`crypto.getRandomValues`, 64-char unambiguous alphabet) and sends the invite as
@@ -482,6 +484,14 @@ The Android project lives in [`android/`](android/) (pure Android framework Java
   buttons, looping ringtone + vibration, and a `fullScreenIntent` over the lock screen. Accept/Decline pending intents
   deliver `window.__nostrHallNativeCallAction('accept'|'decline', callId)` into `app.ts`; permissions include
   `POST_NOTIFICATIONS`, `USE_FULL_SCREEN_INTENT`, `VIBRATE` and `WAKE_LOCK`.
+- **Always-on background call listener:** `CallListenerService` is a `START_STICKY` foreground service (`dataSync`
+  type, ongoing “Listening for incoming calls” notification, `stopWithTask=false`) hosting a hidden WebView in
+  `?callListener=1` mode. That lightweight mode starts only identity + messenger subscriptions, forwards fresh incoming
+  call invites to `showIncomingCall`, sends `busy` to a second caller, cancels on caller hangup/timeout, and syncs
+  identity/relay/hashtag storage edits. `main.ts` calls `NostrHallAndroid.startCallListenerService()` after app init;
+  `BootReceiver` restarts it after reboot when previously enabled. Permissions: `FOREGROUND_SERVICE`,
+  `FOREGROUND_SERVICE_DATA_SYNC`, `RECEIVE_BOOT_COMPLETED`. For aggressive OEM battery savers, exempt Nostr Hall from
+  battery optimization so the service stays alive.
 - **Build & publish:**
   ```bash
   npm run android:debug      # android/app/build/outputs/apk/debug/app-debug.apk
@@ -549,8 +559,10 @@ The Android project lives in [`android/`](android/) (pure Android framework Java
     invite (`purpose:'call'`), hidden encrypted call room, online recipient's automatic incoming call screen on another
     tab, accept → both connected call screens with local + remote video tiles, hangup cleanup + encrypted `ended`
     signal, audio-call decline → caller ended screen / room deletion, programmatic
-    `calls.start / calls.accept / calls.hangup` via the JavaScript API, and the Android native bridge mock
-    (`showIncomingCall` / `cancelIncomingCall` / `__nostrHallNativeCallAction` accept & decline flows).
+    `calls.start / calls.accept / calls.hangup` via the JavaScript API, the Android native bridge mock
+    (`showIncomingCall` / `cancelIncomingCall` / `__nostrHallNativeCallAction` accept & decline flows), and the
+    headless `?callListener=1` background listener mode (rings on incoming invite, cancels on caller hangup, normal app
+    calls `startCallListenerService`).
   - `hall.spec.ts` — Nostr Hall main page cards/links to every tab, brand + P2P rename, store editor OpenStreetMap
     map-click picker and GPS location relay/store verification, cross-store product catalog search/categories/recent &
     distance sorting with persisted reference location and store navigation, and live location sharing in Messenger
@@ -661,6 +673,10 @@ src/
 scripts/dev-relay.mjs        local relay + HTTP inspection endpoints
 android/                     native Android Gradle project (bundles dist/ into assets/www)
   app/src/main/java/com/nostrhall/app/MainActivity.java  WebView shell + permission/file/download/link bridges
+  app/src/main/java/com/nostrhall/app/CallListenerService.java foreground call listener + hidden WebView
+  app/src/main/java/com/nostrhall/app/CallAlerts.java  shared ringtone/vibration/full-screen notification alerts
+  app/src/main/java/com/nostrhall/app/BootReceiver.java restart listener after reboot
+  app/src/main/java/com/nostrhall/app/WebAssets.java  secure local asset hosting helper
   app/src/main/res/...       adaptive icon, dark theme, labels
 public/NostrHall-android.apk signed release Android APK served by the web app's download buttons
 tests/unit, tests/e2e        Vitest + Playwright suites
