@@ -5,7 +5,7 @@
  * created through the API is immediately visible in the UI and vice versa.
  * The API & Protocol page documents this surface.
  */
-import { app } from './app'
+import { app, type AcceptCallOptions, type StartCallOptions } from './app'
 import type { GuestSessionEvents, GuestSessionState } from './guestSession'
 import type { HostRoomEvents, HostRoomState } from './hostRoom'
 import { FS_LIMIT_BYTES, effectiveSharedNodes, localFs } from './localFs'
@@ -492,8 +492,8 @@ export const api = {
       app.activeSession.value ? new SessionHandle(app.activeSession.value) : null,
   },
 
-  /** App-level events: 'room' (roomId|null), 'session' (offerId|null), 'identity' (pubkey), 'log' (entry). */
-  on<K extends 'room' | 'session' | 'identity' | 'log'>(
+  /** App-level events: 'room' (roomId|null), 'session' (offerId|null), 'identity' (pubkey), 'log' (entry), 'call' (CallSnapshot|null). */
+  on<K extends 'room' | 'session' | 'identity' | 'log' | 'call'>(
     event: K,
     cb: (...args: any[]) => void,
   ): () => void {
@@ -636,6 +636,30 @@ export const api = {
       options: { name?: string; tracks?: JoinOptions['tracks'] } = {},
     ): Promise<SessionHandle> => new SessionHandle(await app.acceptRoomInvite(invite, options)),
     generatePassword: (length?: number): string => generateStrongPassword(length),
+  },
+
+  /** 1:1 call mode: private WebRTC call + generated password delivered via encrypted Nostr DM. */
+  calls: {
+    /** Current incoming/outgoing/connecting/connected/ended call snapshot, or null. */
+    current: () => app.currentCallSnapshot(),
+    /** Create a private room, send a call invitation DM and enter the outgoing call screen. */
+    start: (peerPubkeyOrNpub: string, options: StartCallOptions = {}) => app.startCall(peerPubkeyOrNpub, options),
+    /** Accept the current incoming call; joins the hidden private room and returns the session handle. */
+    accept: async (options: AcceptCallOptions = {}): Promise<SessionHandle> => {
+      const session = await app.acceptIncomingCall(options)
+      return new SessionHandle(session)
+    },
+    /** Join a call directly from a call invitation card (e.g. after the ring screen timed out). */
+    joinInvite: async (invite: RoomInvite, options: AcceptCallOptions = {}): Promise<SessionHandle> => {
+      const session = await app.joinCallFromInvite(invite, options)
+      return new SessionHandle(session)
+    },
+    /** Decline the current incoming call (sends an encrypted declined signal to the caller). */
+    decline: (): Promise<void> => app.declineIncomingCall(),
+    /** Cancel an outgoing ring or hang up a connecting/connected call. */
+    hangup: (): Promise<void> => app.hangupCall(),
+    /** Close an ended-call screen immediately. */
+    dismiss: (): void => app.dismissCall(),
   },
 }
 

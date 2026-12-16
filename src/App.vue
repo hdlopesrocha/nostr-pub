@@ -2,6 +2,7 @@
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
 import { Antenna, BookOpen, MessagesSquare, Settings, ShoppingCart, Store } from '@lucide/vue'
 import ApiDocsView from './components/ApiDocsView.vue'
+import CallView from './components/CallView.vue'
 import CartView from './components/CartView.vue'
 import CreateRoomModal from './components/CreateRoomModal.vue'
 import GuestSessionView from './components/GuestSessionView.vue'
@@ -41,6 +42,7 @@ onBeforeUnmount(() => window.removeEventListener('hashchange', onHashChange))
 
 const activeRoom = app.activeRoom
 const activeSession = app.activeSession
+const call = app.call
 
 const offers = computed<OfferSummary[]>(() => app.feed.offers.value)
 const feedLoading = computed(() => app.feed.loading.value)
@@ -54,7 +56,9 @@ const showCreate = ref(false)
 const showSettings = ref(false)
 const joinTarget = ref<RoomGroup | null>(null)
 
-const showLivePill = computed(() => route.value !== 'offers' && (!!activeRoom.value || !!activeSession.value))
+const showLivePill = computed(
+  () => !call.value && route.value !== 'offers' && (!!activeRoom.value || !!activeSession.value),
+)
 const livePillText = computed(() => {
   if (activeRoom.value) {
     return `Hosting · ${activeRoom.value.state.openOffers} open`
@@ -132,7 +136,8 @@ function openJoin(room: RoomGroup): void {
     </header>
 
     <main class="app-main">
-      <ApiDocsView v-if="route === 'api'" />
+      <CallView v-if="call" :call="call" />
+      <ApiDocsView v-else-if="route === 'api'" />
       <StoresView v-else-if="route === 'stores'" />
       <MessengerView v-else-if="route === 'messenger'" />
       <CartView v-else-if="route === 'cart'" />

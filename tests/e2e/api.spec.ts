@@ -31,6 +31,7 @@ test.describe('API & protocol page + window.NostrWebRTC', () => {
       'store-order-event',
       'messenger-events',
       'invites',
+      'calls',
       'pricing',
       'payloads',
       'encryption',
@@ -64,8 +65,14 @@ test.describe('API & protocol page + window.NostrWebRTC', () => {
     await expect(page.locator('#pricing')).toContainText('EUR')
     await expect(page.locator('#pricing')).toContainText('CHF')
     await expect(page.locator('#pricing')).toContainText('BTC')
+    await expect(page.locator('#invites')).toContainText('Call-mode invitations')
+    await expect(page.locator('#calls')).toContainText('Call mode')
+    await expect(page.locator('#calls')).toContainText('incoming call screen')
+    await expect(page.locator('#calls')).toContainText('call-signal')
+    await expect(page.locator('#calls')).toContainText('calls.start')
     await expect(page.locator('#api')).toContainText('messenger.inviteToRoom')
     await expect(page.locator('#api')).toContainText('stores.publishPublicRoom')
+    await expect(page.locator('#api')).toContainText('calls.start')
     await expect(page.locator('#encryption')).toContainText('AES-256-GCM')
     await expect(page.locator('#encryption')).toContainText('PBKDF2')
     await expect(page.locator('#media')).toContainText('File sharing: list first, transfer on request')
@@ -135,6 +142,9 @@ test.describe('API & protocol page + window.NostrWebRTC', () => {
     const messenger = JSON.parse(await out.innerText())
     expect(messenger.contacts).toEqual([])
     expect(messenger.conversations).toEqual([])
+
+    await page.locator('.console-btn', { hasText: 'calls.current()' }).click()
+    expect(await out.innerText()).toContain('No active call')
 
     // Creating a room through the API while on the docs page updates the console.
     const created = await page.evaluate(async () => {

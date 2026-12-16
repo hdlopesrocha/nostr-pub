@@ -19,7 +19,10 @@ export const MESSENGER_LIMITS = {
 const HEX64_RE = /^[0-9a-f]{64}$/
 const ROOM_ID_RE = /^[A-Za-z0-9_-]{4,64}$/
 
-/** Structured WebRTC room invitation sent inside a NIP-04 DM plaintext. */
+export type CallMedia = 'audio' | 'video'
+export type CallSignalStatus = 'declined' | 'busy' | 'cancelled' | 'ended'
+
+/** Structured WebRTC room/call invitation sent inside a NIP-04 DM plaintext. */
 export interface RoomInvite {
   v: 1
   type: 'room-invite'
@@ -32,11 +35,26 @@ export interface RoomInvite {
   /** Generated strong password for the private WebRTC room. */
   password: string
   createdAt: number
+  /** Present for 1:1 call-mode invitations (creates an incoming call screen). */
+  purpose?: 'call'
+  /** Call media mode; only present when purpose === 'call'. */
+  media?: CallMedia
+}
+
+/** Encrypted call control signal delivered as JSON inside a NIP-04 DM. */
+export interface CallSignal {
+  v: 1
+  type: 'call-signal'
+  callId: string
+  roomId: string
+  status: CallSignalStatus
+  createdAt: number
 }
 
 export type MessengerContent =
   | { kind: 'text'; text: string }
   | { kind: 'invite'; invite: RoomInvite }
+  | { kind: 'call-signal'; signal: CallSignal }
 
 export interface ContactInput {
   pubkey: string
@@ -216,7 +234,7 @@ export function normalizeRoomInvite(input: unknown): RoomInvite {
   if (password.length < 8 || password.length > 128) {
     throw new ProtocolError('Room invitation password is missing or too short')
   }
-  return {
+  const invite: RoomInvite = {
     v: 1,
     type: 'room-invite',
     roomKey,
@@ -228,6 +246,11 @@ export function normalizeRoomInvite(input: unknown): RoomInvite {
     createdAt:
       typeof rec.createdAt === 'number' && Number.isFinite(rec.createdAt) ? rec.createdAt : Date.now(),
   }
+  if (rec.purpose === 'call') {
+    invite.purpose = 'call'
+    invite.media = rec.media === 'audio' ? 'audio' : 'video'
+  }
+  return invite
 }
 
 export interface BuildRoomInviteInput {
@@ -237,6 +260,8 @@ export interface BuildRoomInviteInput {
   title?: string
   password: string
   createdAt?: number
+  purpose?: 'call'
+  media?: CallMedia
 }
 
 export function buildRoomInvite(input: BuildRoomInviteInput): RoomInvite {
@@ -249,6 +274,7 @@ export function buildRoomInvite(input: BuildRoomInviteInput): RoomInvite {
     title: input.title ?? 'Private room',
     password: input.password,
     createdAt: input.createdAt ?? Date.now(),
+    ...(input.purpose === 'call' ? { purpose: 'call', media: input.media === 'audio' ? 'audio' : 'video' } : {}),
   })
 }
 
@@ -257,7 +283,57 @@ export function serializeRoomInvite(invite: RoomInvite): string {
   return JSON.stringify(normalizeRoomInvite(invite))
 }
 
-/** Interpret decrypted DM plaintext: structured invite JSON or plain text. */
+const CALL_SIGNAL_STATUSES: readonly CallSignalStatus[] = ['declined', 'busy', 'cancelled', 'ended']
+
+export function isCallSignalStatus(value: unknown): value is CallSignalStatus {
+  return typeof value === 'string' && (CALL_SIGNAL_STATUSES as readonly string[]).includes(value)
+}
+
+export function normalizeCallSignal(input: unknown): CallSignal {
+  const rec = input && typeof input === 'object' && !Array.isArray(input) ? (input as Record<string, unknown>) : null
+  if (!rec) throw new ProtocolError('Invalid call signal')
+  if (rec.v !== 1 || rec.type !== 'call-signal') throw new ProtocolError('Not a v1 call signal')
+  if (typeof rec.callId !== 'string' || !ROOM_ID_RE.test(rec.callId)) {
+    throw new ProtocolError('Call signal has an invalid callId')
+  }
+  if (typeof rec.roomId !== 'string' || !ROOM_ID_RE.test(rec.roomId)) {
+    throw new ProtocolError('Call signal has an invalid roomId')
+  }
+  if (!isCallSignalStatus(rec.status)) throw new ProtocolError('Call signal has an invalid status')
+  return {
+    v: 1,
+    type: 'call-signal',
+    callId: rec.callId,
+    roomId: rec.roomId,
+    status: rec.status,
+    createdAt:
+      typeof rec.createdAt === 'number' && Number.isFinite(rec.createdAt) ? rec.createdAt : Date.now(),
+  }
+}
+
+export interface BuildCallSignalInput {
+  callId: string
+  roomId: string
+  status: CallSignalStatus
+  createdAt?: number
+}
+
+export function buildCallSignal(input: BuildCallSignalInput): CallSignal {
+  return normalizeCallSignal({
+    v: 1,
+    type: 'call-signal',
+    callId: input.callId,
+    roomId: input.roomId,
+    status: input.status,
+    createdAt: input.createdAt ?? Date.now(),
+  })
+}
+
+export function serializeCallSignal(signal: CallSignal): string {
+  return JSON.stringify(normalizeCallSignal(signal))
+}
+
+/** Interpret decrypted DM plaintext: call signal, structured invite JSON or plain text. */
 export function parseDmContent(plaintext: string): MessengerContent {
   const raw = typeof plaintext === 'string' ? plaintext : ''
   const trimmed = raw.trim()
@@ -266,6 +342,9 @@ export function parseDmContent(plaintext: string): MessengerContent {
       const parsed = JSON.parse(trimmed) as Record<string, unknown>
       if (parsed && parsed.v === 1 && parsed.type === 'room-invite') {
         return { kind: 'invite', invite: normalizeRoomInvite(parsed) }
+      }
+      if (parsed && parsed.v === 1 && parsed.type === 'call-signal') {
+        return { kind: 'call-signal', signal: normalizeCallSignal(parsed) }
       }
     } catch {
       /* ordinary text that starts with a brace */

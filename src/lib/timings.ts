@@ -57,6 +57,8 @@ export const TIMINGS = {
    * close its peer connection first (overlapping attempts on one offer can stall DTLS).
    */
   collisionGraceMs: paramNonNegative('collisionMs', 400),
+  /** How long a 1:1 call rings before timing out (outgoing cancel / incoming screen dismiss). */
+  callRingTimeoutMs: paramNum('callRingMs', 45_000),
 }
 
 export const LIMITS = {

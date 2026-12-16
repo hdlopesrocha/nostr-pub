@@ -3,17 +3,21 @@ import { finalizeEvent, generateSecretKey, getPublicKey, nip04, nip19 } from 'no
 import {
   MESSENGER_MARKERS,
   STRONG_PASSWORD_DEFAULT_LENGTH,
+  buildCallSignal,
   buildContactListTemplate,
   buildDmTemplate,
   buildRoomInvite,
   cleanContactName,
   dmPeerForEvent,
   generateStrongPassword,
+  isCallSignalStatus,
+  normalizeCallSignal,
   normalizeContactInputs,
   normalizePubkeyInput,
   normalizeRoomInvite,
   parseContactListEvent,
   parseDmContent,
+  serializeCallSignal,
   serializeRoomInvite,
 } from '../../src/lib/messengerProtocol'
 import { ProtocolError } from '../../src/lib/protocol'
@@ -154,6 +158,75 @@ describe('room invitations inside DMs', () => {
       title: 'Private room',
       hostName: 'Host',
     })
+  })
+
+  it('marks call invitations with purpose/media and preserves them through serialization', () => {
+    const base = buildRoomInvite({
+      roomId: 'call1234',
+      hostPubkey: alicePk,
+      hostName: 'Alice',
+      title: 'Nostr call',
+      password: generateStrongPassword(24),
+      purpose: 'call',
+      media: 'audio',
+    })
+    expect(base.purpose).toBe('call')
+    expect(base.media).toBe('audio')
+    expect(parseDmContent(serializeRoomInvite(base))).toEqual({ kind: 'invite', invite: base })
+
+    // Call purpose without media defaults to video.
+    const video = normalizeRoomInvite({ ...base, media: undefined })
+    expect(video.purpose).toBe('call')
+    expect(video.media).toBe('video')
+    expect(buildRoomInvite({ ...base, media: 'video' }).media).toBe('video')
+
+    // Regular room invites omit the optional call fields (unchanged wire shape).
+    const regular = buildRoomInvite({
+      roomId: 'room1234',
+      hostPubkey: alicePk,
+      hostName: 'Alice',
+      title: 'Room',
+      password: generateStrongPassword(24),
+    })
+    expect('purpose' in regular).toBe(false)
+    expect('media' in regular).toBe(false)
+    // Unknown purpose values are ignored rather than turning a room into a call.
+    expect('purpose' in normalizeRoomInvite({ ...regular, purpose: 'other' })).toBe(false)
+  })
+
+  it('builds, validates and parses encrypted call control signals', () => {
+    const signal = buildCallSignal({
+      callId: 'call1234',
+      roomId: 'call1234',
+      status: 'declined',
+      createdAt: 1766000500000,
+    })
+    expect(signal).toEqual({
+      v: 1,
+      type: 'call-signal',
+      callId: 'call1234',
+      roomId: 'call1234',
+      status: 'declined',
+      createdAt: 1766000500000,
+    })
+    expect(isCallSignalStatus('busy')).toBe(true)
+    expect(isCallSignalStatus('missed')).toBe(false)
+    expect(normalizeCallSignal(signal)).toEqual(signal)
+    expect(parseDmContent(serializeCallSignal(signal))).toEqual({ kind: 'call-signal', signal })
+
+    for (const status of ['busy', 'cancelled', 'ended'] as const) {
+      expect(buildCallSignal({ callId: 'room9999', roomId: 'room9999', status }).status).toBe(status)
+    }
+    expect(() => normalizeCallSignal({ ...signal, status: 'ringing' })).toThrow(ProtocolError)
+    expect(() => normalizeCallSignal({ ...signal, callId: 'x' })).toThrow(ProtocolError)
+    expect(() => normalizeCallSignal({ ...signal, roomId: '' })).toThrow(ProtocolError)
+    expect(() => normalizeCallSignal({ ...signal, v: 2 })).toThrow(ProtocolError)
+
+    // Call signals travel NIP-04 encrypted like other DM payloads.
+    const encrypted = nip04.encrypt(aliceSk, bobPk, serializeCallSignal(signal))
+    expect(encrypted).not.toContain('call1234')
+    expect(encrypted).not.toContain('declined')
+    expect(parseDmContent(nip04.decrypt(bobSk, alicePk, encrypted))).toEqual({ kind: 'call-signal', signal })
   })
 
   it('travels encrypted inside NIP-04 DM content', () => {

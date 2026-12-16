@@ -14,12 +14,15 @@ import {
   cleanContactName,
   contactNpub,
   dmPeerForEvent,
+  normalizeCallSignal,
   normalizeContactInputs,
   normalizePubkeyInput,
   normalizeRoomInvite,
   parseContactListEvent,
   parseDmContent,
+  serializeCallSignal,
   serializeRoomInvite,
+  type CallSignal,
   type ContactInput,
   type RoomInvite,
 } from './messengerProtocol'
@@ -54,6 +57,16 @@ export interface ConversationSummary {
   lastMessage: MessengerMessage
   lastTs: number
   unread: number
+}
+
+/** Encrypted call control event (kept out of the visible DM thread). */
+export interface CallSignalRecord {
+  id: string
+  peerPubkey: string
+  peerNpub: string
+  fromMe: boolean
+  signal: CallSignal
+  ts: number
 }
 
 export function contactsStorageKey(pubkey: string): string {
@@ -93,11 +106,13 @@ function toContactRecords(inputs: ContactInput[]): ContactRecord[] {
 export class MessengerService {
   readonly contacts = ref<ContactRecord[]>([])
   readonly messages = ref<MessengerMessage[]>([])
+  readonly callSignals = ref<CallSignalRecord[]>([])
   readonly readAt = reactive<Record<string, number>>({})
   readonly loading = ref(true)
 
   private readonly nostr: NostrService
   private messageMap = new Map<string, MessengerMessage>()
+  private callSignalMap = new Map<string, CallSignalRecord>()
   private contactsUpdatedAt = 0
   private lastContactEventSec = 0
   private unsub: (() => void) | null = null
@@ -173,6 +188,8 @@ export class MessengerService {
   private clearMessages(): void {
     this.messageMap.clear()
     this.messages.value = []
+    this.callSignalMap.clear()
+    this.callSignals.value = []
   }
 
   private resubscribe(): void {
@@ -244,17 +261,34 @@ export class MessengerService {
       this.nostr.log('warn', 'messenger', `Could not decrypt DM ${event.id.slice(0, 10)}…`)
       return
     }
-    const existing = this.messageMap.get(event.id)
-    if (existing && existing.status === 'sent') return
     const content = parseDmContent(plaintext)
     const fromMe = event.pubkey === me
+    if (content.kind === 'call-signal') {
+      if (this.callSignalMap.has(event.id)) return
+      const record: CallSignalRecord = {
+        id: event.id,
+        peerPubkey: peer,
+        peerNpub: contactNpub(peer),
+        fromMe,
+        signal: content.signal,
+        ts: event.created_at * 1000,
+      }
+      this.callSignalMap.set(event.id, record)
+      this.publishCallSignals()
+      return
+    }
+    const existing = this.messageMap.get(event.id)
+    if (existing && existing.status === 'sent') return
     const message: MessengerMessage = {
       id: event.id,
       peerPubkey: peer,
       peerNpub: contactNpub(peer),
       fromMe,
       kind: content.kind,
-      text: content.kind === 'invite' ? `WebRTC invite · ${content.invite.title}` : content.text,
+      text:
+        content.kind === 'invite'
+          ? `${content.invite.purpose === 'call' ? 'WebRTC call' : 'WebRTC invite'} · ${content.invite.title}`
+          : content.text,
       ...(content.kind === 'invite' ? { invite: content.invite } : {}),
       ts: event.created_at * 1000,
       status: 'sent',
@@ -265,6 +299,12 @@ export class MessengerService {
 
   private publishMessages(): void {
     this.messages.value = [...this.messageMap.values()].sort(
+      (a, b) => a.ts - b.ts || a.id.localeCompare(b.id),
+    )
+  }
+
+  private publishCallSignals(): void {
+    this.callSignals.value = [...this.callSignalMap.values()].sort(
       (a, b) => a.ts - b.ts || a.id.localeCompare(b.id),
     )
   }
@@ -468,9 +508,36 @@ export class MessengerService {
     if (!me) throw new Error('No Nostr identity available')
     const peer = normalizePubkeyInput(peerInput)
     if (!peer) throw new Error('Enter a valid npub1… or hex public key for the recipient')
-    if (peer === me) throw new Error('You cannot invite yourself to a room')
+    if (peer === me) throw new Error('You cannot call or invite yourself')
     const invite = normalizeRoomInvite(inviteInput)
     return this.sendPlaintext(peer, serializeRoomInvite(invite), 'invite', invite)
+  }
+
+  /** Send an encrypted call control signal (declined/busy/cancelled/ended) via NIP-04 DM. */
+  async sendCallSignal(peerInput: string, signalInput: CallSignal): Promise<CallSignalRecord> {
+    const me = this.nostr.pubkey.value
+    if (!me) throw new Error('No Nostr identity available')
+    const peer = normalizePubkeyInput(peerInput)
+    if (!peer) throw new Error('Enter a valid npub1… or hex public key for the recipient')
+    if (peer === me) throw new Error('You cannot send a call signal to yourself')
+    const signal = normalizeCallSignal(signalInput)
+    const hashtag = this.hashtag || normalizeHashtag(this.nostr.hashtag.value)
+    const ciphertext = this.nostr.encryptDm(peer, serializeCallSignal(signal))
+    const template = buildDmTemplate(ciphertext, { recipient: peer, hashtag })
+    const event = this.nostr.sign(template)
+    const record: CallSignalRecord = {
+      id: event.id,
+      peerPubkey: peer,
+      peerNpub: contactNpub(peer),
+      fromMe: true,
+      signal,
+      ts: event.created_at * 1000,
+    }
+    this.callSignalMap.set(event.id, record)
+    this.publishCallSignals()
+    const { ok } = await this.nostr.publishSigned(event, `call-signal→${peer.slice(0, 8)}…`)
+    if (ok === 0) throw new Error('No relay accepted the call signal — check Settings → Relays')
+    return record
   }
 
   private async sendPlaintext(
@@ -489,7 +556,10 @@ export class MessengerService {
       peerNpub: contactNpub(peer),
       fromMe: true,
       kind,
-      text: kind === 'invite' ? `WebRTC invite · ${invite?.title ?? 'Private room'}` : plaintext,
+      text:
+        kind === 'invite'
+          ? `${invite?.purpose === 'call' ? 'WebRTC call' : 'WebRTC invite'} · ${invite?.title ?? 'Private room'}`
+          : plaintext,
       ...(kind === 'invite' && invite ? { invite: { ...invite } } : {}),
       ts: event.created_at * 1000,
       status: 'sending',

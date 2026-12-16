@@ -13,6 +13,7 @@ import {
   LogIn,
   MessageSquare,
   MessagesSquare,
+  Phone,
   Radio,
   RefreshCw,
   Send,
@@ -68,6 +69,7 @@ const loading = computed(() => messengerService.loading.value)
 const activePeer = ref(peerFromLocation())
 const draft = ref('')
 const sending = ref(false)
+const startingCall = ref(false)
 const threadEl = ref<HTMLElement | null>(null)
 const peerActionError = ref('')
 
@@ -272,6 +274,21 @@ async function submitMessage(): Promise<void> {
   }
 }
 
+async function startCall(media: 'audio' | 'video'): Promise<void> {
+  const peer = activePeer.value
+  if (!peer || startingCall.value) return
+  peerActionError.value = ''
+  startingCall.value = true
+  try {
+    await app.startCall(peer, { media })
+  } catch (err) {
+    peerActionError.value = describeError(err)
+    toast(describeError(err), 'error')
+  } finally {
+    startingCall.value = false
+  }
+}
+
 function openInviteModal(): void {
   if (!activePeer.value) return
   inviteError.value = ''
@@ -371,11 +388,19 @@ async function joinInvite(message: MessengerMessage): Promise<void> {
   if (!message.invite || joiningInviteId.value) return
   joiningInviteId.value = message.id
   peerActionError.value = ''
+  const invite = message.invite
   try {
-    await app.acceptRoomInvite(message.invite, {
+    if (invite.purpose === 'call') {
+      await app.joinCallFromInvite(invite, {
+        name: loadStoredName(LS_KEYS.guestName, 'Guest') || 'Guest',
+      })
+      toast(`Joining call with ${invite.hostName || 'contact'}`, 'success')
+      return
+    }
+    await app.acceptRoomInvite(invite, {
       name: loadStoredName(LS_KEYS.guestName, 'Guest') || 'Guest',
     })
-    toast(`Joined “${message.invite.title}” via encrypted invitation`, 'success')
+    toast(`Joined “${invite.title}” via encrypted invitation`, 'success')
     location.hash = '#/'
   } catch (err) {
     peerActionError.value = describeError(err)
@@ -395,8 +420,8 @@ async function joinInvite(message: MessengerMessage): Promise<void> {
           <h1 class="page-title">Encrypted messages <span class="grad-text">&amp; room invites.</span></h1>
           <p class="page-lead">
             Direct messages are NIP-04 encrypted (kind 4) between Nostr public keys, with a contact list synced as a
-            kind-3 event. Invite buyers to a private WebRTC room with a generated strong password delivered inside the
-            encrypted DM.
+            kind-3 event. Call a contact directly — a generated strong password and private call invite travel inside the
+            encrypted DM and open their call screen when they are online — or invite buyers to a private WebRTC room.
           </p>
         </div>
         <div class="messenger-stats">
@@ -502,7 +527,11 @@ async function joinInvite(message: MessengerMessage): Promise<void> {
                 <span class="item-text">
                   <strong>{{ conversation.name }}</strong>
                   <small :class="{ 'invite-preview': conversation.lastMessage.kind === 'invite' }">
-                    <LockKeyhole v-if="conversation.lastMessage.kind === 'invite'" :size="11" />
+                    <component
+                      v-if="conversation.lastMessage.kind === 'invite'"
+                      :is="conversation.lastMessage.invite?.purpose === 'call' ? Phone : LockKeyhole"
+                      :size="11"
+                    />
                     {{ previewFor(conversation.lastMessage) }}
                   </small>
                 </span>
@@ -548,6 +577,24 @@ async function joinInvite(message: MessengerMessage): Promise<void> {
                 >
                   <UserPlus :size="14" /> Add contact
                 </button>
+                <button
+                  type="button"
+                  class="btn btn-outline btn-sm call-audio-btn"
+                  :disabled="startingCall"
+                  title="Start an audio call (generated password sent via encrypted Nostr DM)"
+                  @click="startCall('audio')"
+                >
+                  <Phone :size="14" /> Audio call
+                </button>
+                <button
+                  type="button"
+                  class="btn btn-soft btn-sm call-video-btn"
+                  :disabled="startingCall"
+                  title="Start a video call (generated password sent via encrypted Nostr DM)"
+                  @click="startCall('video')"
+                >
+                  <Video :size="14" /> Video call
+                </button>
                 <button type="button" class="btn btn-soft btn-sm invite-btn" @click="openInviteModal">
                   <Radio :size="14" /> Invite to WebRTC room
                 </button>
@@ -588,19 +635,34 @@ async function joinInvite(message: MessengerMessage): Promise<void> {
 
                   <div v-if="message.kind === 'invite' && message.invite" class="invite-card">
                     <div class="invite-top">
-                      <span class="invite-icon"><LockKeyhole :size="16" /></span>
+                      <span class="invite-icon">
+                        <component :is="message.invite.purpose === 'call' ? Phone : LockKeyhole" :size="16" />
+                      </span>
                       <div>
-                        <strong>WebRTC room invitation</strong>
-                        <span class="invite-sub">Private room · generated strong password</span>
+                        <strong>{{ message.invite.purpose === 'call' ? 'WebRTC call' : 'WebRTC room invitation' }}</strong>
+                        <span class="invite-sub">
+                          {{ message.invite.purpose === 'call' ? 'Private call · strong password' : 'Private room · generated strong password' }}
+                        </span>
                       </div>
                     </div>
                     <div class="invite-title">{{ message.invite.title }}</div>
                     <div class="invite-meta">
-                      Host: {{ message.invite.hostName }} · <span class="mono">{{ message.invite.roomId }}</span>
+                      Host: {{ message.invite.hostName }}
+                      <template v-if="message.invite.purpose === 'call'">
+                        · {{ message.invite.media === 'audio' ? 'Audio' : 'Video' }} call
+                      </template>
+                      · <span class="mono">{{ message.invite.roomId }}</span>
                     </div>
                     <p class="invite-note">
-                      The room password is delivered inside this NIP-04 encrypted DM. Joining decrypts the host's offer
-                      locally in your browser.
+                      <template v-if="message.invite.purpose === 'call'">
+                        The generated call password is delivered inside this NIP-04 encrypted DM. If you were online,
+                        the incoming call screen opened automatically; you can also join here while the private room is
+                        still live.
+                      </template>
+                      <template v-else>
+                        The room password is delivered inside this NIP-04 encrypted DM. Joining decrypts the host's offer
+                        locally in your browser.
+                      </template>
                     </p>
                     <div class="invite-actions">
                       <button
@@ -612,9 +674,20 @@ async function joinInvite(message: MessengerMessage): Promise<void> {
                       >
                         <LoaderCircle v-if="joiningInviteId === message.id" :size="14" class="spin" />
                         <LogIn v-else :size="14" />
-                        {{ joiningInviteId === message.id ? 'Joining private room…' : 'Join private room' }}
+                        {{
+                          joiningInviteId === message.id
+                            ? message.invite.purpose === 'call'
+                              ? 'Joining call…'
+                              : 'Joining private room…'
+                            : message.invite.purpose === 'call'
+                              ? 'Join call'
+                              : 'Join private room'
+                        }}
                       </button>
-                      <span v-else class="badge badge-green"><Check :size="12" /> Invitation sent</span>
+                      <span v-else class="badge badge-green">
+                        <Check :size="12" />
+                        {{ message.invite.purpose === 'call' ? 'Call invitation sent' : 'Invitation sent' }}
+                      </span>
                     </div>
                   </div>
 

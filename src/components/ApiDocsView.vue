@@ -17,6 +17,7 @@ import {
   LockKeyhole,
   MessagesSquare,
   Network,
+  Phone,
   Play,
   Radio,
   Route,
@@ -48,6 +49,7 @@ const toc = [
   { id: 'store-order-event', label: 'Orders & cart · kind 30072' },
   { id: 'messenger-events', label: 'Contacts & DMs · kind 3 / 4' },
   { id: 'invites', label: 'Room invites & public rooms' },
+  { id: 'calls', label: 'Call mode' },
   { id: 'pricing', label: 'Fiat pricing → BTC' },
   { id: 'payloads', label: 'Payload reference' },
   { id: 'encryption', label: 'Encryption' },
@@ -211,6 +213,30 @@ const threads = await nw.messenger.messages(invite.hostPubkey)
 const inviteMsg = threads.find(m => m.kind === 'invite')
 const session = await nw.messenger.acceptInvite(inviteMsg.invite, { name: 'Bob' })
 session.on('connected', () => console.log('joined private room from Nostr invite'))`
+
+const quickCalls = `// 1:1 call mode — generated strong password + private room invitation via encrypted Nostr DM
+const nw = window.NostrWebRTC
+const bob = 'npub1…'                                           // Nostr contact npub or hex pubkey
+
+// Caller: creates a private WebRTC room (poolSize 1), generates a fresh 24-char strong password,
+// sends a RoomInvite { purpose:'call', media } inside a NIP-04 encrypted DM and shows the
+// outgoing call screen ("Calling Bob…"). The online recipient gets the incoming call screen.
+const call = await nw.calls.start(bob, { media: 'video' })     // 'video' | 'audio'
+console.log(call.phase, call.direction, call.invite?.purpose)  // 'outgoing', 'outgoing', 'call'
+
+// Recipient page (online): incoming call screen opens automatically.
+//   Accept -> joins the hidden private room with invite.password; both screens become connected.
+const session = await nw.calls.accept()                        // returns a SessionHandle
+//   Decline -> sends an encrypted call-signal { status:'declined' } to the caller.
+// await nw.calls.decline()
+
+// App events keep external UIs in sync: 'call' emits the CallSnapshot (or null).
+nw.on('call', (snapshot) => console.log('call phase:', snapshot?.phase))
+// Hang up / cancel: notifies the peer with an encrypted call-signal and closes the private room.
+await nw.calls.hangup()
+// Other calls APIs: calls.current(), calls.joinInvite(invite, options?), calls.dismiss().
+// Call control signals use encrypted { v:1, type:'call-signal', callId, roomId, status } DMs:
+// status is 'declined' | 'busy' | 'cancelled' | 'ended' (hidden from the Messenger thread).`
 
 const filterSamples = `// Everything below is filtered by one hashtag plus standard single-letter tags.
 
@@ -444,6 +470,13 @@ type TrackInfo = {
   roomKey: string,                 // "<hostPubkey>:<roomId>:private"
   roomId: string, hostPubkey: string, hostName: string, title: string,
   password: string,                // generated strong password (24 chars by default)
+  createdAt: number,
+  purpose?: 'call',                // call-mode invitation -> opens incoming call screen
+  media?: 'audio' | 'video'        // call media when purpose === 'call'
+} | {
+  v: 1, type: 'call-signal',       // encrypted call control signal, hidden from DM thread
+  callId: string, roomId: string,
+  status: 'declined' | 'busy' | 'cancelled' | 'ended',
   createdAt: number
 }
 
@@ -695,6 +728,7 @@ const queries: { key: string; label: string }[] = [
   { key: 'messenger', label: 'messenger' },
   { key: 'cart', label: 'stores.cart()' },
   { key: 'fx', label: 'fx.get()' },
+  { key: 'calls', label: 'calls.current()' },
 ]
 
 function runQuery(key: string): void {
@@ -793,6 +827,11 @@ function runQuery(key: string): void {
       case 'fx':
         result = nw.fx.get()
         break
+      case 'calls':
+        result =
+          nw.calls.current() ??
+          'No active call. Call calls.start(npub, { media: "video" }) to send a protected call invitation.'
+        break
     }
     consoleOut.value = JSON.stringify(result, null, 2)
   } catch (err) {
@@ -837,9 +876,9 @@ function onDocsClick(ev: MouseEvent): void {
       <h1>Nostr WebRTC protocol <span class="grad-text">v1</span></h1>
       <p>
         A small, standard-event protocol that uses ordinary Nostr relays as a serverless signaling layer for WebRTC,
-        plus a Nostr marketplace (stores, product images, orders/cart with BTC settlement) and an encrypted messenger
-        with private room invitations. Everything the UI does is available through
-        <code class="inline-code">window.NostrWebRTC</code>.
+        plus a Nostr marketplace (stores, product images, orders/cart with BTC settlement), an encrypted messenger with
+        private room invitations and a 1:1 call mode with an automatic incoming call screen. Everything the UI does is
+        available through <code class="inline-code">window.NostrWebRTC</code>.
       </p>
       <div class="hero-pills">
         <a class="pill" href="#quickstart"><Play :size="13" /> Quick start</a>
@@ -933,6 +972,14 @@ function onDocsClick(ev: MouseEvent): void {
               invitations with generated strong passwords travel as structured JSON inside those encrypted DMs. Sellers
               can also publish a public room under their store name (store-linked kind-30069 offers).
             </div>
+            <div class="principle">
+              <strong>Call mode is a protected room invitation that rings.</strong>
+              Calling a contact generates a fresh 24-character strong password, creates a single-slot private WebRTC
+              room, sends a <code class="inline-code">RoomInvite</code> with <code class="inline-code">purpose:"call"</code>
+              over NIP-04 and opens the caller's call screen. If the contact is online, a fresh call invitation
+              automatically opens their incoming call screen; accepting joins the hidden password-protected room. Call
+              control signals (declined / busy / cancelled / ended) are encrypted DMs too.
+            </div>
           </div>
         </section>
 
@@ -950,6 +997,7 @@ function onDocsClick(ev: MouseEvent): void {
           <CodeBlock :code="quickFiles" language="js" title="Files — localStorage folder explorer, shared list & on-request downloads" />
           <CodeBlock :code="quickStore" language="js" title="Stores, images, BTC pricing, cart & seller public rooms" />
           <CodeBlock :code="quickMessenger" language="js" title="Messenger — contacts, NIP-04 DMs & private room invitations" />
+          <CodeBlock :code="quickCalls" language="js" title="Call mode — call a Nostr contact & incoming call screen" />
           <div class="callout">
             <Info :size="16" />
             <span>
@@ -992,7 +1040,7 @@ function onDocsClick(ev: MouseEvent): void {
                 <tr><td><code>joinRoom(roomKey, options)</code></td><td>Joins a grouped public room from <code>offers.rooms()</code>, or an invite-only private room by its private key <code>&lt;hostPubkey&gt;:&lt;roomId&gt;:private</code> when you know its password (e.g. from a <code>RoomInvite</code> — <code>messenger.acceptInvite()</code> does this automatically). Picks a random open slot, and if another guest takes it first (host sends <code>answer-rejected</code>) automatically waits for the replacement offer and retries another slot. Same options as <code>join()</code>.</td></tr>
                 <tr><td><code>join(offerIdOrEventId, options)</code></td><td>Joins one specific public single-use slot (offerId or offer event id from <code>offers.list()</code>). Decrypts the offer and resolves with a <code>SessionHandle</code>; signaling continues asynchronously. Options: <code>{ name, password?, tracks: { mic, cam, screen } }</code>. Rejects with <code>WrongPasswordError</code> on a bad password. Invite-only private rooms are joined via <code>joinRoom(privateKey, options)</code> or <code>messenger.acceptInvite()</code>.</td></tr>
                 <tr><td><code>session.current()</code></td><td><code>SessionHandle</code> for the active guest session or <code>null</code>.</td></tr>
-                <tr><td><code>on(event, cb)</code></td><td>App events: <code>'room'</code> (roomId | null), <code>'session'</code> (offerId | null), <code>'identity'</code> (pubkey), <code>'log'</code> (log entry). Returns an unsubscribe function.</td></tr>
+                <tr><td><code>on(event, cb)</code></td><td>App events: <code>'room'</code> (roomId | null), <code>'session'</code> (offerId | null), <code>'identity'</code> (pubkey), <code>'log'</code> (log entry), <code>'call'</code> (<code>CallSnapshot | null</code>). Returns an unsubscribe function.</td></tr>
                 <tr><td><code>logs.list()</code></td><td>Recent relay and protocol log entries, newest first: <code>{ id, ts, level, scope, text }</code>.</td></tr>
               </tbody>
             </table>
@@ -1071,12 +1119,30 @@ function onDocsClick(ev: MouseEvent): void {
                 <tr><td><code>messenger.contacts()</code></td><td>Contact records <code>{ pubkey, npub, name }</code> (localStorage + kind-3 sync).</td></tr>
                 <tr><td><code>messenger.addContact(pubkeyOrNpub, name?)</code> / <code>removeContact(pubkeyOrNpub)</code></td><td>Updates contacts locally and publishes a kind-3 contact list.</td></tr>
                 <tr><td><code>messenger.conversations()</code></td><td>Threads sorted by latest message: <code>{ peerPubkey, peerNpub, name, lastMessage, lastTs, unread }</code>.</td></tr>
-                <tr><td><code>messenger.messages(peerPubkeyOrNpub)</code></td><td>Decrypted messages with one peer, oldest first: <code>{ id, peerPubkey, peerNpub, fromMe, kind: 'text' | 'invite', text, invite?, ts, status: 'sending' | 'sent' | 'failed' }</code>.</td></tr>
+                <tr><td><code>messenger.messages(peerPubkeyOrNpub)</code></td><td>Decrypted thread messages with one peer, oldest first: <code>{ id, peerPubkey, peerNpub, fromMe, kind: 'text' | 'invite', text, invite?, ts, status: 'sending' | 'sent' | 'failed' }</code>. Call invites appear as <code>invite</code> messages with <code>invite.purpose === 'call'</code>; call control signals are kept separately and not shown in the thread.</td></tr>
                 <tr><td><code>messenger.sendMessage(peer, text)</code></td><td>Encrypts with NIP-04, publishes kind 4 and returns the message summary. The peer receives it in the Messenger tab.</td></tr>
                 <tr><td><code>messenger.sendInvite(peer, invite)</code></td><td>Sends a prepared <code>RoomInvite</code> JSON inside an encrypted DM.</td></tr>
                 <tr><td><code>messenger.inviteToRoom(peer, options?)</code></td><td>Creates a private room with a generated strong password (or reuses the active private room) and sends the invite via DM → <code>{ invite, reusedRoom }</code>. Options: <code>{ title, mode, caps, poolSize, hostName, password? }</code>.</td></tr>
                 <tr><td><code>messenger.acceptInvite(invite, options?)</code></td><td>Waits briefly for the room's offers, then joins the private room with <code>invite.password</code>; returns a <code>SessionHandle</code>.</td></tr>
                 <tr><td><code>messenger.generatePassword(length?)</code></td><td>Cryptographically secure password (24 chars by default) used for invitations.</td></tr>
+              </tbody>
+            </table>
+          </div>
+
+          <h3>Call mode API</h3>
+          <div class="table-wrap">
+            <table class="api-table">
+              <thead>
+                <tr><th>Member</th><th>Description</th></tr>
+              </thead>
+              <tbody>
+                <tr><td><code>calls.current()</code></td><td>Current call snapshot or <code>null</code>: <code>{ id, roomId, roomKey, peerPubkey, peerNpub, peerName, direction: 'outgoing' | 'incoming', phase: 'incoming' | 'outgoing' | 'connecting' | 'connected' | 'ended', media: 'audio' | 'video', title, hostName, createdAt, connectedAt, error, invite }</code>.</td></tr>
+                <tr><td><code>calls.start(peerPubkeyOrNpub, options?)</code></td><td>Starts a 1:1 call to a Nostr contact: generates a 24-char strong password, creates a single-slot private room, sends a <code>RoomInvite { purpose: 'call', media }</code> via encrypted NIP-04 DM, opens the outgoing call screen and returns the <code>CallSnapshot</code>. Options: <code>{ media?: 'video' | 'audio', title?, hostName? }</code> (video default). Requires no active call/room/session.</td></tr>
+                <tr><td><code>calls.accept(options?)</code></td><td>Accepts the current incoming call: joins the hidden private room with <code>invite.password</code>, enables mic (+ camera for video), returns a <code>SessionHandle</code>. Options: <code>{ name?, tracks?: { mic, cam, screen } }</code>.</td></tr>
+                <tr><td><code>calls.joinInvite(invite, options?)</code></td><td>Joins a call directly from a <code>RoomInvite</code> with <code>purpose: 'call'</code> (e.g. from a thread card); returns a <code>SessionHandle</code>.</td></tr>
+                <tr><td><code>calls.decline()</code></td><td>Declines the ringing incoming call, closes the call screen and sends an encrypted <code>call-signal { status: 'declined' }</code> to the caller.</td></tr>
+                <tr><td><code>calls.hangup()</code></td><td>Cancels an outgoing ring (<code>cancelled</code>) or hangs up a connecting/connected call (<code>ended</code>). Closes the hosted private room or leaves the guest session and notifies the peer via encrypted <code>call-signal</code>.</td></tr>
+                <tr><td><code>calls.dismiss()</code></td><td>Closes the ended-call screen (ended screens also auto-clear after 4s).</td></tr>
               </tbody>
             </table>
           </div>
@@ -1203,7 +1269,7 @@ function onDocsClick(ev: MouseEvent): void {
                   <td><strong>Direct message</strong></td>
                   <td>Regular, stored (NIP-04).</td>
                   <td>Sender</td>
-                  <td><code>p</code> tags the recipient; <code>content</code> is NIP-04 encrypted (<code>AES-256-CBC</code> + <code>?iv=</code>) and decrypts to text or a RoomInvite JSON. Tagged with the app hashtag and <code>nostr-dm</code>.</td>
+                  <td><code>p</code> tags the recipient; <code>content</code> is NIP-04 encrypted (<code>AES-256-CBC</code> + <code>?iv=</code>) and decrypts to text, a <code>RoomInvite</code> JSON (optionally <code>purpose:'call'</code> / <code>media</code>) or a <code>call-signal</code> JSON. Tagged with the app hashtag and <code>nostr-dm</code>.</td>
                 </tr>
               </tbody>
             </table>
@@ -1583,9 +1649,12 @@ function onDocsClick(ev: MouseEvent): void {
             </li>
             <li>
               <strong>Structured payloads inside DMs.</strong> Plain text is sent as-is; room invitations are JSON
-              objects (<code class="inline-code">{ v:1, type:"room-invite", … }</code>) serialized inside the NIP-04
-              plaintext. Any JSON starting with <code class="inline-code">{</code> that is not a valid room invite is
-              shown as ordinary text.
+              objects (<code class="inline-code">{ v:1, type:"room-invite", …, purpose?: "call", media?: "audio" | "video" }</code>)
+              serialized inside the NIP-04 plaintext. Call control signals
+              (<code class="inline-code">{ v:1, type:"call-signal", callId, roomId, status:"declined" | "busy" | "cancelled" | "ended" }</code>)
+              are encrypted DMs too but are tracked separately and never rendered as chat bubbles. Any JSON starting
+              with <code class="inline-code">{</code> that is not a valid room invite or call signal is shown as ordinary
+              text.
             </li>
             <li>
               <strong>Contact sync.</strong> <code class="inline-code">p</code> tags carry the contact hex pubkey; the
@@ -1609,8 +1678,11 @@ function onDocsClick(ev: MouseEvent): void {
           <h3>Private room invitation with a generated strong password</h3>
           <p>
             In a Messenger thread, <strong>Invite to WebRTC room</strong> creates a private room (or reuses the private
-            room you are already hosting) and sends the buyer an encrypted invitation via NIP-04. When creating a room,
-            the browser generates a <strong>24-character password</strong> from a 64-character alphabet using
+            room you are already hosting) and sends the buyer an encrypted invitation via NIP-04. Call-mode invitations
+            reuse the same <code class="inline-code">RoomInvite</code> payload with
+            <code class="inline-code">purpose:"call"</code> and <code class="inline-code">media</code> — see the
+            <a href="#calls" class="text-link">Call mode</a> section. When creating a room, the browser generates a
+            <strong>24-character password</strong> from a 64-character alphabet using
             <code class="inline-code">crypto.getRandomValues</code> with rejection sampling (≈144 bits of entropy,
             unambiguous letters/digits plus <code class="inline-code">-</code> and <code class="inline-code">_</code>;
             the invite modal offers Regenerate / Copy, and the API accepts an optional custom password ≥ 8 chars).
@@ -1683,6 +1755,148 @@ function onDocsClick(ev: MouseEvent): void {
               exist the store card badge/Join action disappears.
             </li>
           </ul>
+        </section>
+
+        <!-- ============================ CALL MODE ============================ -->
+        <section id="calls" class="doc-section">
+          <h2><Phone :size="20" /> Call mode — 1:1 calls &amp; incoming call screen</h2>
+          <p>
+            Call mode lets any client call a Nostr contact directly from the Messenger thread header
+            (<strong>Audio call</strong> / <strong>Video call</strong>). The caller generates a fresh
+            <strong>24-character strong password</strong>, creates a single-slot private WebRTC room, publishes its
+            kind-30069 offers encrypted with that password, and sends the call invitation (a
+            <code class="inline-code">RoomInvite</code> with <code class="inline-code">purpose:"call"</code> and
+            <code class="inline-code">media</code>) inside a <strong>NIP-04 encrypted kind-4 DM</strong>. The caller
+            immediately sees the outgoing call screen (“Calling Bob…”). If the contact is online, their client detects
+            the fresh call invitation and automatically shows the <strong>incoming call screen</strong> — with Accept and
+            Decline buttons — regardless of which tab they are on.
+          </p>
+          <CodeBlock :code="quickCalls" language="js" title="Call mode — start, accept/decline and clean up a call" />
+
+          <h3>Caller flow</h3>
+          <ol class="flow-steps">
+            <li>
+              <strong>Start.</strong> <code class="inline-code">calls.start(peer, { media })</code> validates that no
+              call, room or guest session is active, then calls <code class="inline-code">room.create</code> with
+              <code class="inline-code">{ title: 'Nostr call' (or custom), mode: 'duplex', caps: { audio: true,
+              video: media === 'video', data: true }, isPrivate: true, password: generatedStrongPassword(24),
+              poolSize: 1, hostName }</code>. The room is registered as an outgoing call before the invite DM is
+              published, so a very fast decline/busy signal from the recipient still matches the call.
+            </li>
+            <li>
+              <strong>Invite DM.</strong> The invite JSON is encrypted with NIP-04 and published as kind 4 with
+              <code class="inline-code">["p", calleePubkey]</code>, the app hashtag and <code class="inline-code">nostr-dm</code>
+              tags. It also appears in the Messenger thread as a <em>WebRTC call</em> card. The generated password never
+              appears in plaintext on relays; the call offer stays encrypted and hidden from WebRTC rooms.
+            </li>
+            <li>
+              <strong>Outgoing call screen.</strong> <code class="inline-code">CallView</code> shows the callee name,
+              call media, “Ringing…” state and Cancel call. Local microphone (+ camera for video) are acquired in the
+              background so permission prompts never delay ringing. The host waits for a guest peer connection; when a
+              peer reaches <code class="inline-code">connected</code> the call phase becomes
+              <code class="inline-code">connected</code> and media tiles appear.
+            </li>
+            <li>
+              <strong>Cancel / no answer.</strong> Cancel sends an encrypted
+              <code class="inline-code">call-signal { status: 'cancelled' }</code> and closes the host room (open offers
+              are deleted via kind 5). If nobody answers within <code class="inline-code">TIMINGS.callRingTimeoutMs</code>
+              (default 45 s, override with <code class="inline-code">?callRingMs=</code>), the caller sees an ended screen
+              with “No answer”, sends the cancellation signal and closes the room.
+            </li>
+          </ol>
+
+          <h3>Incoming call screen (online presence)</h3>
+          <ul class="doc-list">
+            <li>
+              <strong>Automatic detection.</strong> <code class="inline-code">MessengerService</code> decrypts incoming
+              kind-4 DMs. The app watches decrypted messages for incoming invite messages whose
+              <code class="inline-code">invite.purpose === 'call'</code>. When one arrives and the recipient is free, the
+              app sets an incoming call state and <code class="inline-code">App.vue</code> renders
+              <code class="inline-code">CallView</code> instead of the current tab: caller display name (contact name or
+              invite host name), audio/video badge, password-protected private-room badge, and
+              <strong>Accept call</strong> / <strong>Decline</strong> buttons.
+            </li>
+            <li>
+              <strong>Freshness window.</strong> Only call invitations whose <code class="inline-code">createdAt</code> is
+              within <code class="inline-code">TIMINGS.callRingTimeoutMs</code> (45 s default) ring. Older stored
+              invitations fetched from relays when an offline user reconnects later are ignored (no late ring), and an
+              already-cancelled/ended call is suppressed by stored call signals. Processed invite message ids are
+              de-duplicated so a call screen opens once.
+            </li>
+            <li>
+              <strong>Busy recipient.</strong> If the recipient already has an active call, hosted room, or guest session,
+              the incoming call screen is not shown; the client automatically replies with an encrypted
+              <code class="inline-code">call-signal { status: 'busy' }</code> to the caller and shows a toast. The
+              caller ends with “Contact is busy”.
+            </li>
+            <li>
+              <strong>Accept.</strong> Clicking <strong>Accept call</strong> (or
+              <code class="inline-code">calls.accept()</code>) joins the hidden private room using
+              <code class="inline-code">invite.roomKey</code> + <code class="inline-code">invite.password</code>: the
+              guest validates/decrypts the private offer locally, attaches mic (+ camera for video calls) to the
+              pre-negotiated slots, publishes a kind-1069 answer and transitions to the connected call screen once the
+              peer connection is up.
+            </li>
+            <li>
+              <strong>Decline / ring timeout.</strong> Decline (<code class="inline-code">calls.decline()</code>) closes
+              the incoming call screen and sends a kind-4 encrypted
+              <code class="inline-code">call-signal { status: 'declined' }</code>; the caller sees a “Call declined”
+              ended screen and closes the room. If the incoming call is not answered before the ring timeout, the
+              recipient screen clears with a “Missed call” toast.
+            </li>
+          </ul>
+
+          <h3>Connected call screen &amp; controls</h3>
+          <p>
+            While a call is active, <code class="inline-code">CallView</code> shows a dedicated full-width call
+            workspace with the peer name, call media badge, connected timer and status. Media tiles reuse
+            <code class="inline-code">MediaTile</code>: the caller renders its <code class="inline-code">HostRoom</code>
+            local tiles plus remote guest tracks (<code class="inline-code">state.tiles</code>); the callee renders its
+            <code class="inline-code">GuestSession</code> local tiles plus remote host tracks
+            (<code class="inline-code">state.remoteTiles</code>). Controls toggle the local microphone and camera
+            (<code class="inline-code">room.setLocalTrack</code> / <code class="inline-code">session.setTrack</code>) and
+            provide a red <strong>Hang up</strong> button. Hang up sends an encrypted
+            <code class="inline-code">call-signal { status: 'ended' }</code>, closes the host room or leaves the guest
+            session, and clears the call screen; the peer receives the signal and tears down its side too. While an
+            outgoing/incoming call is ringing or connecting, a cancel or decline performs the corresponding cleanup
+            without leaving a waiting call screen behind.
+          </p>
+
+          <h3>Call signals and lifecycle</h3>
+          <p>
+            Call control messages are JSON objects serialized inside NIP-04 encrypted kind-4 DMs and stored separately
+            from visible chat messages, so they never clutter the Messenger thread. Relays only see encrypted DM
+            ciphertext and the usual DM metadata.
+          </p>
+          <div class="table-wrap">
+            <table class="api-table">
+              <thead>
+                <tr><th>Call phase / signal</th><th>Meaning &amp; transitions</th></tr>
+              </thead>
+              <tbody>
+                <tr><td><code>incoming</code></td><td>Recipient is ringing. <strong>Accept</strong> → <code>connecting</code> (joins the hidden private room). <strong>Decline</strong> sends <code>declined</code> and clears. Ring timeout clears the screen. A <code>cancelled</code>/<code>ended</code> signal from the caller clears it with a missed-call notice.</td></tr>
+                <tr><td><code>outgoing</code></td><td>Caller is ringing. Peer connection → <code>connected</code>. <strong>Cancel</strong> sends <code>cancelled</code> and closes the room. Incoming <code>declined</code> or <code>busy</code> signal → ended screen. Ring timeout → ended “No answer” and room close.</td></tr>
+                <tr><td><code>connecting</code></td><td>Recipient accepted and its <code>GuestSession</code> is joining the private room; <strong>Hang up</strong> sends <code>ended</code> and leaves.</td></tr>
+                <tr><td><code>connected</code></td><td>Both sides have media tiles and a running timer. <strong>Hang up</strong> on either side sends <code>ended</code>; the host closes the room, the guest leaves its session and deletes its answer. If the peer disappears, the connection watcher ends the call automatically.</td></tr>
+                <tr><td><code>ended</code></td><td>Outgoing screen for declined / busy / no-answer reasons, with a Close button and 4-second auto-dismiss. <code>calls.dismiss()</code> clears it immediately.</td></tr>
+                <tr><td><code>call-signal</code> statuses</td><td><code>declined</code> (recipient declined), <code>busy</code> (recipient already in a call/room/session), <code>cancelled</code> (caller cancelled before answer or timed out), <code>ended</code> (either side hung up). All are encrypted NIP-04 DMs.</td></tr>
+              </tbody>
+            </table>
+          </div>
+
+          <div class="callout callout-warn">
+            <LockKeyhole :size="16" />
+            <span>
+              <strong>Call privacy &amp; online requirement.</strong> The call password is generated locally with
+              <code class="inline-code">crypto.getRandomValues</code> and delivered only inside the NIP-04 encrypted DM;
+              the call's kind-30069 offers use AES-256-GCM password encryption and are hidden from WebRTC rooms and
+              <code class="inline-code">offers.list()</code>/<code class="inline-code">offers.rooms()</code>. The incoming
+              call screen appears automatically only while the recipient's app is open/online and the invitation is
+              fresh; offline recipients see the encrypted call invitation card in the Messenger thread instead. Like all
+              NIP-04 DMs and private offers, relays can observe pubkeys, timestamps, hashtags, ciphertext sizes and
+              timing metadata even though they cannot read the password, media or call signaling content.
+            </span>
+          </div>
         </section>
 
         <!-- ============================ PRICING ============================ -->
@@ -2029,7 +2243,7 @@ function onDocsClick(ev: MouseEvent): void {
                 <tr><td>NIP-16</td><td>Ephemeral events in the 20000–29999 range for renegotiation signals.</td></tr>
                 <tr><td>NIP-40</td><td><code>expiration</code> tag on offers and answers as the cleanup backstop.</td></tr>
                 <tr><td>NIP-02</td><td>Kind-3 replaceable contact list with <code>p</code> tags (optional petname in the 4th element) for Messenger contacts.</td></tr>
-                <tr><td>NIP-04</td><td>Kind-4 encrypted direct messages (<code>p</code> recipient, AES-256-CBC content with <code>?iv=</code>) used by Messenger and room invitations.</td></tr>
+                <tr><td>NIP-04</td><td>Kind-4 encrypted direct messages (<code>p</code> recipient, AES-256-CBC content with <code>?iv=</code>) used by Messenger, room/call invitations and encrypted call control signals.</td></tr>
               </tbody>
             </table>
           </div>
@@ -2070,7 +2284,7 @@ function onDocsClick(ev: MouseEvent): void {
             <li>The UI supports one hosted room or one guest session per tab; the API enforces the same and throws a descriptive error otherwise.</li>
             <li>Store and Messenger caches live in <code class="inline-code">localStorage</code>: <code class="inline-code">nw.v1.store.draft.&lt;pubkey&gt;</code> (payload, images, password for own private auto-unlock), <code class="inline-code">nw.v1.cart.meta.&lt;pubkey&gt;</code> (product snapshot fallback), <code class="inline-code">nw.v1.contacts.&lt;pubkey&gt;</code> and <code class="inline-code">nw.v1.messenger.read.&lt;pubkey&gt;</code>. Treat the browser profile as the trust boundary. Orders and public stores are visible on relays; private store content and NIP-04 DM content are not readable without the password or the private keys.</li>
             <li>Orders are buyer-authored and unauthenticated reservations: anyone can publish an order naming any store/product, and no funds move in-app. Verify payment and delivery with the counterparty (for example via encrypted Nostr messages) before fulfilling. Store owners must keep their hosting tab open for public rooms; guest invitations require the seller's host tab to remain online while the buyer joins.</li>
-            <li>Room invitation passwords are generated with <code class="inline-code">crypto.getRandomValues</code> (24 chars, ≈144 bits) and delivered inside NIP-04 encrypted DMs. Anyone who obtains the DM plaintext (the invited buyer, or anyone with the seller's/buyer's secret key) can join while an offer slot is open; private offers still expire via NIP-40 if the host disappears. Private rooms are hidden from the WebRTC rooms UI/API, but relays still see their encrypted kind-30069 offer events (author, offer id, timing, ciphertext size) — hiding is at the app/UI/API layer, not relay-level invisibility.</li>
+            <li>Room and call invitation passwords are generated with <code class="inline-code">crypto.getRandomValues</code> (24 chars, ≈144 bits) and delivered inside NIP-04 encrypted DMs. Anyone who obtains the DM plaintext (the invited buyer/contact, or anyone with the relevant secret key) can join while an offer slot is open; private offers still expire via NIP-40 if the host disappears. Private rooms — including call-mode rooms — are hidden from the WebRTC rooms UI/API, but relays still see their encrypted kind-30069 offer events (author, offer id, timing, ciphertext size) and encrypted DM/call-signal metadata — hiding is at the app/UI/API layer, not relay-level invisibility. Call mode rings only while the recipient's app is online and the call invite is within <code class="inline-code">callRingTimeoutMs</code>; stale stored invites are ignored.</li>
           </ul>
         </section>
 

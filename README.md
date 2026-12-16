@@ -3,8 +3,8 @@
 Serverless WebRTC rooms, a Nostr marketplace and an encrypted messenger — built with **Vue 3 + Vite + TypeScript**
 and [`nostr-tools`](https://github.com/nbd-wtf/nostr-tools). No signaling server, no accounts, no payment processor:
 the client that creates a room **becomes the room's server**, stores and orders live on Nostr relays, buyers lock
-products in a cart and settle payment directly in BTC with the seller, and private room invitations travel as NIP-04
-encrypted direct messages.
+products in a cart and settle payment directly in BTC with the seller, private room invitations travel as NIP-04
+encrypted direct messages, and a 1:1 call mode rings an online Nostr contact with a dedicated call screen.
 
 **Live demo:** <https://hdlopesrocha.github.io/nostr-webrtc/> (built to the `gh-pages` branch).
 
@@ -42,6 +42,16 @@ envelope, flow and the `window.NostrWebRTC` JavaScript API, plus a live console 
   optional name, synced via kind-3 and cached locally) and NIP-04 **kind-4 encrypted DMs** (conversations, threads,
   unread badges, sent/sending/failed status). Messages are encrypted between the two identities; relays only store
   ciphertext.
+- **Call mode (1:1 audio/video calls)** — in any Messenger thread, click **Audio call** or **Video call** next to a
+  Nostr contact. The caller generates a fresh **24-character strong password**, creates a single-slot private WebRTC
+  room whose encrypted offers use that password, sends a `RoomInvite` with `purpose: "call"` (plus `media`) inside an
+  encrypted NIP-04 DM, and immediately gets a dedicated **outgoing call screen** (“Calling …”). If the contact is
+  **online**, their client detects the fresh call invitation and automatically opens the **incoming call screen** with
+  **Accept call** / **Decline** on any tab (stale stored invites do not ring). Accepting joins the hidden private room
+  and both sides move to a connected call screen with local/remote video/audio tiles, a call timer, mic and camera
+  toggles and a **Hang up** button. Encrypted `call-signal` DMs carry `declined` / `busy` / `cancelled` / `ended`
+  control messages (busy recipients auto-reply; call screens show declined / busy / no-answer ended states and clean up
+  the room and answer). Call rooms are invite-only and never listed in WebRTC rooms.
 - **Private WebRTC room invitations with generated strong passwords** — in any Messenger thread, **Invite to WebRTC
   room** creates a password-protected room (or reuses the private room you are already hosting) with a generated
   24-character strong password (`crypto.getRandomValues`, 64-char unambiguous alphabet) and sends the invite as
@@ -141,7 +151,7 @@ work on `http://localhost` / `https://` (WebCrypto and media devices require a s
 | `30071` | Store image | Parameterized replaceable (addressable), `d = imageId` | Seller | One compressed image data URL per event (`{v,type,imageId,mime,dataUrl}`), encrypted when the store is private; fetched on demand by author + `#d`; unreferenced images deleted |
 | `30072` | Order / lock | Parameterized replaceable (addressable), `d = orderId` | Buyer | Buyer-authored order `{orderId, storeId, storePubkey, productId, status: 'locked'|'paid', buyerName, timestamps}` with `p storePubkey` and `a 30070:...`; buyer replaces to mark paid, deletes to cancel/remove |
 | `3`     | Contacts | Replaceable (NIP-02), one per author | Identity owner | Contact list `p` tags (optional petname in 4th element) tagged with the app hashtag; synced on startup and cached locally |
-| `4`     | Direct message | Regular, stored (NIP-04) | Sender | `p` recipient + app hashtag + `nostr-dm`; content is NIP-04 AES-256-CBC ciphertext (`?iv=`) decrypting to text or a `RoomInvite` JSON object |
+| `4`     | Direct message | Regular, stored (NIP-04) | Sender | `p` recipient + app hashtag + `nostr-dm`; content is NIP-04 AES-256-CBC ciphertext (`?iv=`) decrypting to text, a `RoomInvite` JSON object (optionally `purpose: 'call'` + `media: 'audio'|'video'`), or a `call-signal` (`declined`/`busy`/`cancelled`/`ended`) JSON object |
 
 Every event carries `["t", "<hashtag>"]` and a marker tag (`webrtc-offer`, `webrtc-answer`, `webrtc-signal`,
 `nostr-store`, `nostr-store-image`, `nostr-store-order`, `nostr-dm`; private variants add `webrtc-private` /
@@ -149,7 +159,10 @@ Every event carries `["t", "<hashtag>"]` and a marker tag (`webrtc-offer`, `webr
 store-linked rooms add `store-room` as a `t` tag and `["store", storeId]` while the offer payload carries the optional
 `storeId`. Private stores encrypt their payload and images; private offers hide their title, mode, capabilities and host
 name and are **never shown in WebRTC rooms** (`offers.list()` / `offers.rooms()` return public rooms only). Clients
-still track private offers internally so invitations and known private room keys can resolve and join them.
+still track private offers internally so invitations, call-mode rooms and known private room keys can resolve and join
+them. In call mode a `RoomInvite { purpose: 'call', media }` DM creates the incoming call screen for contacts who are
+online and free; encrypted `call-signal` DMs (`declined` / `busy` / `cancelled` / `ended`) synchronize decline, busy,
+cancel and hangup without appearing as chat messages.
 
 ```
 Host (browser = server)                     Relays                              Guest
@@ -258,6 +271,14 @@ const { invite } = await NostrWebRTC.messenger.inviteToRoom('npub1…', { title:
 // invite contains a generated 24-char strong password; sent encrypted inside the DM.
 // Buyer: await NostrWebRTC.messenger.acceptInvite(invite) joins the private room.
 
+// Call mode: call a Nostr contact with a generated strong password sent via encrypted DM
+const call = await NostrWebRTC.calls.start('npub1…', { media: 'video' })   // 'video' | 'audio'
+// The online contact's incoming call screen opens automatically; on the recipient page:
+//   const callSession = await NostrWebRTC.calls.accept()   // joins the hidden private room
+//   await NostrWebRTC.calls.decline()                      // sends encrypted declined signal
+// Caller/recipient hang up: await NostrWebRTC.calls.hangup()
+console.log(call.phase, call.direction, call.invite?.purpose) // 'outgoing', 'outgoing', 'call'
+
 // Seller public room under the store name (viewers join with stores.joinPublicRoom(address, options))
 const publicRoom = await NostrWebRTC.stores.publishPublicRoom(saved.address, { title: 'Alice Gadgets · Live' })
 ```
@@ -268,7 +289,9 @@ Also available: `identity.getPublicKey() / getNpub() / exportNsec() / importKey(
 `stores.list() / get() / payload() / unlock() / save() / remove() / orders() / cart() / lock() / setOrderStatus() /
 removeOrder() / publicRoom() / publishPublicRoom() / joinPublicRoom()`, `messenger.contacts() / addContact() /
 removeContact() / conversations() / messages() / sendMessage() / sendInvite() / inviteToRoom() / acceptInvite() /
-generatePassword()`, and app events via `on(event, cb)`. `offers.list()` / `offers.rooms()` list public rooms only;
+generatePassword()`, `calls.current() / start(peer, options?) / accept(options?) / joinInvite(invite, options?) /
+decline() / hangup() / dismiss()`, and app events via `on(event, cb)` (including `'call'` with a call snapshot or null).
+`offers.list()` / `offers.rooms()` list public rooms only;
 private rooms are hidden and joined through an invitation (`acceptInvite`) or `joinRoom(privateRoomKey, { password })`.
 Room handles expose `addFiles / createFolder / renameNode / moveNode / deleteNode / setNodeShared / setAllShared`;
 session handles expose `requestFile(fileId) / cancelDownload()`. `identity`, `relays` and `hashtag` are locked while
@@ -304,7 +327,8 @@ Query parameters override protocol timings, e.g.
 `http://127.0.0.1:5173/?renewMs=3000&offerTtl=12&answerTtl=10&answerWaitMs=8000&iceMs=800&renegMs=6000&fileChunkMs=20`.
 Defaults: `renewMs=45000`, `offerTtl=150` (seconds), `answerTtl=120` (seconds), `answerWaitMs≈75s`, `iceMs=3000`,
 `renegMs=10000`, `fileChunkMs=0` (delay between file chunks, useful to demo progress/cancel), `collisionMs=400`
-(host grace period before starting ICE/DTLS on a consumed slot so a rejected guest can close its competing attempt).
+(host grace period before starting ICE/DTLS on a consumed slot so a rejected guest can close its competing attempt),
+`callRingMs=45000` (how long a call rings before timing out; also the freshness window for incoming call screens).
 
 ## Testing
 
@@ -316,7 +340,8 @@ Defaults: `renewMs=45000`, `offerTtl=150` (seconds), `answerTtl=120` (seconds), 
   fiat→BTC conversion/formatting/payment URIs, store payload normalization, public/encrypted store + image event
   builders/parsers, order/lock templates and validation, storeId offer association, cart metadata persistence) and
   messenger protocol (`messenger.test.ts`: strong password generation, kind-3 contact list build/parse/validation,
-  NIP-04 DM template/peer resolution/encryption roundtrip, RoomInvite normalize/serialize/parse and validation).
+  NIP-04 DM template/peer resolution/encryption roundtrip, RoomInvite normalize/serialize/parse and validation,
+  call-invite purpose/media fields and encrypted call-signal JSON codec/validation).
 - **E2E tests** (`tests/e2e`, Playwright + `/usr/bin/google-chrome` with fake media devices):
   - `smoke.spec.ts` — public duplex room: feed listing, join, two-way media, chat, cleanup, room close.
   - `rooms.spec.ts` — multi-guest redistribution with track toggles and chat forwarding; private room hidden from
@@ -342,14 +367,19 @@ Defaults: `renewMs=45000`, `offerTtl=150` (seconds), `answerTtl=120` (seconds), 
     strong invite password, private room creation/reuse, encrypted invite DM/card, buyer joining from the invitation
     and two-way room chat; seller public room under store name (storeId/store-room tags) visible in Offers and under
     the store, viewer joining from the store page.
+  - `call.spec.ts` — call mode from the Messenger thread: generated strong password in an encrypted NIP-04 call
+    invite (`purpose:'call'`), hidden encrypted call room, online recipient's automatic incoming call screen on another
+    tab, accept → both connected call screens with local + remote video tiles, hangup cleanup + encrypted `ended`
+    signal, audio-call decline → caller ended screen / room deletion, and programmatic
+    `calls.start / calls.accept / calls.hangup` via the JavaScript API.
   - `marketplace-api.spec.ts` — programmatic `window.NostrWebRTC` coverage for `fx`, `stores.save/lock/cart/
     setOrderStatus/removeOrder/remove/unlock`, encrypted store rejection, `messenger.addContact/sendMessage/messages/
     inviteToRoom/acceptInvite/generatePassword`, and cleanup via the API.
 
 Playwright uses `CHROME_PATH` if set (defaults to `/usr/bin/google-chrome`) and launches Chrome headless with
 `--use-fake-device-for-media-stream --use-fake-ui-for-media-stream`. `webServer` starts the dev relay and Vite on a
-dedicated test port (`5174`, override with `E2E_PORT`) unless they are already running, so it never collides with a
-local `npm run dev` server on `5173`.
+dedicated test port (`5183`, override with `E2E_PORT`, started fresh with `--strictPort`), so it never collides with a
+local `npm run dev` server on `5173` or silently reuses another app on the same port.
 
 ### File system details
 
@@ -374,8 +404,10 @@ src/
     StoreEditorModal.vue     publish/edit store: BTC payment method, fiat prices, products, compressed images,
                              store password encryption
     CartView.vue             locked + paid products, payment details, mark paid, cancel/remove, message seller
-    MessengerView.vue        contacts, conversations, NIP-04 DM threads, invite modal (generated strong password),
-                             invitation cards with join action
+    MessengerView.vue        contacts, conversations, NIP-04 DM threads, audio/video call buttons, invite modal
+                             (generated strong password), invitation cards with join action
+    CallView.vue             dedicated call screen: incoming/outgoing/connecting/connected/ended phases, media tiles,
+                             mic/camera toggles, accept/decline/cancel/hangup and call timer
     CreateRoomModal.vue      mode, capabilities, pool size, private password
     JoinModal.vue            password unlock, name, initial media selection
     HostRoomView.vue         host workspace: stats, tiles, controls, guest list, chat
@@ -393,8 +425,8 @@ src/
     storeService.ts          store + order feed, image cache/fetch, drafts, private unlock, cart enrichment
     fx.ts                    EUR/USD/GBP/CHF → BTC rates (live + fallback), formatting, payment URIs
     images.ts                client-side image compression for store product photos
-    messengerProtocol.ts     kind-3 contacts, kind-4 DM templates, strong passwords, RoomInvite codec
-    messengerService.ts      DM/contact subscriptions, NIP-04 encrypt/decrypt, unread/read state, invites
+    messengerProtocol.ts     kind-3 contacts, kind-4 DM templates, strong passwords, RoomInvite + CallSignal codecs
+    messengerService.ts      DM/contact subscriptions, NIP-04 encrypt/decrypt, unread/read state, invites + call signals
     crypto.ts                PBKDF2 + AES-256-GCM envelope helpers
     nostr.ts                 identity (localStorage nsec), relays, publish/delete/subscribe/fetch, NIP-04, logs
     feed.ts                  live offer feed (replaceable semantics, NIP-09, NIP-40)
@@ -403,8 +435,9 @@ src/
     webrtc.ts                ICE gathering, media acquisition, ICE server parsing
     files.ts                 file names/sizes, binary chunk framing, shared-tree normalization
     localFs.ts               localStorage-backed virtual file system (folders, files, sharing, quota rollback)
-    app.ts                   shared controller (feed + active room/session + invites/public rooms)
-    api.ts                   window.NostrWebRTC facade (RoomHandle / SessionHandle / stores / messenger / fx)
+    app.ts                   shared controller (feed, active room/session, invites/public rooms, call mode state +
+                             incoming call watcher, call signals, timeouts)
+    api.ts                   window.NostrWebRTC facade (RoomHandle / SessionHandle / stores / messenger / calls / fx)
     timings.ts, types.ts, ui.ts, emitter.ts
 scripts/dev-relay.mjs        local relay + HTTP inspection endpoints
 tests/unit, tests/e2e        Vitest + Playwright suites
@@ -441,6 +474,12 @@ tests/unit, tests/e2e        Vitest + Playwright suites
 - **Messenger privacy:** NIP-04 encrypts DM content between the two keys but leaves sender/recipient pubkeys,
   hashtag, timestamps and ciphertext lengths visible to relays, and provides no forward secrecy. Room invitation
   passwords and titles are protected only by that DM encryption; do not reuse the generated password elsewhere.
+- **Call mode:** the caller's tab hosts the private single-slot room, so both sides must stay online for the call to
+  connect (the callee's incoming call screen appears automatically only while their app is open and the invite is
+  fresh within `callRingTimeoutMs`; offline users see the encrypted call-invite card in Messenger when they return).
+  Call invites/responses and `call-signal` control messages are NIP-04 DMs, so metadata remains visible to relays like
+  other DMs/private offers. If a recipient is busy (active call/room/session), the client replies `busy` without opening
+  the incoming call screen. Call rooms are hidden from WebRTC rooms/API just like other private rooms.
 - **Public seller rooms:** the host must keep the hosting tab open. Store-linked public room offers carry the
   store name, title, mode/caps and `storeId` in plaintext by design (even when the catalog itself is encrypted).
   Private room invitations require the seller's host tab to remain online while the buyer joins; if the host closes
