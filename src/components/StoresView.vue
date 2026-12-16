@@ -27,6 +27,7 @@ import {
 } from '@lucide/vue'
 import BaseModal from './BaseModal.vue'
 import JoinModal from './JoinModal.vue'
+import EscrowPanel from './EscrowPanel.vue'
 import StoreEditorModal from './StoreEditorModal.vue'
 import { app } from '../lib/app'
 import { storeService, type OrderRecord, type StoreSummary } from '../lib/storeService'
@@ -136,6 +137,8 @@ const orderRows = computed(() => {
       productName: product?.name ?? 'Product',
       price: product?.price ?? null,
       currency: product?.currency ?? null,
+      paymentMethod: payload?.payment.method,
+      paymentValue: payload?.payment.value,
       image: product?.images[0] ? storeService.imageFor(order.storePubkey, product.images[0].id) ?? '' : '',
     }
   })
@@ -542,31 +545,47 @@ onMounted(() => {
             <div class="orders-head">
               <div>
                 <h3><Package :size="17" /> Buyer orders ({{ orderRows.length }})</h3>
-                <p>Buyers lock products here, then pay you directly in BTC. Message each buyer on Nostr to confirm.</p>
+                <p>
+                  Buyers can pay with self-custodial 2-of-2 escrow or direct BTC, then confirm delivery through Nostr
+                  messages. Message each buyer to coordinate.
+                </p>
               </div>
             </div>
             <div class="order-list">
-              <div v-for="row in orderRows" :key="row.order.address" class="order-row" :data-order-id="row.order.orderId">
-                <div v-if="row.image" class="order-thumb"><img :src="row.image" alt="" /></div>
-                <span class="badge" :class="row.order.status === 'paid' ? 'badge-green' : 'badge-amber'">
-                  <component :is="row.order.status === 'paid' ? CircleCheck : LockKeyhole" :size="12" />
-                  {{ row.order.status === 'paid' ? 'Paid' : 'Locked' }}
-                </span>
-                <div class="order-main">
-                  <strong>{{ row.productName }}</strong>
-                  <span>{{ row.order.buyerName }} · {{ shortNpub(row.order.buyerNpub, 12, 5) }}</span>
+              <div v-for="row in orderRows" :key="row.order.address" class="order-card">
+                <div class="order-row" :data-order-id="row.order.orderId">
+                  <div v-if="row.image" class="order-thumb"><img :src="row.image" alt="" /></div>
+                  <span class="badge" :class="row.order.status === 'paid' ? 'badge-green' : 'badge-amber'">
+                    <component :is="row.order.status === 'paid' ? CircleCheck : LockKeyhole" :size="12" />
+                    {{ row.order.status === 'paid' ? 'Paid' : 'Locked' }}
+                  </span>
+                  <div class="order-main">
+                    <strong>{{ row.productName }}</strong>
+                    <span>{{ row.order.buyerName }} · {{ shortNpub(row.order.buyerNpub, 12, 5) }}</span>
+                  </div>
+                  <div v-if="row.price !== null && row.currency" class="order-price">
+                    <span>{{ formatFiat(row.price, row.currency as FiatCurrency) }}</span>
+                    <span class="mono">≈ {{ formatBtc(row.price, row.currency as FiatCurrency) }}</span>
+                  </div>
+                  <button
+                    type="button"
+                    class="btn btn-outline btn-sm message-buyer-btn"
+                    @click="messageBuyer(row.order)"
+                  >
+                    <MessageSquare :size="14" /> Message buyer
+                  </button>
                 </div>
-                <div v-if="row.price !== null && row.currency" class="order-price">
-                  <span>{{ formatFiat(row.price, row.currency as FiatCurrency) }}</span>
-                  <span class="mono">≈ {{ formatBtc(row.price, row.currency as FiatCurrency) }}</span>
-                </div>
-                <button
-                  type="button"
-                  class="btn btn-outline btn-sm message-buyer-btn"
-                  @click="messageBuyer(row.order)"
-                >
-                  <MessageSquare :size="14" /> Message buyer
-                </button>
+                <EscrowPanel
+                  :order-id="row.order.orderId"
+                  :buyer-pubkey="row.order.buyerPubkey"
+                  :seller-pubkey="row.order.storePubkey"
+                  :order-status="row.order.status"
+                  :product-name="row.productName"
+                  :price="row.price"
+                  :currency="row.currency"
+                  :store-payment-method="row.paymentMethod"
+                  :store-payment-value="row.paymentValue"
+                />
               </div>
             </div>
           </div>
@@ -1470,6 +1489,11 @@ onMounted(() => {
   font-size: 12.5px;
 }
 .order-list {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.order-card {
   display: flex;
   flex-direction: column;
   gap: 8px;

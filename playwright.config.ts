@@ -40,7 +40,7 @@ export default defineConfig({
     {
       // Always start a fresh Vite dev server bound strictly to the test port so tests
       // never silently load another app that happened to pick the same port.
-      command: `npm run dev -- --port ${E2E_PORT} --strictPort`,
+      command: `npm run dev -- --port ${E2E_PORT} --strictPort --bypass-lock`,
       url: `http://127.0.0.1:${E2E_PORT}`,
       reuseExistingServer: false,
       timeout: 40_000,

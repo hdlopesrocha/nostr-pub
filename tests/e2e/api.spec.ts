@@ -29,6 +29,7 @@ test.describe('API & protocol page + window.NostrWebRTC', () => {
       'delete-event',
       'store-event',
       'store-order-event',
+      'escrow',
       'messenger-events',
       'invites',
       'calls',
@@ -48,6 +49,8 @@ test.describe('API & protocol page + window.NostrWebRTC', () => {
     await expect(page.locator('#kinds')).toContainText('30070')
     await expect(page.locator('#kinds')).toContainText('30071')
     await expect(page.locator('#kinds')).toContainText('30072')
+    await expect(page.locator('#kinds')).toContainText('30073')
+    await expect(page.locator('#kinds')).toContainText('1074')
     await expect(page.locator('#kinds')).toContainText('NIP-02')
     await expect(page.locator('#kinds')).toContainText('NIP-04')
     await expect(page.locator('#store-event')).toContainText('30070')
@@ -55,7 +58,16 @@ test.describe('API & protocol page + window.NostrWebRTC', () => {
     await expect(page.locator('#store-event')).toContainText('AES-256-GCM')
     await expect(page.locator('#store-order-event')).toContainText('30072')
     await expect(page.locator('#store-order-event')).toContainText('Lock to buy')
+    await expect(page.locator('#store-order-event')).toContainText('self escrow')
+    await expect(page.locator('#escrow')).toContainText('2-of-2')
+    await expect(page.locator('#escrow')).toContainText('P2WSH')
+    await expect(page.locator('#escrow')).toContainText('OP_CHECKMULTISIG')
+    await expect(page.locator('#escrow')).toContainText('kind 30073')
+    await expect(page.locator('#escrow')).toContainText('escrow-request')
+    await expect(page.locator('#escrow')).toContainText('PSBT')
+    await expect(page.locator('#escrow')).toContainText('no arbitrator')
     await expect(page.locator('#messenger-events')).toContainText('NIP-04')
+    await expect(page.locator('#messenger-events')).toContainText('escrow-request')
     await expect(page.locator('#messenger-events')).toContainText('kind 3')
     await expect(page.locator('#invites')).toContainText('room-invite')
     await expect(page.locator('#invites')).toContainText('store-room')
@@ -73,6 +85,9 @@ test.describe('API & protocol page + window.NostrWebRTC', () => {
     await expect(page.locator('#api')).toContainText('messenger.inviteToRoom')
     await expect(page.locator('#api')).toContainText('stores.publishPublicRoom')
     await expect(page.locator('#api')).toContainText('calls.start')
+    await expect(page.locator('#api')).toContainText('escrow.request')
+    await expect(page.locator('#api')).toContainText('escrow.finalizeRelease')
+    await expect(page.locator('#api')).toContainText('2-of-2 P2WSH')
     await expect(page.locator('#encryption')).toContainText('AES-256-GCM')
     await expect(page.locator('#encryption')).toContainText('PBKDF2')
     await expect(page.locator('#media')).toContainText('File sharing: list first, transfer on request')
@@ -118,6 +133,8 @@ test.describe('API & protocol page + window.NostrWebRTC', () => {
       STORE_ORDER: 30072,
       CONTACTS: 3,
       DM: 4,
+      ESCROW_CONTRACT: 30073,
+      ESCROW_ACTION: 1074,
     })
 
     await page.locator('.console-btn', { hasText: 'room.current()' }).click()
@@ -145,6 +162,9 @@ test.describe('API & protocol page + window.NostrWebRTC', () => {
 
     await page.locator('.console-btn', { hasText: 'calls.current()' }).click()
     expect(await out.innerText()).toContain('No active call')
+
+    await page.locator('.console-btn', { hasText: 'escrow.records()' }).click()
+    expect(JSON.parse(await out.innerText())).toEqual([])
 
     // Creating a room through the API while on the docs page updates the console.
     const created = await page.evaluate(async () => {

@@ -26,6 +26,11 @@ import {
   type ContactInput,
   type RoomInvite,
 } from './messengerProtocol'
+import {
+  normalizeEscrowRequestPayload,
+  serializeEscrowRequest,
+  type EscrowRequestPayload,
+} from './escrowProtocol'
 import { describeError } from './ui'
 
 export interface ContactRecord {
@@ -69,6 +74,16 @@ export interface CallSignalRecord {
   ts: number
 }
 
+/** Encrypted self-escrow request DM (kept out of the visible DM thread). */
+export interface EscrowRequestRecord {
+  id: string
+  peerPubkey: string
+  peerNpub: string
+  fromMe: boolean
+  request: EscrowRequestPayload
+  ts: number
+}
+
 export function contactsStorageKey(pubkey: string): string {
   return `nw.v1.contacts.${pubkey}`
 }
@@ -107,12 +122,14 @@ export class MessengerService {
   readonly contacts = ref<ContactRecord[]>([])
   readonly messages = ref<MessengerMessage[]>([])
   readonly callSignals = ref<CallSignalRecord[]>([])
+  readonly escrowRequests = ref<EscrowRequestRecord[]>([])
   readonly readAt = reactive<Record<string, number>>({})
   readonly loading = ref(true)
 
   private readonly nostr: NostrService
   private messageMap = new Map<string, MessengerMessage>()
   private callSignalMap = new Map<string, CallSignalRecord>()
+  private escrowRequestMap = new Map<string, EscrowRequestRecord>()
   private contactsUpdatedAt = 0
   private lastContactEventSec = 0
   private unsub: (() => void) | null = null
@@ -190,6 +207,8 @@ export class MessengerService {
     this.messages.value = []
     this.callSignalMap.clear()
     this.callSignals.value = []
+    this.escrowRequestMap.clear()
+    this.escrowRequests.value = []
   }
 
   private resubscribe(): void {
@@ -277,6 +296,20 @@ export class MessengerService {
       this.publishCallSignals()
       return
     }
+    if (content.kind === 'escrow-request') {
+      if (this.escrowRequestMap.has(event.id)) return
+      const record: EscrowRequestRecord = {
+        id: event.id,
+        peerPubkey: peer,
+        peerNpub: contactNpub(peer),
+        fromMe,
+        request: content.request,
+        ts: event.created_at * 1000,
+      }
+      this.escrowRequestMap.set(event.id, record)
+      this.publishEscrowRequests()
+      return
+    }
     const existing = this.messageMap.get(event.id)
     if (existing && existing.status === 'sent') return
     const message: MessengerMessage = {
@@ -305,6 +338,12 @@ export class MessengerService {
 
   private publishCallSignals(): void {
     this.callSignals.value = [...this.callSignalMap.values()].sort(
+      (a, b) => a.ts - b.ts || a.id.localeCompare(b.id),
+    )
+  }
+
+  private publishEscrowRequests(): void {
+    this.escrowRequests.value = [...this.escrowRequestMap.values()].sort(
       (a, b) => a.ts - b.ts || a.id.localeCompare(b.id),
     )
   }
@@ -537,6 +576,33 @@ export class MessengerService {
     this.publishCallSignals()
     const { ok } = await this.nostr.publishSigned(event, `call-signal→${peer.slice(0, 8)}…`)
     if (ok === 0) throw new Error('No relay accepted the call signal — check Settings → Relays')
+    return record
+  }
+
+  /** Send an encrypted self-escrow request DM (buyer -> seller). */
+  async sendEscrowRequest(peerInput: string, requestInput: EscrowRequestPayload): Promise<EscrowRequestRecord> {
+    const me = this.nostr.pubkey.value
+    if (!me) throw new Error('No Nostr identity available')
+    const peer = normalizePubkeyInput(peerInput)
+    if (!peer) throw new Error('Enter a valid npub1… or hex public key for the recipient')
+    if (peer === me) throw new Error('You cannot send an escrow request to yourself')
+    const request = normalizeEscrowRequestPayload(requestInput)
+    const hashtag = this.hashtag || normalizeHashtag(this.nostr.hashtag.value)
+    const ciphertext = this.nostr.encryptDm(peer, serializeEscrowRequest(request))
+    const template = buildDmTemplate(ciphertext, { recipient: peer, hashtag })
+    const event = this.nostr.sign(template)
+    const record: EscrowRequestRecord = {
+      id: event.id,
+      peerPubkey: peer,
+      peerNpub: contactNpub(peer),
+      fromMe: true,
+      request,
+      ts: event.created_at * 1000,
+    }
+    this.escrowRequestMap.set(event.id, record)
+    this.publishEscrowRequests()
+    const { ok } = await this.nostr.publishSigned(event, `escrow-request→${peer.slice(0, 8)}…`)
+    if (ok === 0) throw new Error('No relay accepted the escrow request — check Settings → Relays')
     return record
   }
 

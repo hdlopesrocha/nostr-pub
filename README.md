@@ -3,8 +3,9 @@
 Serverless WebRTC rooms, a Nostr marketplace and an encrypted messenger — built with **Vue 3 + Vite + TypeScript**
 and [`nostr-tools`](https://github.com/nbd-wtf/nostr-tools). No signaling server, no accounts, no payment processor:
 the client that creates a room **becomes the room's server**, stores and orders live on Nostr relays, buyers lock
-products in a cart and settle payment directly in BTC with the seller, private room invitations travel as NIP-04
-encrypted direct messages, and a 1:1 call mode rings an online Nostr contact with a dedicated call screen.
+products in a cart and settle payment directly in BTC with the seller, a complete self-custodial 2-of-2 Bitcoin escrow
+payment system coordinates checkout/release/refund over Nostr, private room invitations travel as NIP-04 encrypted direct
+messages, and a 1:1 call mode rings an online Nostr contact with a dedicated call screen.
 
 **Live demo:** <https://hdlopesrocha.github.io/nostr-webrtc/> (built to the `gh-pages` branch).
 
@@ -37,7 +38,21 @@ envelope, flow and the `window.NostrWebRTC` JavaScript API, plus a live console 
   status `locked`); the product appears in the **Cart** tab (with seller, price, BTC/sats approximation and BTC payment
   details), and in the seller's store view under buyer orders. Buyers mark items **paid** after sending BTC (republishing
   the order with status `paid`), can cancel locks / remove paid items (NIP-09 deletion), and **Message seller**;
-  sellers can **Message buyer**. Locking reserves a product — no payment happens in-app.
+  sellers can **Message buyer**. Locking reserves a product — no payment happens in-app; locked Cart orders can also
+  start the integrated **Pay with self escrow** workflow or settle directly and be marked paid.
+- **Complete self-custodial escrow payment system** — integrated into the Cart (buyer) and the seller's store Buyer
+  orders panel. Paying with self escrow creates a real native SegWit **2-of-2 P2WSH multisig Bitcoin address** from
+  per-order keys derived independently by buyer and seller (`OP_2 <buyer> <seller> OP_2 OP_CHECKMULTISIG`); there is no
+  platform custodian or third-party escrow agent — BTC moves only when **both** parties co-sign. The buyer sends an
+  encrypted `escrow-request` NIP-04 DM (buyer Bitcoin key + refund address); the seller publishes a kind-30073
+  `EscrowContract` with both keys, escrow address/script, payout/refund addresses, fiat + sats amount and fixed fee; the
+  buyer co-signs identical contract terms, sends BTC to the escrow address, and verifies the deposit through an
+  Esplora-compatible chain API (`?btcApi=` / localStorage override, default mempool.space) to publish a `funded` action.
+  The seller marks `delivered`; the buyer signs a `release-psbt`; the seller validates destination/amount/fee, co-signs,
+  finalizes, broadcasts and publishes `released` (the buyer's Cart order automatically becomes `paid` with the tx proof).
+  A symmetrical `refund-psbt` → `refunded` flow returns BTC to the buyer only after both co-sign; unfunded escrows can be
+  cancelled and funded ones flagged `disputed`. All coordination uses Nostr encrypted DMs + public contracts/actions
+  (kinds 30073 and 1074), validated by a deterministic state fold with strict actor/role rules.
 - **Nostr Messenger tab** — a complete messenger UI on standard Nostr: NIP-02 kind-3 **contacts** (add by npub/hex,
   optional name, synced via kind-3 and cached locally) and NIP-04 **kind-4 encrypted DMs** (conversations, threads,
   unread badges, sent/sending/failed status). Messages are encrypted between the two identities; relays only store
@@ -151,7 +166,9 @@ work on `http://localhost` / `https://` (WebCrypto and media devices require a s
 | `30071` | Store image | Parameterized replaceable (addressable), `d = imageId` | Seller | One compressed image data URL per event (`{v,type,imageId,mime,dataUrl}`), encrypted when the store is private; fetched on demand by author + `#d`; unreferenced images deleted |
 | `30072` | Order / lock | Parameterized replaceable (addressable), `d = orderId` | Buyer | Buyer-authored order `{orderId, storeId, storePubkey, productId, status: 'locked'|'paid', buyerName, timestamps}` with `p storePubkey` and `a 30070:...`; buyer replaces to mark paid, deletes to cancel/remove |
 | `3`     | Contacts | Replaceable (NIP-02), one per author | Identity owner | Contact list `p` tags (optional petname in 4th element) tagged with the app hashtag; synced on startup and cached locally |
-| `4`     | Direct message | Regular, stored (NIP-04) | Sender | `p` recipient + app hashtag + `nostr-dm`; content is NIP-04 AES-256-CBC ciphertext (`?iv=`) decrypting to text, a `RoomInvite` JSON object (optionally `purpose: 'call'` + `media: 'audio'|'video'`), or a `call-signal` (`declined`/`busy`/`cancelled`/`ended`) JSON object |
+| `4`     | Direct message | Regular, stored (NIP-04) | Sender | `p` recipient + app hashtag + `nostr-dm`; content is NIP-04 AES-256-CBC ciphertext (`?iv=`) decrypting to text, a `RoomInvite` JSON object (optionally `purpose: 'call'` + `media: 'audio'|'video'`), a `call-signal` (`declined`/`busy`/`cancelled`/`ended`) JSON object, or an `escrow-request` JSON object |
+| `30073` | Escrow contract | Parameterized replaceable (addressable), `d = orderId` | Buyer & seller | Both parties publish the identical 2-of-2 P2WSH multisig terms under their own pubkey; active only when both signed events match exactly. Contains both Bitcoin escrow keys, escrow address/witness script, refund/payout addresses, fiat + sats amount, fee and network; newer replaces that author's proposal |
+| `1074` | Escrow action | Regular, stored (immutable) | Buyer or seller | Signed JSON transition: `funded`, `delivered`, `release-psbt`, `released`, `refund-psbt`, `refunded`, `cancelled`, `disputed`. Tags `nostr-escrow` + `nostr-escrow-action`, `order <orderId>`, `p` buyer/seller; clients fold validated actions over the co-signed contract |
 
 Every event carries `["t", "<hashtag>"]` and a marker tag (`webrtc-offer`, `webrtc-answer`, `webrtc-signal`,
 `nostr-store`, `nostr-store-image`, `nostr-store-order`, `nostr-dm`; private variants add `webrtc-private` /
@@ -162,7 +179,10 @@ name and are **never shown in WebRTC rooms** (`offers.list()` / `offers.rooms()`
 still track private offers internally so invitations, call-mode rooms and known private room keys can resolve and join
 them. In call mode a `RoomInvite { purpose: 'call', media }` DM creates the incoming call screen for contacts who are
 online and free; encrypted `call-signal` DMs (`declined` / `busy` / `cancelled` / `ended`) synchronize decline, busy,
-cancel and hangup without appearing as chat messages.
+cancel and hangup without appearing as chat messages. For store payments, `escrow-request` DMs + co-signed kind-30073
+contracts and immutable kind-1074 actions coordinate self-custodial 2-of-2 Bitcoin escrow: funding verification, delivery,
+partial PSBT signing (`release-psbt` / `refund-psbt`), co-signature/broadcast (`released` / `refunded`), cancellation and
+dispute flags. The buyer's client automatically marks the order paid after a release is broadcast.
 
 ```
 Host (browser = server)                     Relays                              Guest
@@ -279,6 +299,17 @@ const call = await NostrWebRTC.calls.start('npub1…', { media: 'video' })   // 
 // Caller/recipient hang up: await NostrWebRTC.calls.hangup()
 console.log(call.phase, call.direction, call.invite?.purpose) // 'outgoing', 'outgoing', 'call'
 
+// Self escrow payments: 2-of-2 Bitcoin multisig coordinated over Nostr
+const orderId = order.orderId
+await NostrWebRTC.escrow.request(orderId, { refundAddress: NostrWebRTC.escrow.wallet().address })
+await NostrWebRTC.escrow.accept(orderId, { payoutAddress: 'bc1q…seller payout…' })  // seller publishes kind 30073
+await NostrWebRTC.escrow.sign(orderId)                                               // buyer co-signs identical terms
+await NostrWebRTC.escrow.confirmFunding(orderId)       // verifies esplora UTXO at escrow address, publishes funded
+await NostrWebRTC.escrow.markDelivered(orderId)         // seller marks delivered
+await NostrWebRTC.escrow.createRelease(orderId)         // buyer signs release PSBT paying seller
+await NostrWebRTC.escrow.finalizeRelease(orderId)       // seller co-signs, broadcasts, publishes released
+// Refund: await NostrWebRTC.escrow.requestRefund(orderId); await NostrWebRTC.escrow.finalizeRefund(orderId)
+
 // Seller public room under the store name (viewers join with stores.joinPublicRoom(address, options))
 const publicRoom = await NostrWebRTC.stores.publishPublicRoom(saved.address, { title: 'Alice Gadgets · Live' })
 ```
@@ -290,7 +321,11 @@ Also available: `identity.getPublicKey() / getNpub() / exportNsec() / importKey(
 removeOrder() / publicRoom() / publishPublicRoom() / joinPublicRoom()`, `messenger.contacts() / addContact() /
 removeContact() / conversations() / messages() / sendMessage() / sendInvite() / inviteToRoom() / acceptInvite() /
 generatePassword()`, `calls.current() / start(peer, options?) / accept(options?) / joinInvite(invite, options?) /
-decline() / hangup() / dismiss()`, and app events via `on(event, cb)` (including `'call'` with a call snapshot or null).
+decline() / hangup() / dismiss()`, `escrow.records() / get(orderId) / requests() / wallet(network?) /
+request(orderId, options?) / accept(orderId, options?) / sign(orderId) / confirmFunding(orderId) / markDelivered(orderId) /
+createRelease(orderId) / finalizeRelease(orderId) / requestRefund(orderId) / finalizeRefund(orderId) /
+cancel(orderId, reason?) / dispute(orderId, reason?)`, and app events via `on(event, cb)` (including `'call'` with a
+call snapshot or null).
 `offers.list()` / `offers.rooms()` list public rooms only;
 private rooms are hidden and joined through an invitation (`acceptInvite`) or `joinRoom(privateRoomKey, { password })`.
 Room handles expose `addFiles / createFolder / renameNode / moveNode / deleteNode / setNodeShared / setAllShared`;
@@ -329,6 +364,9 @@ Defaults: `renewMs=45000`, `offerTtl=150` (seconds), `answerTtl=120` (seconds), 
 `renegMs=10000`, `fileChunkMs=0` (delay between file chunks, useful to demo progress/cancel), `collisionMs=400`
 (host grace period before starting ICE/DTLS on a consumed slot so a rejected guest can close its competing attempt),
 `callRingMs=45000` (how long a call rings before timing out; also the freshness window for incoming call screens).
+Self-escrow network configuration: by default the app uses Bitcoin mainnet and mempool.space's Esplora API. Override with
+`?btcApi=http://127.0.0.1:3000/api&btcNetwork=testnet` or persist `nw.v1.escrow.api` / `nw.v1.escrow.network` in
+localStorage. The dev/test suite mocks the Esplora endpoints with the `btcApi` query parameter.
 
 ## Testing
 
@@ -341,7 +379,11 @@ Defaults: `renewMs=45000`, `offerTtl=150` (seconds), `answerTtl=120` (seconds), 
   builders/parsers, order/lock templates and validation, storeId offer association, cart metadata persistence) and
   messenger protocol (`messenger.test.ts`: strong password generation, kind-3 contact list build/parse/validation,
   NIP-04 DM template/peer resolution/encryption roundtrip, RoomInvite normalize/serialize/parse and validation,
-  call-invite purpose/media fields and encrypted call-signal JSON codec/validation).
+  call-invite purpose/media fields and encrypted call-signal JSON codec/validation). The escrow suite
+  (`escrow.test.ts`) covers deterministic per-order Bitcoin key/wallet derivation, 2-of-2 P2WSH multisig address/script
+  derivation, PSBT creation/tamper rejection/co-signing/finalization for release and refund, Esplora UTXO/broadcast
+  adapters, escrow request/contract/action validation, co-sign term matching and the deterministic escrow state reducer
+  (accepted → funded → delivered → releasing → released, refunds, cancellation, disputes, invalid actors/transitions).
 - **E2E tests** (`tests/e2e`, Playwright + `/usr/bin/google-chrome` with fake media devices):
   - `smoke.spec.ts` — public duplex room: feed listing, join, two-way media, chat, cleanup, room close.
   - `rooms.spec.ts` — multi-guest redistribution with track toggles and chat forwarding; private room hidden from
@@ -372,6 +414,10 @@ Defaults: `renewMs=45000`, `offerTtl=150` (seconds), `answerTtl=120` (seconds), 
     tab, accept → both connected call screens with local + remote video tiles, hangup cleanup + encrypted `ended`
     signal, audio-call decline → caller ended screen / room deletion, and programmatic
     `calls.start / calls.accept / calls.hangup` via the JavaScript API.
+  - `escrow.spec.ts` — full self-escrow store payment flow with a mocked Esplora chain API: encrypted escrow request DM,
+    seller contract proposal + buyer co-sign of identical kind-30073 terms, UTXO funding verification, seller delivered,
+    buyer-signed release PSBT, seller co-sign/finalize/broadcast, encrypted/real action events, automatic Cart Paid move
+    with tx proof, and the API refund path (refund PSBT → counterparty-only co-sign/broadcast → refunded UI).
   - `marketplace-api.spec.ts` — programmatic `window.NostrWebRTC` coverage for `fx`, `stores.save/lock/cart/
     setOrderStatus/removeOrder/remove/unlock`, encrypted store rejection, `messenger.addContact/sendMessage/messages/
     inviteToRoom/acceptInvite/generatePassword`, and cleanup via the API.
@@ -408,6 +454,8 @@ src/
                              (generated strong password), invitation cards with join action
     CallView.vue             dedicated call screen: incoming/outgoing/connecting/connected/ended phases, media tiles,
                              mic/camera toggles, accept/decline/cancel/hangup and call timer
+    EscrowPanel.vue          self-escrow checkout/workflow panel (Cart + seller store orders): request, contract
+                             proposal/sign, fund verification, deliver, release/refund, dispute/cancel, tx proof
     CreateRoomModal.vue      mode, capabilities, pool size, private password
     JoinModal.vue            password unlock, name, initial media selection
     HostRoomView.vue         host workspace: stats, tiles, controls, guest list, chat
@@ -425,8 +473,14 @@ src/
     storeService.ts          store + order feed, image cache/fetch, drafts, private unlock, cart enrichment
     fx.ts                    EUR/USD/GBP/CHF → BTC rates (live + fallback), formatting, payment URIs
     images.ts                client-side image compression for store product photos
+    escrowBitcoin.ts         2-of-2 P2WSH multisig derivation, deterministic escrow keys/wallets, PSBT build/inspect/
+                             co-sign/finalize, Esplora UTXO + broadcast client
+    escrowProtocol.ts        kinds 30073/1074 escrow contract/action payloads, DM escrow-request codec, state reducer
+    escrowService.ts         relay subscription/indexing, request/accept/sign/funding/delivery/release/refund/cancel/
+                             dispute workflows, chain verification/broadcast, automatic order-paid sync
     messengerProtocol.ts     kind-3 contacts, kind-4 DM templates, strong passwords, RoomInvite + CallSignal codecs
     messengerService.ts      DM/contact subscriptions, NIP-04 encrypt/decrypt, unread/read state, invites + call signals
+                             + escrow-request DMs
     crypto.ts                PBKDF2 + AES-256-GCM envelope helpers
     nostr.ts                 identity (localStorage nsec), relays, publish/delete/subscribe/fetch, NIP-04, logs
     feed.ts                  live offer feed (replaceable semantics, NIP-09, NIP-40)
@@ -436,8 +490,9 @@ src/
     files.ts                 file names/sizes, binary chunk framing, shared-tree normalization
     localFs.ts               localStorage-backed virtual file system (folders, files, sharing, quota rollback)
     app.ts                   shared controller (feed, active room/session, invites/public rooms, call mode state +
-                             incoming call watcher, call signals, timeouts)
-    api.ts                   window.NostrWebRTC facade (RoomHandle / SessionHandle / stores / messenger / calls / fx)
+                             incoming call watcher, call signals, timeouts, starts store/messenger/escrow services)
+    api.ts                   window.NostrWebRTC facade (RoomHandle / SessionHandle / stores / messenger / calls /
+                             escrow / fx)
     timings.ts, types.ts, ui.ts, emitter.ts
 scripts/dev-relay.mjs        local relay + HTTP inspection endpoints
 tests/unit, tests/e2e        Vitest + Playwright suites
@@ -467,9 +522,10 @@ tests/unit, tests/e2e        Vitest + Playwright suites
 - **Marketplace privacy & trust:** public stores expose the catalog, prices, product images and BTC payment
   destination to anyone reading the hashtag; private stores encrypt the payload/images with the store password but
   still reveal author, store id, update timing and event sizes. Orders (`kind 30072`) are buyer-authored plaintext
-  reservations: anyone can name any store/product, there is no escrow/arbitration/settlement, and payment is strictly
-  wallet-to-wallet in BTC. Two buyers locking the same product concurrently can both publish orders; the UI disables
-  further locks while any order exists but there is no server arbiter. Treat the browser profile (localStorage drafts,
+  reservations: anyone can name any store/product, direct settlement has no arbitration/settlement (self escrow adds a
+  real 2-of-2 multisig but still has no arbitrator), and payment is in BTC. Two buyers locking the same product
+  concurrently can both publish orders; the UI disables further locks while any order exists but there is no server
+  arbiter. Treat the browser profile (localStorage drafts,
   cart metadata, contacts, read state, nsec) as the trust boundary.
 - **Messenger privacy:** NIP-04 encrypts DM content between the two keys but leaves sender/recipient pubkeys,
   hashtag, timestamps and ciphertext lengths visible to relays, and provides no forward secrecy. Room invitation
@@ -480,6 +536,17 @@ tests/unit, tests/e2e        Vitest + Playwright suites
   Call invites/responses and `call-signal` control messages are NIP-04 DMs, so metadata remains visible to relays like
   other DMs/private offers. If a recipient is busy (active call/room/session), the client replies `busy` without opening
   the incoming call screen. Call rooms are hidden from WebRTC rooms/API just like other private rooms.
+- **Self escrow (2-of-2 P2WSH multisig):** self-custodial means no platform custody, but it also means **no third-party
+  arbitrator, no timelock/CSV unilateral refund path, no Lightning hold invoices and no recovery** — release and refund
+  both require the buyer's and seller's signatures, so an unresponsive party or lost nsec/keys can leave funds locked.
+  Escrow Bitcoin keys and the default P2WPKH payout/refund wallet are deterministically derived from the Nostr secret
+  key + order id; anyone with the nsec can derive them, and users may instead supply custom external payout/refund
+  addresses. The default fee is a fixed 1,000 sats and outputs must stay above dust. Contract/action events (kinds 30073
+  and 1074) are public plaintext on relays (Bitcoin keys, addresses, amounts, product names); only the escrow request is
+  NIP-04 encrypted. The configured Esplora API sees queried addresses/UTXOs and broadcasts, and raw BTC transactions are
+  irreversible — verify contract terms, network, amount, fee and payout/refund addresses before funding and use testnet
+  for experiments (`?btcNetwork=testnet&btcApi=…`). Direct lock → pay → mark-paid settlement remains available, but only
+  self escrow provides on-chain 2-of-2 protection.
 - **Public seller rooms:** the host must keep the hosting tab open. Store-linked public room offers carry the
   store name, title, mode/caps and `storeId` in plaintext by design (even when the catalog itself is encrypted).
   Private room invitations require the seller's host tab to remain online while the buyer joins; if the host closes

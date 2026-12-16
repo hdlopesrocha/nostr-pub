@@ -6,6 +6,7 @@
 import type { Event, EventTemplate } from 'nostr-tools'
 import { nip19 } from 'nostr-tools'
 import { CLIENT_TAG, KINDS, ProtocolError, cleanText, normalizeHashtag, nowSec, tagValues } from './protocol'
+import { normalizeEscrowRequestPayload, type EscrowRequestPayload } from './escrowProtocol'
 
 export const MESSENGER_MARKERS = {
   DM: 'nostr-dm',
@@ -55,6 +56,7 @@ export type MessengerContent =
   | { kind: 'text'; text: string }
   | { kind: 'invite'; invite: RoomInvite }
   | { kind: 'call-signal'; signal: CallSignal }
+  | { kind: 'escrow-request'; request: EscrowRequestPayload }
 
 export interface ContactInput {
   pubkey: string
@@ -345,6 +347,9 @@ export function parseDmContent(plaintext: string): MessengerContent {
       }
       if (parsed && parsed.v === 1 && parsed.type === 'call-signal') {
         return { kind: 'call-signal', signal: normalizeCallSignal(parsed) }
+      }
+      if (parsed && parsed.v === 1 && parsed.type === 'escrow-request') {
+        return { kind: 'escrow-request', request: normalizeEscrowRequestPayload(parsed) }
       }
     } catch {
       /* ordinary text that starts with a brace */

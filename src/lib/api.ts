@@ -33,6 +33,16 @@ import {
   type RoomInvite,
 } from './messengerProtocol'
 import {
+  escrowService,
+  type AcceptEscrowOptions,
+  type EscrowContractRecord,
+  type RequestEscrowOptions,
+  type EscrowNetwork,
+  type EscrowWallet,
+} from './escrowService'
+import type { EscrowRequestRecord } from './messengerService'
+import type { EscrowActionRecordLike } from './escrowProtocol'
+import {
   btcAmount,
   formatBtc,
   formatFiat,
@@ -412,6 +422,66 @@ export interface CreateInviteApiOptions {
   password?: string
 }
 
+export function summarizeEscrowAction(record: EscrowActionRecordLike) {
+  const withEvent = record as EscrowActionRecordLike & { event?: { id?: string } }
+  return {
+    id: record.id,
+    eventId: withEvent.event?.id ?? record.id,
+    actorPubkey: record.actorPubkey,
+    action: record.payload.action,
+    data: { ...record.payload.data },
+    createdAt: record.payload.createdAt,
+    eventCreatedAt: record.eventCreatedAt,
+  }
+}
+
+export function summarizeEscrowRecord(record: EscrowContractRecord) {
+  const state = record.state
+  return {
+    orderId: record.orderId,
+    contract: record.contract ? JSON.parse(JSON.stringify(record.contract)) : null,
+    sellerSigned: record.sellerSigned,
+    buyerSigned: record.buyerSigned,
+    matched: record.matched,
+    sellerContractEventId: record.sellerContractEventId,
+    buyerContractEventId: record.buyerContractEventId,
+    status: state.status,
+    state: {
+      status: state.status,
+      matched: state.matched,
+      buyerSigned: state.buyerSigned,
+      sellerSigned: state.sellerSigned,
+      funded: state.funded,
+      delivered: state.delivered,
+      disputed: state.disputed,
+      released: state.released,
+      refunded: state.refunded,
+      cancelled: state.cancelled,
+      funding: state.funding ? summarizeEscrowAction(state.funding) : null,
+      delivery: state.delivery ? summarizeEscrowAction(state.delivery) : null,
+      releasePsbt: state.releasePsbt ? summarizeEscrowAction(state.releasePsbt) : null,
+      releasedAction: state.releasedAction ? summarizeEscrowAction(state.releasedAction) : null,
+      refundPsbt: state.refundPsbt ? summarizeEscrowAction(state.refundPsbt) : null,
+      refundedAction: state.refundedAction ? summarizeEscrowAction(state.refundedAction) : null,
+      cancelledAction: state.cancelledAction ? summarizeEscrowAction(state.cancelledAction) : null,
+      disputedAction: state.disputedAction ? summarizeEscrowAction(state.disputedAction) : null,
+    },
+    actions: record.actions.map(summarizeEscrowAction),
+    updatedAt: record.updatedAt,
+  }
+}
+
+export function summarizeEscrowRequest(record: EscrowRequestRecord) {
+  return {
+    id: record.id,
+    peerPubkey: record.peerPubkey,
+    peerNpub: record.peerNpub,
+    fromMe: record.fromMe,
+    request: JSON.parse(JSON.stringify(record.request)),
+    ts: record.ts,
+  }
+}
+
 function assertConfigEditable(): void {
   if (app.activeRoom.value || app.activeSession.value) {
     throw new Error('Leave your room or session before changing identity, relays or hashtag')
@@ -636,6 +706,53 @@ export const api = {
       options: { name?: string; tracks?: JoinOptions['tracks'] } = {},
     ): Promise<SessionHandle> => new SessionHandle(await app.acceptRoomInvite(invite, options)),
     generatePassword: (length?: number): string => generateStrongPassword(length),
+  },
+
+  /** Self-custodial 2-of-2 Bitcoin escrow integrated with store orders. */
+  escrow: {
+    /** All escrow contract/action records from relays. */
+    records: () => escrowService.records.value.map(summarizeEscrowRecord),
+    /** Escrow record for one order id, or null. */
+    get: (orderId: string) => {
+      const record = escrowService.recordFor(orderId)
+      return record ? summarizeEscrowRecord(record) : null
+    },
+    /** Encrypted escrow-request DM records (buyer outgoing and seller incoming). */
+    requests: () => messengerService.escrowRequests.value.map(summarizeEscrowRequest),
+    /** This identity's self-custodial Bitcoin payout/refund wallet (derived from its Nostr key). */
+    wallet: (network?: EscrowNetwork): EscrowWallet => escrowService.currentWallet(network),
+    /** Buyer starts escrow for a locked order by sending an encrypted escrow-request DM. */
+    request: async (orderId: string, options: RequestEscrowOptions = {}) =>
+      summarizeEscrowRequest(await escrowService.requestEscrow(orderId, options)),
+    /** Seller accepts the buyer's latest escrow request by publishing the 2-of-2 contract event. */
+    accept: async (orderId: string, options: AcceptEscrowOptions = {}) =>
+      summarizeEscrowRecord(await escrowService.acceptEscrowRequest(orderId, options)),
+    /** Buyer co-signs the seller-proposed contract with identical terms. */
+    sign: async (orderId: string) => summarizeEscrowRecord(await escrowService.signEscrowContract(orderId)),
+    /** Cancel an accepted but unfunded escrow (either party). */
+    cancel: async (orderId: string, reason?: string) =>
+      summarizeEscrowRecord(await escrowService.cancelEscrow(orderId, reason)),
+    /** Flag a funded escrow as disputed (self escrow has no arbitrator; both parties must agree). */
+    dispute: async (orderId: string, reason?: string) =>
+      summarizeEscrowRecord(await escrowService.disputeEscrow(orderId, reason)),
+    /** Buyer verifies the deposit via the Bitcoin API and publishes the funded action. */
+    confirmFunding: async (orderId: string) =>
+      summarizeEscrowRecord(await escrowService.confirmEscrowFunding(orderId)),
+    /** Seller marks a funded escrow order delivered. */
+    markDelivered: async (orderId: string) =>
+      summarizeEscrowRecord(await escrowService.markDelivered(orderId)),
+    /** Buyer signs a release PSBT paying the seller (requires delivered state). */
+    createRelease: async (orderId: string) =>
+      summarizeEscrowRecord(await escrowService.createReleasePsbt(orderId)),
+    /** Seller validates, co-signs, finalizes and broadcasts the release PSBT, publishing released. */
+    finalizeRelease: async (orderId: string) =>
+      summarizeEscrowRecord(await escrowService.finalizeRelease(orderId)),
+    /** Buyer or seller starts a refund PSBT back to the buyer's refund address. */
+    requestRefund: async (orderId: string) =>
+      summarizeEscrowRecord(await escrowService.requestRefund(orderId)),
+    /** Counterparty co-signs, finalizes and broadcasts the refund PSBT, publishing refunded. */
+    finalizeRefund: async (orderId: string) =>
+      summarizeEscrowRecord(await escrowService.finalizeRefund(orderId)),
   },
 
   /** 1:1 call mode: private WebRTC call + generated password delivered via encrypted Nostr DM. */

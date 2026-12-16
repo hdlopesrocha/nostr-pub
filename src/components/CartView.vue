@@ -15,6 +15,7 @@ import {
   Trash2,
   Wallet,
 } from '@lucide/vue'
+import EscrowPanel from './EscrowPanel.vue'
 import { storeService, type CartItem } from '../lib/storeService'
 import { formatBtc, formatFiat, formatSats } from '../lib/fx'
 import { messengerService } from '../lib/messengerService'
@@ -214,6 +215,18 @@ async function messageSeller(item: CartItem): Promise<void> {
                 </span>
               </div>
 
+              <EscrowPanel
+                :order-id="item.order.orderId"
+                :buyer-pubkey="item.order.buyerPubkey"
+                :seller-pubkey="item.order.storePubkey"
+                :order-status="item.order.status"
+                :product-name="item.productName"
+                :price="item.price"
+                :currency="item.currency"
+                :store-payment-method="item.payment?.method"
+                :store-payment-value="item.payment?.value"
+              />
+
               <div class="cart-actions">
                 <button
                   type="button"
@@ -294,13 +307,24 @@ async function messageSeller(item: CartItem): Promise<void> {
                 </button>
               </div>
 
+              <EscrowPanel
+                :order-id="item.order.orderId"
+                :buyer-pubkey="item.order.buyerPubkey"
+                :seller-pubkey="item.order.storePubkey"
+                :order-status="item.order.status"
+                :product-name="item.productName"
+                :price="item.price"
+                :currency="item.currency"
+                :store-payment-method="item.payment?.method"
+                :store-payment-value="item.payment?.value"
+              />
+
               <div class="cart-actions">
                 <button type="button" class="btn btn-outline btn-sm message-seller-btn" @click="messageSeller(item)">
                   <MessageSquare :size="14" /> Message seller
                 </button>
                 <button
-                  type="button"
-                  class="btn btn-danger btn-sm remove-paid-btn"
+                  type="button" class="btn btn-danger btn-sm remove-paid-btn"
                   :disabled="busyOrderId === item.order.orderId"
                   @click="removeFromCart(item)"
                 >

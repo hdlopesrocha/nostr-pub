@@ -15,6 +15,10 @@
   },
   "dependencies": {
     "@lucide/vue": "^1.93.0",
+    "@noble/curves": "^2.0.1",
+    "@noble/hashes": "^2.0.1",
+    "@scure/base": "^2.0.0",
+    "@scure/btc-signer": "^2.5.0",
     "nostr-tools": "^2.26.1",
     "vue": "^3.5.47"
   },

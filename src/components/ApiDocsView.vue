@@ -47,6 +47,7 @@ const toc = [
   { id: 'delete-event', label: 'Deletion · kind 5' },
   { id: 'store-event', label: 'Stores & images · 30070 / 30071' },
   { id: 'store-order-event', label: 'Orders & cart · kind 30072' },
+  { id: 'escrow', label: 'Self escrow payments' },
   { id: 'messenger-events', label: 'Contacts & DMs · kind 3 / 4' },
   { id: 'invites', label: 'Room invites & public rooms' },
   { id: 'calls', label: 'Call mode' },
@@ -193,6 +194,40 @@ await nw.stores.removeOrder(order.orderId)   // cancel lock or clear a completed
 // Seller public room under the seller/store name (public kind 30069 offers tagged with the store id)
 const room = await nw.stores.publishPublicRoom(saved.address, { title: 'Alice Gadgets · Live' })
 console.log(nw.stores.publicRoom(saved.address)?.hostName)   // 'Alice Gadgets'`
+
+const quickEscrow = `// Self-custodial 2-of-2 Bitcoin escrow payment for a locked store order (buyer + seller)
+const nw = window.NostrWebRTC
+const orderId = nw.stores.cart()[0].order.orderId
+console.log(nw.escrow.wallet())                 // { address, publicKey } derived from your Nostr key
+
+// 1) Buyer requests escrow via encrypted Nostr DM (buyer BTC key + refund address)
+await nw.escrow.request(orderId, { refundAddress: nw.escrow.wallet().address })
+
+// 2) Seller accepts: publishes kind-30073 EscrowContract with both BTC keys, a 2-of-2
+//    P2WSH multisig address/script, payout/refund addresses, amount & fee.
+//    Buyer co-signs identical contract terms (both signed events must match).
+await nw.escrow.accept(orderId, { payoutAddress: 'bc1q…seller payout…' })
+await nw.escrow.sign(orderId)
+
+// 3) Buyer sends BTC to contract.escrowAddress, then verifies the deposit
+//    through the configured Esplora API and publishes the funded action.
+const record = await nw.escrow.confirmFunding(orderId)
+console.log(record.status, record.contract?.amountSats, record.contract?.feeSats)
+
+// 4) Seller ships and marks delivered; buyer signs a release PSBT paying the seller.
+await nw.escrow.markDelivered(orderId)
+await nw.escrow.createRelease(orderId)           // buyer-signed release-psbt action
+
+// 5) Seller validates destination/amount/fee, co-signs, finalizes, broadcasts and
+//    publishes the released action with txid/txHex. Buyer's Cart order is marked paid.
+await nw.escrow.finalizeRelease(orderId)
+
+// Refund path (either party signs, counterparty co-signs & broadcasts):
+// await nw.escrow.requestRefund(orderId)
+// await nw.escrow.finalizeRefund(orderId)
+// Other APIs: escrow.records(), escrow.get(orderId), escrow.requests(),
+// escrow.cancel(orderId), escrow.dispute(orderId, reason).
+// Self escrow has no third-party arbitrator: release/refund need BOTH signatures.`
 
 const quickMessenger = `// NIP-04 direct messages, contacts and private WebRTC room invitations
 const nw = window.NostrWebRTC
@@ -478,6 +513,45 @@ type TrackInfo = {
   callId: string, roomId: string,
   status: 'declined' | 'busy' | 'cancelled' | 'ended',
   createdAt: number
+} | {
+  v: 1, type: 'escrow-request',    // buyer -> seller self-escrow request (hidden from thread)
+  orderId: string, storeId: string, storePubkey: string, storeName: string,
+  productId: string, productName: string,
+  buyerPubkey: string, buyerBtcPubkey: string, buyerRefundAddress: string,
+  network: 'mainnet' | 'testnet',
+  amountFiat: number, currency: 'EUR' | 'USD' | 'GBP' | 'CHF',
+  amountSats: number, feeSats: number, createdAt: number
+}
+
+// EscrowContractPayload — kind 30073 addressable, d = orderId. Buyer and seller each publish
+// an event with this exact content under their own pubkey; active when both match.
+{
+  v: 1, type: 'escrow-contract',
+  contractId: string, orderId: string,
+  storeId: string, storePubkey: string, storeName: string,
+  productId: string, productName: string,
+  buyerPubkey: string, sellerPubkey: string,
+  buyerBtcPubkey: string, sellerBtcPubkey: string,   // compressed 33-byte Bitcoin keys
+  buyerRefundAddress: string, sellerPayoutAddress: string,
+  escrowAddress: string, witnessScript: string,      // 2-of-2 P2WSH multisig + script hex
+  network: 'mainnet' | 'testnet',
+  amountFiat: number, currency: 'EUR' | 'USD' | 'GBP' | 'CHF',
+  amountSats: number, feeSats: number, createdAt: number
+}
+
+// EscrowActionPayload — kind 1074 regular event, signed by buyer or seller
+{
+  v: 1, type: 'escrow-action',
+  orderId: string, contractId: string, actorPubkey: string,
+  action: 'funded' | 'delivered' | 'release-psbt' | 'released'
+        | 'refund-psbt' | 'refunded' | 'cancelled' | 'disputed',
+  data: {
+    txid?: string, vout?: number, valueSats?: number,  // funded deposit UTXO
+    psbt?: string, feeSats?: number,                   // release-psbt / refund-psbt (base64 PSBT)
+    txHex?: string, psbtEventId?: string,              // released / refunded (raw tx + finalized PSBT id)
+    reason?: string                                    // cancelled / disputed
+  },
+  createdAt: number
 }
 
 // Optional offer extension: seller public room under a store
@@ -729,6 +803,7 @@ const queries: { key: string; label: string }[] = [
   { key: 'cart', label: 'stores.cart()' },
   { key: 'fx', label: 'fx.get()' },
   { key: 'calls', label: 'calls.current()' },
+  { key: 'escrow', label: 'escrow.records()' },
 ]
 
 function runQuery(key: string): void {
@@ -831,6 +906,23 @@ function runQuery(key: string): void {
         result =
           nw.calls.current() ??
           'No active call. Call calls.start(npub, { media: "video" }) to send a protected call invitation.'
+        break
+      case 'escrow':
+        result = nw.escrow.records().map((r) => ({
+          orderId: r.orderId,
+          status: r.status,
+          matched: r.matched,
+          contract: r.contract
+            ? {
+                escrowAddress: r.contract.escrowAddress,
+                network: r.contract.network,
+                amountSats: r.contract.amountSats,
+                feeSats: r.contract.feeSats,
+                currency: r.contract.currency,
+              }
+            : null,
+          actions: r.actions.map((a) => a.action),
+        }))
         break
     }
     consoleOut.value = JSON.stringify(result, null, 2)
@@ -998,6 +1090,7 @@ function onDocsClick(ev: MouseEvent): void {
           <CodeBlock :code="quickStore" language="js" title="Stores, images, BTC pricing, cart & seller public rooms" />
           <CodeBlock :code="quickMessenger" language="js" title="Messenger — contacts, NIP-04 DMs & private room invitations" />
           <CodeBlock :code="quickCalls" language="js" title="Call mode — call a Nostr contact & incoming call screen" />
+          <CodeBlock :code="quickEscrow" language="js" title="Self escrow — 2-of-2 multisig payment workflow for a store order" />
           <div class="callout">
             <Info :size="16" />
             <span>
@@ -1024,7 +1117,7 @@ function onDocsClick(ev: MouseEvent): void {
               </thead>
               <tbody>
                 <tr><td><code>version</code>, <code>protocol</code>, <code>protocolVersion</code></td><td>App version, protocol id <code>"nostr-webrtc/1"</code> and numeric version <code>1</code>.</td></tr>
-                <tr><td><code>kinds</code></td><td><code>{ OFFER: 30069, ANSWER: 1069, SIGNAL: 20069, DELETE: 5, STORE: 30070, STORE_IMAGE: 30071, STORE_ORDER: 30072, CONTACTS: 3, DM: 4 }</code>.</td></tr>
+                <tr><td><code>kinds</code></td><td><code>{ OFFER: 30069, ANSWER: 1069, SIGNAL: 20069, DELETE: 5, STORE: 30070, STORE_IMAGE: 30071, STORE_ORDER: 30072, CONTACTS: 3, DM: 4, ESCROW_CONTRACT: 30073, ESCROW_ACTION: 1074 }</code>.</td></tr>
                 <tr><td><code>identity.getPublicKey()</code></td><td>Hex public key of the local identity.</td></tr>
                 <tr><td><code>identity.getNpub()</code></td><td>Bech32 <code>npub1…</code> of the local identity.</td></tr>
                 <tr><td><code>identity.exportNsec()</code></td><td>Returns the local secret key as <code>nsec1…</code>.</td></tr>
@@ -1146,6 +1239,30 @@ function onDocsClick(ev: MouseEvent): void {
               </tbody>
             </table>
           </div>
+
+          <h3>Self-escrow payment API</h3>
+          <div class="table-wrap">
+            <table class="api-table">
+              <thead>
+                <tr><th>Member</th><th>Description</th></tr>
+              </thead>
+              <tbody>
+                <tr><td><code>escrow.records()</code> / <code>escrow.get(orderId)</code></td><td>Escrow records from relays: <code>{ orderId, contract, sellerSigned, buyerSigned, matched, status, state, actions, updatedAt }</code>. <code>state</code> exposes the derived phase (<code>proposed</code>, <code>accepted</code>, <code>funded</code>, <code>delivered</code>, <code>releasing</code>, <code>released</code>, <code>refund_pending</code>, <code>refunded</code>, <code>cancelled</code>, <code>disputed</code>), funding/delivery/PSBT/release/refund action records and terminal flags.</td></tr>
+                <tr><td><code>escrow.requests()</code></td><td>Encrypted escrow-request DM records: <code>{ id, peerPubkey, peerNpub, fromMe, request, ts }</code> with the buyer's Bitcoin escrow public key, refund address, order/product snapshot, amount in fiat/sats, fee and network.</td></tr>
+                <tr><td><code>escrow.wallet(network?)</code></td><td>This identity's deterministic self-custodial Bitcoin wallet <code>{ address, publicKey }</code> derived from the Nostr secret key (default refund/payout address; network <code>'mainnet'</code> or <code>'testnet'</code>).</td></tr>
+                <tr><td><code>escrow.request(orderId, options?)</code></td><td>Buyer starts self escrow for a locked order by sending an encrypted NIP-04 <code>escrow-request</code> DM. Options: <code>{ refundAddress?, feeSats?, network? }</code>. Resolves with the request record.</td></tr>
+                <tr><td><code>escrow.accept(orderId, options?)</code></td><td>Seller accepts the buyer's incoming request by publishing its kind-30073 EscrowContract event (complete 2-of-2 P2WSH terms). Options: <code>{ payoutAddress? }</code>; defaults to the store BTC address or this identity's derived wallet.</td></tr>
+                <tr><td><code>escrow.sign(orderId)</code></td><td>Buyer co-signs the seller-proposed contract by publishing the identical kind-30073 content under the buyer pubkey. Contract becomes active (<code>matched: true</code>) only when both signed events exist and terms match.</td></tr>
+                <tr><td><code>escrow.confirmFunding(orderId)</code></td><td>Buyer queries the configured Esplora API for UTXOs at the escrow address, selects a deposit covering <code>amountSats</code>, and publishes the <code>funded</code> action with the deposit txid/vout/value. Rejects when no deposit is visible.</td></tr>
+                <tr><td><code>escrow.markDelivered(orderId)</code></td><td>Seller marks a funded escrow order delivered (publishes <code>delivered</code> action).</td></tr>
+                <tr><td><code>escrow.createRelease(orderId)</code></td><td>Buyer confirms delivery and publishes a buyer-signed <code>release-psbt</code> action paying the seller's payout address (escrow amount minus <code>feeSats</code>). Requires delivered state.</td></tr>
+                <tr><td><code>escrow.finalizeRelease(orderId)</code></td><td>Seller validates the buyer PSBT (single expected input/2-of-2 witness script, single output to seller payout address, exact agreed fee), co-signs with the seller's derived key, finalizes, broadcasts the raw tx via the chain API, and publishes the <code>released</code> action with <code>txid</code>/<code>txHex</code>.</td></tr>
+                <tr><td><code>escrow.requestRefund(orderId)</code></td><td>Either party starts a refund PSBT paying the buyer's refund address with the same contract fee, signs it partially and publishes <code>refund-psbt</code>.</td></tr>
+                <tr><td><code>escrow.finalizeRefund(orderId)</code></td><td>The counterparty (not the initiator) validates the refund PSBT, co-signs, finalizes, broadcasts it via the chain API and publishes <code>refunded</code>.</td></tr>
+                <tr><td><code>escrow.cancel(orderId, reason?)</code> / <code>escrow.dispute(orderId, reason?)</code></td><td>Cancel a co-signed but unfunded escrow (either party), or flag a funded escrow as disputed (self escrow has no arbitrator; release/refund still require both signatures).</td></tr>
+              </tbody>
+            </table>
+          </div>
         </section>
 
         <!-- ============================ LIVE CONSOLE ============================ -->
@@ -1197,10 +1314,12 @@ function onDocsClick(ev: MouseEvent): void {
         <section id="kinds" class="doc-section">
           <h2><FileCode2 :size="20" /> Event kinds</h2>
           <p>
-            Nine event kinds are used. Kinds are chosen in ranges defined by NIP-01 / NIP-16 so relay behavior is
-            standard: addressable offers, stores, product images and orders live in the 30000 range; regular answers and
-            encrypted direct messages in the 1000s / kind 4; ephemeral signals in the 20000 range; contacts use
-            NIP-02 kind 3; and deletions use the universal kind 5.
+            Eleven event kinds are used. Kinds are chosen in ranges defined by NIP-01 / NIP-16 so relay behavior is
+            standard: addressable offers, stores, product images, orders and escrow contracts live in the 30000 range;
+            regular answers, escrow actions and encrypted direct messages in the 1000s / kind 4; ephemeral signals in the
+            20000 range; contacts use NIP-02 kind 3; and deletions use the universal kind 5. Escrow actions use regular
+            kind <code class="inline-code">1074</code> (not 30074) so multiple immutable actions per author are stored
+            rather than replaced.
           </p>
           <div class="table-wrap">
             <table class="api-table">
@@ -1258,6 +1377,20 @@ function onDocsClick(ev: MouseEvent): void {
                   <td>Plaintext JSON written by the buyer. Existence with status <code>locked</code>/<code>paid</code> reserves a product; status updates replace the event; buyer deletes it to cancel/clear. Nobody else can modify or delete it.</td>
                 </tr>
                 <tr>
+                  <td><code>30073</code></td>
+                  <td><strong>Escrow contract</strong></td>
+                  <td>Parameterized replaceable (addressable), <code>d = orderId</code>; buyer and seller each publish an event under their own pubkey with identical content.</td>
+                  <td>Buyer &amp; seller</td>
+                  <td>Complete 2-of-2 P2WSH multisig terms: both Bitcoin escrow keys, escrow address/witness script, refund/payout addresses, fiat + sats amount, fee and network. A contract is active only when both signed events exist and normalized terms match exactly; re-publishing replaces that author's proposal.</td>
+                </tr>
+                <tr>
+                  <td><code>1074</code></td>
+                  <td><strong>Escrow action</strong></td>
+                  <td>Regular, stored (immutable).</td>
+                  <td>Buyer or seller</td>
+                  <td>Signed JSON state transition: <code>funded</code>, <code>delivered</code>, <code>release-psbt</code>, <code>released</code>, <code>refund-psbt</code>, <code>refunded</code>, <code>cancelled</code>, <code>disputed</code>. Clients fold validated actions over the co-signed contract with strict actor/state rules; invalid actions are ignored.</td>
+                </tr>
+                <tr>
                   <td><code>3</code></td>
                   <td><strong>Contacts</strong></td>
                   <td>Replaceable (NIP-02), one per author pubkey.</td>
@@ -1269,7 +1402,7 @@ function onDocsClick(ev: MouseEvent): void {
                   <td><strong>Direct message</strong></td>
                   <td>Regular, stored (NIP-04).</td>
                   <td>Sender</td>
-                  <td><code>p</code> tags the recipient; <code>content</code> is NIP-04 encrypted (<code>AES-256-CBC</code> + <code>?iv=</code>) and decrypts to text, a <code>RoomInvite</code> JSON (optionally <code>purpose:'call'</code> / <code>media</code>) or a <code>call-signal</code> JSON. Tagged with the app hashtag and <code>nostr-dm</code>.</td>
+                  <td><code>p</code> tags the recipient; <code>content</code> is NIP-04 encrypted (<code>AES-256-CBC</code> + <code>?iv=</code>) and decrypts to text, a <code>RoomInvite</code> JSON (optionally <code>purpose:'call'</code> / <code>media</code>), a <code>call-signal</code> JSON or an <code>escrow-request</code> JSON. Tagged with the app hashtag and <code>nostr-dm</code>.</td>
                 </tr>
               </tbody>
             </table>
@@ -1560,10 +1693,12 @@ function onDocsClick(ev: MouseEvent): void {
             publishes a buyer-authored addressable order event (<code class="inline-code">kind 30072</code>,
             <code class="inline-code">d = orderId</code>) with status <code class="inline-code">locked</code>. The
             product is now reserved and appears in the buyer's <strong>Cart</strong> tab and in the seller's store
-            orders. <strong>No payment happens in the app and no funds are ever held</strong>: the buyer pays the seller
-            directly in BTC to the store's wallet address or LNURL, then marks the order as
-            <code class="inline-code">paid</code> (a newer replacement at the same address). Delivery/confirmation is
-            arranged through encrypted Nostr messages.
+            orders. From the Cart the buyer can either start the integrated <strong>self-custodial 2-of-2 Bitcoin
+            escrow</strong> payment workflow (see <a href="#escrow" class="text-link">Self escrow payments</a>), or
+            settle directly in BTC to the store's wallet address/LNURL and mark the order
+            <code class="inline-code">paid</code> (a newer replacement at the same address). The app is never a
+            custodian: escrow funds sit in a P2WSH multisig address controlled by keys derived on the buyer's and
+            seller's devices, and delivery/confirmation is arranged through encrypted Nostr messages.
           </p>
           <CodeBlock :code="orderEventSample" language="json" title="Order / lock event — kind 30072" />
           <div class="table-wrap">
@@ -1586,8 +1721,16 @@ function onDocsClick(ev: MouseEvent): void {
               <strong>Locking is first-claim reservation, not a payment.</strong> The UI disables further locks while
               an order exists for that product (preferring your own order, otherwise the earliest visible lock). Two
               buyers publishing locks at nearly the same time can both create events; the UI shows a product as locked
-              while any order references it, and buyers/sellers resolve conflicts via messages. There is no on-chain or
-              Lightning escrow, custody or automatic settlement.
+              while any order references it, and buyers/sellers resolve conflicts via messages. Direct settlement has
+              no platform custody; self-escrow adds an on-chain 2-of-2 multisig that requires both parties' signatures
+              to release or refund.
+            </li>
+            <li>
+              <strong>Self-escrow integration.</strong> Locked orders expose <strong>Pay with self escrow</strong> in
+              the Cart; the seller sees the incoming encrypted request in the store's Buyer orders panel. Escrow
+              contract/action events are public Nostr records (kinds 30073 / 1074) so both sides derive the same state
+              from relays; once escrow release is broadcast, the buyer's client automatically marks the order
+              <code class="inline-code">paid</code> and it moves to the Cart's Paid section.
             </li>
             <li>
               <strong>Cart states.</strong> The Cart tab reads your own orders from the feed and decrypts each order's
@@ -1608,6 +1751,179 @@ function onDocsClick(ev: MouseEvent): void {
               private store (those stay encrypted inside the store event).
             </li>
           </ul>
+        </section>
+
+        <!-- ============================ SELF ESCROW ============================ -->
+        <section id="escrow" class="doc-section">
+          <h2><Bitcoin :size="20" /> Self escrow payments — 2-of-2 Bitcoin multisig over Nostr</h2>
+          <p>
+            The store integrates a complete, <strong>self-custodial escrow payment system</strong> directly into the
+            Cart and the seller's store orders. Paying with self escrow creates a real native SegWit
+            <strong>P2WSH 2-of-2 multisignature Bitcoin address</strong> whose witness script is
+            <code class="inline-code">OP_2 &lt;buyerBitcoinKey&gt; &lt;sellerBitcoinKey&gt; OP_2 OP_CHECKMULTISIG</code>.
+            There is no platform custodian and no third-party escrow agent: the buyer and seller each control one
+            Bitcoin key, so BTC can only move when both parties co-sign a release (to the seller) or refund (to the
+            buyer). All negotiation, contract co-signing, state transitions, PSBT exchange and proof are coordinated
+            through Nostr (encrypted NIP-04 DMs + public kind-30073/1074 events).
+          </p>
+          <CodeBlock :code="quickEscrow" language="js" title="Self escrow — complete payment workflow via window.NostrWebRTC" />
+
+          <h3>Cryptography &amp; keys</h3>
+          <ul class="doc-list">
+            <li>
+              <strong>Per-order escrow key.</strong> Each identity deterministically derives its Bitcoin escrow key for
+              an order from its Nostr secret key and the order id:
+              <code class="inline-code">seed = SHA-256("nostr-webrtc/escrow-key/v1|&lt;nsecHex&gt;|&lt;orderId&gt;")</code>,
+              reduced modulo the secp256k1 curve order. The compressed 33-byte public key is shared in the escrow
+              request/contract; the private key never leaves the browser. Keeping the Nostr nsec safe keeps escrow keys
+              recoverable.
+            </li>
+            <li>
+              <strong>Default self-custodial wallet.</strong> A second domain-separated derivation
+              (<code class="inline-code">"nostr-webrtc/escrow-wallet/v1|…"</code>) produces a P2WPKH Bitcoin address
+              used as the default buyer refund address and seller payout address. Both fields are editable when
+              starting/accepting escrow so users can supply external wallet addresses instead. The wallet helper is
+              exposed through <code class="inline-code">escrow.wallet(network?)</code>.
+            </li>
+            <li>
+              <strong>Escrow address &amp; witness script.</strong> Both parties compute
+              <code class="inline-code">p2wsh(p2ms(2, [buyerPubkey, sellerPubkey]))</code>; the contract stores the
+              Bech32 address, the exact witness script hex and the network (<code class="inline-code">mainnet</code> by
+              default, <code class="inline-code">testnet</code> via <code class="inline-code">?btcNetwork=testnet</code>
+              or localStorage <code class="inline-code">nw.v1.escrow.network</code>). Contract validation rejects any
+              address/script that does not match the party keys.
+            </li>
+            <li>
+              <strong>PSBT workflow (BIP-174).</strong> Release and refund transactions are built with
+              <code class="inline-code">@scure/btc-signer</code> spending exactly one escrow UTXO (the funded deposit)
+              to exactly one output (seller payout for release, buyer refund for refund) with the contract's fixed
+              <code class="inline-code">feeSats</code> (default 1,000 sats). The first party signs partially and
+              publishes the base64 PSBT; the counterparty validates input txid/vout/value, witness UTXO script,
+              witness script, single output destination and exact amount/fee before co-signing, finalizing, extracting
+              raw transaction hex and broadcasting it.
+            </li>
+          </ul>
+
+          <h3>Payment flow</h3>
+          <ol class="flow-steps">
+            <li>
+              <strong>Buyer requests escrow.</strong> In the Cart, a locked order shows <strong>Pay with self
+              escrow</strong>. The buyer enters (or keeps the derived) Bitcoin refund address and submits; the browser
+              computes the fiat→sats quote with current rates and sends an encrypted NIP-04 DM containing
+              <code class="inline-code">{ v:1, type:"escrow-request", orderId, storeId, product snapshot, buyerPubkey,
+              buyerBtcPubkey, buyerRefundAddress, network, amountFiat, currency, amountSats, feeSats, createdAt }</code>.
+              The request is hidden from the visible Messenger thread.
+            </li>
+            <li>
+              <strong>Seller proposes the contract.</strong> The seller's store detail Buyer orders panel shows the
+              incoming request and <strong>Accept self escrow</strong>. The seller confirms a Bitcoin payout address
+              (prefilled from a BTC store address or the derived wallet) and publishes a kind-30073
+              <code class="inline-code">escrow-contract</code> event carrying both Bitcoin keys, escrow address/script,
+              refund/payout addresses, fiat + sats amount, fee and network. State is
+              <code class="inline-code">proposed</code> until the buyer co-signs.
+            </li>
+            <li>
+              <strong>Buyer co-signs identical terms.</strong> The buyer reviews the proposed contract and publishes a
+              second kind-30073 event under the buyer pubkey with <em>identical normalized content</em>. The contract is
+              active (<code class="inline-code">matched: true</code>) only when both signed events exist and terms are
+              equal; a mismatched or missing signature keeps it proposed. Both clients recompute terms from the contract
+              and reject tampered escrow addresses/scripts.
+            </li>
+            <li>
+              <strong>Buyer funds the escrow address.</strong> The Cart displays the 2-of-2 escrow address, exact sats /
+              BTC amount and fee. The buyer sends BTC from any wallet to that address, then clicks <strong>Verify
+              deposit &amp; mark funded</strong>. The client calls the configured Esplora-compatible Bitcoin API
+              (<code class="inline-code">GET {api}/address/{escrowAddress}/utxo</code>, default
+              <code class="inline-code">https://mempool.space/api</code>; override with <code class="inline-code">?btcApi=</code>
+              or localStorage <code class="inline-code">nw.v1.escrow.api</code>), selects a UTXO covering
+              <code class="inline-code">amountSats</code>, and publishes a signed <code class="inline-code">funded</code>
+              action containing <code class="inline-code">{ txid, vout, valueSats }</code>. State becomes
+              <code class="inline-code">funded</code>.
+            </li>
+            <li>
+              <strong>Delivery.</strong> The seller ships the product and clicks <strong>Mark delivered</strong>,
+              publishing a <code class="inline-code">delivered</code> action. State becomes
+              <code class="inline-code">delivered</code>; the buyer's Cart shows <strong>Confirm delivery &amp; release
+              BTC</strong>.
+            </li>
+            <li>
+              <strong>Release (buyer signs, seller co-signs/broadcasts).</strong> The buyer builds a release PSBT spending
+              the funded UTXO to the seller's payout address (amount = input value − contract fee), signs with the
+              buyer's derived escrow key and publishes a <code class="inline-code">release-psbt</code> action containing
+              the base64 PSBT and fee. State becomes <code class="inline-code">releasing</code>.
+            </li>
+            <li>
+              <strong>Seller finalizes.</strong> The seller's client validates the PSBT (single input matching the
+              funded outpoint and 2-of-2 witness script, single output to the seller payout address, exact contract
+              fee/dust checks), adds the seller escrow signature, finalizes the transaction, broadcasts raw tx hex via
+              <code class="inline-code">POST {api}/tx</code>, and publishes a <code class="inline-code">released</code>
+              action with <code class="inline-code">{ txid, txHex, psbtEventId }</code>. State becomes
+              <code class="inline-code">released</code>; the buyer's client automatically updates the order kind-30072
+              to <code class="inline-code">paid</code>, moving the item to the Cart's Paid section with the BTC
+              transaction proof.
+            </li>
+          </ol>
+
+          <h3>Refund, cancellation &amp; dispute</h3>
+          <ul class="doc-list">
+            <li>
+              <strong>Refund (both co-sign).</strong> While a funded escrow is not released, either party can sign a
+              refund PSBT paying the buyer's refund address (escrow amount − contract fee) and publish
+              <code class="inline-code">refund-psbt</code> (state <code class="inline-code">refund_pending</code>). The
+              <em>other</em> party must validate, co-sign, finalize, broadcast and publish
+              <code class="inline-code">refunded</code> with <code class="inline-code">{ txid, txHex, psbtEventId }</code>
+              (state <code class="inline-code">refunded</code>). The initiator cannot finalize alone; both keys are
+              always required to move funds.
+            </li>
+            <li>
+              <strong>Cancel before funding.</strong> After both parties co-sign but before any deposit, either party can
+              publish a <code class="inline-code">cancelled</code> action (ignored once funded). The order returns to
+              the normal locked state with no funds moved.
+            </li>
+            <li>
+              <strong>Dispute flag.</strong> Either party can publish a <code class="inline-code">disputed</code> action
+              after funding to flag a problem with an optional reason. Self escrow has <strong>no arbitrator</strong>:
+              release and refund remain the only on-chain spend paths and both require buyer+seller co-signatures.
+            </li>
+            <li>
+              <strong>No platform custody / no fake balance.</strong> The app never holds private keys or funds; the
+              only way BTC moves is an actual on-chain transaction signed by both multisig keys. Actions are validated
+              by a deterministic fold over the co-signed contract with strict actor/role checks; actions from
+              non-participants, forged signatures, wrong PSBT destinations, wrong amounts/fees or out-of-order
+              transitions are rejected or ignored.
+            </li>
+          </ul>
+
+          <h3>Escrow events &amp; payloads</h3>
+          <div class="table-wrap">
+            <table class="api-table">
+              <thead>
+                <tr><th>Item</th><th>Format / meaning</th></tr>
+              </thead>
+              <tbody>
+                <tr><td><code>EscrowRequest</code></td><td>NIP-04 DM plaintext JSON (<code>type:"escrow-request"</code>): buyer Bitcoin escrow pubkey, buyer refund address, order/product snapshot, network, fiat amount/currency, amountSats, feeSats, createdAt. Buyer → seller only; tracked separately from chat messages.</td></tr>
+                <tr><td><code>kind 30073</code> EscrowContract</td><td>Addressable <code>d = orderId</code>, tags <code>nostr-escrow</code> + <code>nostr-escrow-contract</code>, <code>p</code> buyer/seller, <code>a 30072:&lt;buyer&gt;:&lt;orderId&gt;</code>, <code>store &lt;storeId&gt;</code>. Both parties publish identical normalized JSON; active when both signed events match and escrow address/witness script derive from the party keys.</td></tr>
+                <tr><td><code>kind 1074</code> EscrowAction</td><td>Regular immutable event, tags <code>nostr-escrow</code> + <code>nostr-escrow-action</code>, <code>order &lt;orderId&gt;</code>, <code>a 30072:…</code>, <code>p</code> buyer/seller. Content JSON <code>{ v:1, type:"escrow-action", orderId, contractId, actorPubkey, action, data, createdAt }</code>; actor pubkey must equal signer. Statuses: <code>funded</code>, <code>delivered</code>, <code>release-psbt</code>, <code>released</code>, <code>refund-psbt</code>, <code>refunded</code>, <code>cancelled</code>, <code>disputed</code>.</td></tr>
+                <tr><td>Escrow state reducer</td><td>Sorted actions fold deterministically: buyer-only funding, seller-only delivery/release broadcast, buyer-only release PSBT (after delivered), counterparty-only finalization for refunds/releases, terminal states <code>released</code>/<code>refunded</code>/<code>cancelled</code>, optional <code>disputed</code> flag, fixed states <code>proposed → accepted → funded → delivered → releasing → released</code> (or refund path).</td></tr>
+              </tbody>
+            </table>
+          </div>
+
+          <div class="callout callout-warn">
+            <TriangleExclamationPoint :size="16" />
+            <span>
+              <strong>Self escrow is trustless but requires both parties to cooperate.</strong> There is no arbitrator,
+              no platform recovery, no timelock/CSV refund path and no Lightning hold invoice: if one party disappears,
+              loses their nsec, or refuses to co-sign a release or refund, the escrowed BTC stays at the 2-of-2 address
+              until both cooperate. Keep your Nostr secret key (and any custom wallet keys/addresses) safe and verify
+              the contract's escrow address, amount, fee, refund/payout addresses and network before funding. The default
+              Bitcoin fee is a fixed 1,000 sats; release/refund outputs must stay above the dust limit. Contract and
+              action events are public on relays (including Bitcoin keys, addresses, amounts and product names);
+              request DMs are NIP-04 encrypted. The configured Esplora API observes queried addresses/UTXOs and
+              broadcast transactions, and broadcasting a raw transaction is irreversible. For trials use testnet
+              (<code class="inline-code">?btcNetwork=testnet</code> and a testnet API).
+            </span>
+          </div>
         </section>
 
         <!-- ============================ MESSENGER ============================ -->
@@ -1652,9 +1968,10 @@ function onDocsClick(ev: MouseEvent): void {
               objects (<code class="inline-code">{ v:1, type:"room-invite", …, purpose?: "call", media?: "audio" | "video" }</code>)
               serialized inside the NIP-04 plaintext. Call control signals
               (<code class="inline-code">{ v:1, type:"call-signal", callId, roomId, status:"declined" | "busy" | "cancelled" | "ended" }</code>)
-              are encrypted DMs too but are tracked separately and never rendered as chat bubbles. Any JSON starting
-              with <code class="inline-code">{</code> that is not a valid room invite or call signal is shown as ordinary
-              text.
+              are encrypted DMs too but are tracked separately and never rendered as chat bubbles. Self-escrow requests
+              (<code class="inline-code">{ v:1, type:"escrow-request", … }</code>) are also encrypted DMs tracked
+              separately from the thread. Any JSON starting with <code class="inline-code">{</code> that is not a valid
+              room invite, call signal or escrow request is shown as ordinary text.
             </li>
             <li>
               <strong>Contact sync.</strong> <code class="inline-code">p</code> tags carry the contact hex pubkey; the
@@ -2243,15 +2560,16 @@ function onDocsClick(ev: MouseEvent): void {
                 <tr><td>NIP-16</td><td>Ephemeral events in the 20000–29999 range for renegotiation signals.</td></tr>
                 <tr><td>NIP-40</td><td><code>expiration</code> tag on offers and answers as the cleanup backstop.</td></tr>
                 <tr><td>NIP-02</td><td>Kind-3 replaceable contact list with <code>p</code> tags (optional petname in the 4th element) for Messenger contacts.</td></tr>
-                <tr><td>NIP-04</td><td>Kind-4 encrypted direct messages (<code>p</code> recipient, AES-256-CBC content with <code>?iv=</code>) used by Messenger, room/call invitations and encrypted call control signals.</td></tr>
+                <tr><td>NIP-04</td><td>Kind-4 encrypted direct messages (<code>p</code> recipient, AES-256-CBC content with <code>?iv=</code>) used by Messenger, room/call invitations, encrypted call control signals and escrow request DMs.</td></tr>
+                <tr><td>BIP-174 (PSBT) / BIP-143</td><td>Partially Signed Bitcoin Transactions exchanged as base64 inside escrow actions; native SegWit P2WSH 2-of-2 multisig escrow built with <code>@scure/btc-signer</code>.</td></tr>
               </tbody>
             </table>
           </div>
 
           <h3>Relay requirements</h3>
           <ul class="doc-list">
-            <li>Store regular events and parameterized replaceable events (kinds 30069, 30070, 30071, 30072) with <code class="inline-code">d</code>-tag replacement, and replaceable kinds 3 and 0.</li>
-            <li>Index single-letter tags used in filters: <code class="inline-code">t</code>, <code class="inline-code">p</code>, <code class="inline-code">e</code>, <code class="inline-code">a</code>, and <code class="inline-code">d</code> for on-demand store image queries (<code class="inline-code">#d</code>).</li>
+            <li>Store regular events (including immutable kind-1074 escrow actions) and parameterized replaceable events (kinds 30069, 30070, 30071, 30072, 30073) with <code class="inline-code">d</code>-tag replacement, plus replaceable kinds 3 and 0.</li>
+            <li>Index tags used in filters: <code class="inline-code">t</code>, <code class="inline-code">p</code>, <code class="inline-code">e</code>, <code class="inline-code">a</code>, and <code class="inline-code">d</code> for on-demand store image queries (<code class="inline-code">#d</code>), and replaceable escrow contracts per author (<code class="inline-code">30073</code> + <code class="inline-code">d = orderId</code>).</li>
             <li>Store kind-3 contact lists and kind-4 direct messages and deliver them via <code class="inline-code">authors</code>, <code class="inline-code">#p</code> and <code class="inline-code">#t</code> filters.</li>
             <li>Forward ephemeral events (kind 20069) to live subscriptions without storing them.</li>
             <li>Process kind-5 deletions for same-author events (offers, answers, stores, images, orders) and honor <code class="inline-code">expiration</code> tags where possible.</li>
@@ -2282,7 +2600,8 @@ function onDocsClick(ev: MouseEvent): void {
             <li>The host file system lives unencrypted (files base64-encoded) in <code class="inline-code">localStorage</code> under <code class="inline-code">nw.v1.fs.tree</code> / <code class="inline-code">nw.v1.fs.blob.&lt;id&gt;</code>. Base64 is an encoding, not encryption: any script running on the same origin can read it. Only effectively shared files can be requested, and deleted files have their blob keys removed. Guests cannot upload files into the host's system in v1.</li>
             <li>Guests cannot tamper with the shared tree: the host only ever sends metadata to guests and validates every download request against its own file system and effective sharing rules.</li>
             <li>The UI supports one hosted room or one guest session per tab; the API enforces the same and throws a descriptive error otherwise.</li>
-            <li>Store and Messenger caches live in <code class="inline-code">localStorage</code>: <code class="inline-code">nw.v1.store.draft.&lt;pubkey&gt;</code> (payload, images, password for own private auto-unlock), <code class="inline-code">nw.v1.cart.meta.&lt;pubkey&gt;</code> (product snapshot fallback), <code class="inline-code">nw.v1.contacts.&lt;pubkey&gt;</code> and <code class="inline-code">nw.v1.messenger.read.&lt;pubkey&gt;</code>. Treat the browser profile as the trust boundary. Orders and public stores are visible on relays; private store content and NIP-04 DM content are not readable without the password or the private keys.</li>
+            <li>Store and Messenger caches live in <code class="inline-code">localStorage</code>: <code class="inline-code">nw.v1.store.draft.&lt;pubkey&gt;</code> (payload, images, password for own private auto-unlock), <code class="inline-code">nw.v1.cart.meta.&lt;pubkey&gt;</code> (product snapshot fallback), <code class="inline-code">nw.v1.contacts.&lt;pubkey&gt;</code> and <code class="inline-code">nw.v1.messenger.read.&lt;pubkey&gt;</code>. Treat the browser profile as the trust boundary. Orders and public stores are visible on relays; private store content and NIP-04 DM content are not readable without the password or the private keys. Escrow Bitcoin keys and the default self-custodial wallet are deterministically derived from the Nostr secret key and order id — anyone who obtains the nsec can also derive those Bitcoin keys, so protect the nsec accordingly. Escrow contract/action events (kinds 30073/1074) are public plaintext JSON.</li>
+            <li>Self escrow (2-of-2 P2WSH multisig) has <strong>no third-party custodian or arbitrator, no timeout/CSV refund path, and no platform recovery</strong>. Release/refund require both buyer and seller signatures via PSBT exchange; an unresponsive party or lost key can leave funds locked indefinitely. Fixed fee is 1,000 sats by default and outputs must exceed dust; the chain API (Esplora) sees addresses, UTXO queries and broadcasts; broadcasting raw transactions is irreversible. Verify contract terms, escrow address, network, amount, fee and payout/refund addresses before sending BTC; use testnet for experiments.</li>
             <li>Orders are buyer-authored and unauthenticated reservations: anyone can publish an order naming any store/product, and no funds move in-app. Verify payment and delivery with the counterparty (for example via encrypted Nostr messages) before fulfilling. Store owners must keep their hosting tab open for public rooms; guest invitations require the seller's host tab to remain online while the buyer joins.</li>
             <li>Room and call invitation passwords are generated with <code class="inline-code">crypto.getRandomValues</code> (24 chars, ≈144 bits) and delivered inside NIP-04 encrypted DMs. Anyone who obtains the DM plaintext (the invited buyer/contact, or anyone with the relevant secret key) can join while an offer slot is open; private offers still expire via NIP-40 if the host disappears. Private rooms — including call-mode rooms — are hidden from the WebRTC rooms UI/API, but relays still see their encrypted kind-30069 offer events (author, offer id, timing, ciphertext size) and encrypted DM/call-signal metadata — hiding is at the app/UI/API layer, not relay-level invisibility. Call mode rings only while the recipient's app is online and the call invite is within <code class="inline-code">callRingTimeoutMs</code>; stale stored invites are ignored.</li>
           </ul>
@@ -2292,9 +2611,10 @@ function onDocsClick(ev: MouseEvent): void {
           <CircleCheck :size="15" />
           <span>
             Protocol <code class="inline-code">nostr-webrtc/1</code> · event kinds 30069 / 1069 / 20069 / 5 / 30070 /
-            30071 / 30072 / 3 / 4 · source lives in <code class="inline-code">src/lib/protocol.ts</code>,
-            <code class="inline-code">storeProtocol.ts</code>, <code class="inline-code">messengerProtocol.ts</code>,
-            <code class="inline-code">hostRoom.ts</code> and <code class="inline-code">guestSession.ts</code>.
+            30071 / 30072 / 3 / 4 / 30073 / 1074 · source lives in <code class="inline-code">src/lib/protocol.ts</code>,
+            <code class="inline-code">storeProtocol.ts</code>, <code class="inline-code">escrowProtocol.ts</code>,
+            <code class="inline-code">messengerProtocol.ts</code>, <code class="inline-code">hostRoom.ts</code> and
+            <code class="inline-code">guestSession.ts</code>.
           </span>
         </footer>
       </main>

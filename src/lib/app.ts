@@ -12,6 +12,7 @@ import { localFs } from './localFs'
 import { LS_KEYS, loadStoredName, nostr, type LogEntry, type NostrService } from './nostr'
 import { groupOffersByRoom, offerRoomKey } from './offers'
 import { loadStoreDraft, storeService, type StoreSummary } from './storeService'
+import { escrowService } from './escrowService'
 import { messengerService } from './messengerService'
 import {
   buildRoomInvite,
@@ -140,6 +141,7 @@ export class AppController extends Emitter<AppEvents> {
     this.feed.start()
     storeService.start()
     messengerService.start()
+    escrowService.start()
     watch(
       () => this.nostr.pubkey.value,
       (pubkey) => this.emit('identity', pubkey),
