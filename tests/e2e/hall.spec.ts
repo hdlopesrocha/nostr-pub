@@ -86,6 +86,22 @@ test.describe('Nostr Hall main page, OSM store location & product catalog', () =
     expect(navLabels.join(' | ')).toContain('P2P')
     expect(navLabels.join(' | ')).not.toMatch(/\bOffers\b/)
 
+    // Download Android APK buttons (main page hero, top bar, footer) + served APK binary.
+    const apkBtn = page.locator('[data-testid="download-apk-btn"]')
+    await expect(apkBtn).toContainText('Download Android APK')
+    await expect(apkBtn).toContainText('v1.0.0')
+    expect(await apkBtn.getAttribute('href')).toMatch(/\/NostrHall-android\.apk$/)
+    expect(await apkBtn.getAttribute('download')).toBe('NostrHall-android.apk')
+    expect(await page.locator('[data-testid="topbar-apk-btn"]').getAttribute('href')).toMatch(/\/NostrHall-android\.apk$/)
+    await expect(page.locator('.foot-right a', { hasText: 'Android APK' })).toHaveAttribute('href', /\/NostrHall-android\.apk$/)
+    const apkResponse = await request.get('/NostrHall-android.apk')
+    expect(apkResponse.ok()).toBe(true)
+    const apkBytes = await apkResponse.body()
+    expect(apkBytes.length).toBeGreaterThan(300_000)
+    expect(apkBytes.subarray(0, 2).toString('utf8')).toBe('PK')
+    const [apkDownload] = await Promise.all([page.waitForEvent('download'), apkBtn.click()])
+    expect(apkDownload.suggestedFilename()).toBe('NostrHall-android.apk')
+
     // Main page exposes cards linking to all tabs.
     const cards = page.locator('[data-testid="home-tab-card"]')
     await expect(cards).toHaveCount(6)

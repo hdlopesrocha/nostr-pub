@@ -26,6 +26,12 @@ API calls.
 
 ## Features
 
+- **Native Android app (APK download)** — a signed Android 8.0+ app wraps the complete web app in a
+  hardware-accelerated Chromium WebView served from a secure local origin, with native camera/microphone/geolocation
+  permission bridges, Android document picker for uploads, chunked Downloads saving for guest file transfers, external
+  link handling, back navigation, adaptive launcher icon and splash screen. The main page has a **Download Android
+  APK** button, the top bar has an **APK** button and the footer links to the APK; the binary is published alongside
+  GitHub Pages as `NostrHall-android.apk` (`npm run android:apk` builds, signs and copies it to `public/`).
 - **Nostr Hall main page & P2P rename** — the root route (`#/`) is a dashboard with cards linking every tab
   (**P2P**, **Stores**, **Products**, **Messenger**, **Cart**, **API & Protocol**), live counts (open P2P rooms,
   stores, products, unread messages, cart items) and previews of recent products, live P2P rooms and stores. The old
@@ -394,6 +400,10 @@ a room or session is active. See the
 | `npm test` | Vitest unit tests (crypto, protocol, feed, stores/pricing, messenger) |
 | `npm run test:e2e` | Playwright end-to-end tests (starts relay + Vite automatically) |
 | `npm run typecheck` | `vue-tsc --noEmit` |
+| `npm run android:debug` | Build the web app + debug Android APK |
+| `npm run android:release` | Build the web app + signed release Android APK |
+| `npm run android:apk` | Build, sign and publish the release APK to `public/NostrHall-android.apk` |
+| `npm run android:install` | Install the debug APK on a connected device/emulator via adb |
 
 ### Dev relay
 
@@ -419,6 +429,34 @@ Self-escrow network configuration: by default the app uses Bitcoin mainnet and m
 `?btcApi=http://127.0.0.1:3000/api&btcNetwork=testnet` or persist `nw.v1.escrow.api` / `nw.v1.escrow.network` in
 localStorage. The dev/test suite mocks the Esplora endpoints with the `btcApi` query parameter.
 
+## Android app
+
+The Android project lives in [`android/`](android/) (pure Android framework Java, no AndroidX dependency):
+
+- **Package / SDK:** `com.nostrhall.app`, version 1.0.0, minSdk 26 (Android 8.0+), targetSdk 34, compileSdk 35.
+- **Bundled app:** `npm run build` output is synced into `android/app/src/main/assets/www` and served by
+  `MainActivity` from `https://appassets.androidplatform.net/nostr-webrtc/` (secure context, offline app shell).
+  All features — P2P WebRTC rooms, calls, stores, OSM maps, product catalog, Messenger, live-location sharing and
+  self-custodial escrow — are identical to the web app.
+- **Native bridges:** runtime permissions for geolocation, camera and microphone (`PermissionRequest` grants only the
+  app origin); `onShowFileChooser` for product/host file uploads; `DownloadListener` + `window.NostrHallAndroid`
+  chunked download bridge (`beginDownload / appendDownloadChunk / finishDownload / abortDownload / getDeviceInfo`)
+  used automatically by `triggerBrowserDownload()` for guest file downloads; external links open in the system
+  browser; hardware Back navigates WebView history; dark system bars, adaptive icon and branded loading screen.
+- **Build & publish:**
+  ```bash
+  npm run android:debug      # android/app/build/outputs/apk/debug/app-debug.apk
+  npm run android:release    # signed release APK (needs android/keystore.properties + keystore/nostrhall-release.jks)
+  npm run android:apk        # builds release and copies it to public/NostrHall-android.apk
+  npm run android:install    # adb install -r debug APK
+  ```
+  `android/local.properties` points at the Android SDK (`sdk.dir=/home/hdlrocha/android-sdk` locally; git-ignored).
+  If `android/keystore.properties` is missing, run `bash scripts/gen-android-keystore.sh` once to create a local
+  self-signed release keystore (git-ignored); keep it safe if you want install-over updates. `npm run android:*`
+  automatically picks a JDK containing `javac` from `JAVA_HOME`, `~/.jdks/*` or `/usr/lib/jvm/*` via
+  `scripts/android-gradle.sh`. The web app's **Download Android APK** / **APK** buttons point to
+  `NostrHall-android.apk` next to the site (override with `VITE_ANDROID_APK_URL`).
+
 ## Testing
 
 - **Unit tests** (`tests/unit`, Vitest): encryption envelope round-trip/tampering, protocol builders/parsers for all
@@ -433,7 +471,7 @@ localStorage. The dev/test suite mocks the Esplora endpoints with the `btcApi` q
   call-invite purpose/media fields, encrypted call-signal JSON codec/validation and live-location codec validation).
   The catalog suite (`catalog.test.ts`) covers WGS84 normalization, haversine distance/formatting, category
   normalization, cross-store catalog building, search/category filtering, recent/distance sorting and category counts.
-  The escrow suite
+  File tests also cover chunk-safe base64 encoding used by the Android native download bridge. The escrow suite
   (`escrow.test.ts`) covers deterministic per-order Bitcoin key/wallet derivation, 2-of-2 P2WSH multisig address/script
   derivation, PSBT creation/tamper rejection/co-signing/finalization for release and refund, Esplora UTXO/broadcast
   adapters, escrow request/contract/action validation, co-sign term matching and the deterministic escrow state reducer
@@ -472,7 +510,8 @@ localStorage. The dev/test suite mocks the Esplora endpoints with the `btcApi` q
     map-click picker and GPS location relay/store verification, cross-store product catalog search/categories/recent &
     distance sorting with persisted reference location and store navigation, and live location sharing in Messenger
     both ways in real time (geolocation watcher updates, simultaneous shares, stop cards, encrypted DMs, API location
-    methods), plus host + guest live-location map sharing in the P2P room Chat panel over the data channel.
+    methods), host + guest live-location map sharing in the P2P room Chat panel over the data channel, and the Android
+    APK download buttons/link + served APK binary.
   - `escrow.spec.ts` — full self-escrow store payment flow with a mocked Esplora chain API: encrypted escrow request DM,
     seller contract proposal + buyer co-sign of identical kind-30073 terms, UTXO funding verification, seller delivered,
     buyer-signed release PSBT, seller co-sign/finalize/broadcast, encrypted/real action events, automatic Cart Paid move
@@ -568,6 +607,10 @@ src/
                              messenger / location / calls / escrow / fx)
     timings.ts, types.ts, ui.ts, emitter.ts
 scripts/dev-relay.mjs        local relay + HTTP inspection endpoints
+android/                     native Android Gradle project (bundles dist/ into assets/www)
+  app/src/main/java/com/nostrhall/app/MainActivity.java  WebView shell + permission/file/download/link bridges
+  app/src/main/res/...       adaptive icon, dark theme, labels
+public/NostrHall-android.apk signed release Android APK served by the web app's download buttons
 tests/unit, tests/e2e        Vitest + Playwright suites
 ```
 

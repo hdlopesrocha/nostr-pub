@@ -118,8 +118,18 @@ export function bytesToBlob(bytes: Uint8Array, mime: string): Blob {
   return new Blob([copy], { type: mime || 'application/octet-stream' })
 }
 
-/** Trigger a browser "Save file" download for a Blob. */
-export function triggerBrowserDownload(blob: Blob, filename: string): void {
+/** Base64-encode bytes in chunks safe for bridge / stack limits. */
+export function bytesToBase64(bytes: Uint8Array): string {
+  const step = 0x8000
+  let binary = ''
+  for (let i = 0; i < bytes.length; i += step) {
+    const slice = bytes.subarray(i, Math.min(bytes.length, i + step))
+    for (let j = 0; j < slice.length; j++) binary += String.fromCharCode(slice[j])
+  }
+  return btoa(binary)
+}
+
+function browserAnchorDownload(blob: Blob, filename: string): void {
   const url = URL.createObjectURL(blob)
   const a = document.createElement('a')
   a.href = url
@@ -136,6 +146,49 @@ export function triggerBrowserDownload(blob: Blob, filename: string): void {
       /* ignore */
     }
   }, 60_000)
+}
+
+/**
+ * Trigger a "Save file" download for a Blob. On Android the native bridge saves
+ * the bytes to the device Downloads collection in chunks (WebView cannot write
+ * blob: anchor downloads itself); browsers keep the regular anchor download.
+ */
+export function triggerBrowserDownload(blob: Blob, filename: string): void {
+  const safeName = sanitizeFileName(filename)
+  const bridge = typeof window !== 'undefined' ? window.NostrHallAndroid : undefined
+  if (
+    bridge &&
+    typeof bridge.beginDownload === 'function' &&
+    typeof bridge.appendDownloadChunk === 'function' &&
+    typeof bridge.finishDownload === 'function'
+  ) {
+    const mime = blob.type || 'application/octet-stream'
+    void (async () => {
+      let started = false
+      try {
+        if (!bridge.beginDownload(safeName, mime)) throw new Error('Native download could not start')
+        started = true
+        const bytes = new Uint8Array(await blob.arrayBuffer())
+        const chunkSize = 48 * 1024
+        for (let offset = 0; offset < bytes.length; offset += chunkSize) {
+          const chunk = bytes.subarray(offset, Math.min(bytes.length, offset + chunkSize))
+          if (!bridge.appendDownloadChunk(bytesToBase64(chunk))) throw new Error('Native download write failed')
+        }
+        bridge.finishDownload()
+      } catch {
+        if (started) {
+          try {
+            bridge.abortDownload()
+          } catch {
+            /* ignore */
+          }
+        }
+        if (typeof document !== 'undefined') browserAnchorDownload(blob, safeName)
+      }
+    })()
+    return
+  }
+  browserAnchorDownload(blob, safeName)
 }
 
 function asTimestamp(value: unknown, fallback: number): number {

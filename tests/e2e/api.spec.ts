@@ -41,6 +41,7 @@ test.describe('API & protocol page + window.NostrWebRTC', () => {
       'flow',
       'modes',
       'media',
+      'android',
       'interop',
     ]) {
       await expect(page.locator(`#${id}`)).toHaveCount(1)
@@ -118,6 +119,10 @@ test.describe('API & protocol page + window.NostrWebRTC', () => {
     await expect(page.locator('#media')).toContainText('File sharing: list first, transfer on request')
     await expect(page.locator('#media')).toContainText('file-request')
     await expect(page.locator('#media')).toContainText('chat-location')
+    await expect(page.locator('#android')).toContainText('NostrHall-android.apk')
+    await expect(page.locator('#android')).toContainText('NostrHallAndroid')
+    await expect(page.locator('#android')).toContainText('minSdk 26')
+    await expect(page.locator('#android')).toContainText('Download Android APK')
     await expect(page.locator('#offer-event')).toContainText('kind 30069')
     await expect(page.locator('#answer-event')).toContainText('kind 1069')
     await expect(page.locator('#signal-event')).toContainText('kind 20069')

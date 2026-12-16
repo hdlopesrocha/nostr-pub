@@ -6,3 +6,12 @@ blob-report/
 .DS_Store
 *.local
 .vite/
+
+# Android build outputs / local SDK + release signing secrets
+android/.gradle/
+android/build/
+android/app/build/
+android/local.properties
+android/.idea/
+android/keystore/
+android/keystore.properties

@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import {
   FILE_CHUNK_SIZE,
+  bytesToBase64,
   bytesToBlob,
   decodeFileChunk,
   encodeFileChunk,
@@ -27,6 +28,15 @@ describe('file helpers', () => {
     expect(sanitizeFsName('   ')).toBe('')
     expect(sanitizeFsName('.')).toBe('')
     expect(sanitizeFsName('x'.repeat(200))).toHaveLength(80)
+  })
+
+  it('base64-encodes arbitrary bytes in chunks for the Android download bridge', () => {
+    expect(bytesToBase64(new Uint8Array([]))).toBe('')
+    expect(bytesToBase64(new TextEncoder().encode('Nostr Hall'))).toBe('Tm9zdHIgSGFsbA==')
+    const large = new Uint8Array(100_000)
+    for (let i = 0; i < large.length; i++) large[i] = i % 256
+    const encoded = bytesToBase64(large)
+    expect(encoded).toBe(Buffer.from(large).toString('base64'))
   })
 
   it('sanitizes MIME types and formats sizes/progress', () => {

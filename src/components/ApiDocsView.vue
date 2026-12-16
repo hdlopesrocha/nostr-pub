@@ -8,6 +8,7 @@ import {
   Braces,
   CircleCheck,
   Code,
+  Download,
   FileCode2,
   Hash,
   Image,
@@ -36,6 +37,7 @@ import {
 import CodeBlock from './CodeBlock.vue'
 import { app } from '../lib/app'
 import { shortNpub } from '../lib/protocol'
+import { ANDROID_APK_SIZE, ANDROID_APK_URL, ANDROID_APP_VERSION, ANDROID_MIN_SDK } from '../lib/appLinks'
 
 const toc = [
   { id: 'overview', label: 'Overview' },
@@ -62,6 +64,7 @@ const toc = [
   { id: 'flow', label: 'Connection flow' },
   { id: 'modes', label: 'Room modes' },
   { id: 'media', label: 'Media, data & files' },
+  { id: 'android', label: 'Android APK' },
   { id: 'interop', label: 'Interoperability & security' },
 ]
 
@@ -462,6 +465,17 @@ const deleteSamples = `// Host deletes a consumed offer slot (after receiving a 
   ],
   "content": "Room closed"
 }`
+
+const androidBridgeSample = `// Inside the Nostr Hall Android WebView these globals are injected natively:
+window.NostrHallAndroid.getDeviceInfo()        // JSON: platform "android", model, appVersion
+window.NostrHallAndroid.beginDownload(name, mime)
+window.NostrHallAndroid.appendDownloadChunk(base64Chunk)   // 48 KiB chunks from triggerBrowserDownload()
+window.NostrHallAndroid.finishDownload()       // JSON: { ok, name, uri }
+window.NostrHallAndroid.abortDownload()
+
+// The web app detects the bridge automatically for guest file downloads; normal browsers
+// keep using an <a download> blob URL. The Kotlin/Java shell also handles camera, microphone,
+// geolocation, file chooser and external links for the bundled local web app.`
 
 const payloadReference = `// OfferPayload — content of kind 30069 (plaintext JSON or encrypted envelope)
 {
@@ -2769,6 +2783,50 @@ function onDocsClick(ev: MouseEvent): void {
               adds a delay per chunk to observe progress and cancellation.
             </li>
           </ul>
+        </section>
+
+        <!-- ============================ ANDROID ============================ -->
+        <section id="android" class="doc-section">
+          <h2><Download :size="20" /> Android app &amp; APK download</h2>
+          <p>
+            Nostr Hall ships as a signed Android app (<code class="inline-code">com.nostrhall.app</code>) that bundles
+            the exact same built web app inside the APK, so every feature — P2P WebRTC rooms, Stores, product catalog,
+            OpenStreetMap pickers, Messenger, live location, calls and self-custodial escrow — works on Android with
+            full native permission, file and download handling. The web app exposes a prominent
+            <strong>Download Android APK</strong> button on the main page, an <strong>APK</strong> button in the top
+            bar and a footer link; all point to
+            <a :href="ANDROID_APK_URL" class="text-link" download="NostrHall-android.apk">NostrHall-android.apk</a>.
+          </p>
+          <p>
+            <strong>Version {{ ANDROID_APP_VERSION }}</strong> · {{ ANDROID_APK_SIZE }} · {{ ANDROID_MIN_SDK }} ·
+            signed release APK. Override the link at build time with <code class="inline-code">VITE_ANDROID_APK_URL</code>.
+          </p>
+          <div class="table-wrap">
+            <table class="api-table">
+              <thead>
+                <tr><th>Android capability</th><th>Implementation</th></tr>
+              </thead>
+              <tbody>
+                <tr><td><strong>Bundled web app</strong></td><td>The Vite production build is synced into <code class="inline-code">android/app/src/main/assets/www</code> and served from the secure local origin <code class="inline-code">https://appassets.androidplatform.net/nostr-webrtc/</code> — WebCrypto, localStorage, Service APIs and WebRTC work without a web server; app updates are simply new APKs.</td></tr>
+                <tr><td><strong>WebRTC media &amp; calls</strong></td><td>Chromium WebView provides <code class="inline-code">RTCPeerConnection</code>, camera/mic capture, screen/media and the data channel. Native <code class="inline-code">onPermissionRequest</code> handles runtime <code class="inline-code">CAMERA</code> + <code class="inline-code">RECORD_AUDIO</code> permissions and grants only the local app origin.</td></tr>
+                <tr><td><strong>Geolocation &amp; live location</strong></td><td>Native <code class="inline-code">onGeolocationPermissionsShowPrompt</code> requests <code class="inline-code">ACCESS_FINE_LOCATION</code> / <code class="inline-code">ACCESS_COARSE_LOCATION</code> and forwards Android GPS fixes to <code class="inline-code">navigator.geolocation.watchPosition</code> for live chat and store maps.</td></tr>
+                <tr><td><strong>Image &amp; file uploads</strong></td><td>Native <code class="inline-code">onShowFileChooser</code> opens the Android document picker (single or multiple selection) for store product images and host file uploads.</td></tr>
+                <tr><td><strong>File downloads</strong></td><td>Guest file downloads use a native bridge (<code class="inline-code">window.NostrHallAndroid.beginDownload / appendDownloadChunk / finishDownload / abortDownload</code>) saving chunks to the device Downloads collection (API 29+) with a browser-style fallback; the web app's <code class="inline-code">triggerBrowserDownload</code> detects the bridge automatically.</td></tr>
+                <tr><td><strong>Links, navigation &amp; UI</strong></td><td>External OpenStreetMap/explorer links open in the system browser; hardware Back navigates WebView history; adaptive launcher icon, branded loading screen and dark system bars match the web theme. The APK itself is excluded from bundled assets so updates don't recursively grow the binary.</td></tr>
+                <tr><td><strong>Build &amp; signing</strong></td><td>Gradle project in <code class="inline-code">android/</code> (Java, minSdk 26, compileSdk 35, targetSdk 34). Commands: <code class="inline-code">npm run android:apk</code> (build web + signed release + copy APK to <code class="inline-code">public/NostrHall-android.apk</code>), or <code class="inline-code">npm run android:release</code> / <code class="inline-code">npm run android:debug</code>. Release signing reads git-ignored <code class="inline-code">android/keystore.properties</code> + <code class="inline-code">android/keystore/nostrhall-release.jks</code>.</td></tr>
+              </tbody>
+            </table>
+          </div>
+          <CodeBlock :code="androidBridgeSample" language="js" title="Native download bridge available inside the Android app" />
+          <div class="callout">
+            <Info :size="16" />
+            <span>
+              <strong>Install note.</strong> Sideloaded APKs require “Install unknown apps” permission on Android.
+              The current release is self-signed; updates must be signed with the same keystore to install over an
+              existing version. The in-app docs also work offline inside the APK, while Nostr relays, OpenStreetMap
+              tiles and the self-escrow chain API still need network access.
+            </span>
+          </div>
         </section>
 
         <!-- ============================ INTEROP ============================ -->

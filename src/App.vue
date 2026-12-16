@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
-import { Antenna, BookOpen, House, MessagesSquare, Package, Settings, ShoppingCart, Store } from '@lucide/vue'
+import { Antenna, BookOpen, Download, House, MessagesSquare, Package, Settings, ShoppingCart, Store } from '@lucide/vue'
 import ApiDocsView from './components/ApiDocsView.vue'
 import CallView from './components/CallView.vue'
 import CartView from './components/CartView.vue'
@@ -16,6 +16,7 @@ import SettingsModal from './components/SettingsModal.vue'
 import StoresView from './components/StoresView.vue'
 import Toasts from './components/Toasts.vue'
 import { app } from './lib/app'
+import { ANDROID_APK_SIZE, ANDROID_APK_URL, ANDROID_APP_VERSION } from './lib/appLinks'
 import { messengerService } from './lib/messengerService'
 import { nostr } from './lib/nostr'
 import { shortNpub } from './lib/protocol'
@@ -136,6 +137,19 @@ function openJoin(room: RoomGroup): void {
         </nav>
 
         <div class="topbar-right">
+          <a
+            class="apk-download topbar-apk-btn"
+            :href="ANDROID_APK_URL"
+            download="NostrHall-android.apk"
+            target="_blank"
+            rel="noopener"
+            data-testid="topbar-apk-btn"
+            :title="`Download the Nostr Hall Android app · v${ANDROID_APP_VERSION} · ${ANDROID_APK_SIZE}`"
+            aria-label="Download Nostr Hall for Android (APK)"
+          >
+            <Download :size="15" />
+            <span class="apk-btn-label">APK</span>
+          </a>
           <a v-if="showLivePill" class="live-pill" href="#/p2p" :title="`Return to your ${activeRoom ? 'room' : 'session'}`">
             <span class="live-pill-dot" :class="{ on: livePillActive }"></span>
             <span class="live-pill-text">{{ livePillText }}</span>
@@ -186,6 +200,7 @@ function openJoin(room: RoomGroup): void {
           <a href="#/messenger">Messenger</a>
           <a href="#/cart">Cart</a>
           <a href="#/api">API &amp; Protocol</a>
+          <a :href="ANDROID_APK_URL" download="NostrHall-android.apk" target="_blank" rel="noopener">Android APK</a>
           <button type="button" class="foot-link-btn" @click="showSettings = true">Settings</button>
         </span>
       </div>
@@ -346,6 +361,26 @@ function openJoin(room: RoomGroup): void {
     box-shadow: 0 0 0 5px rgba(52, 211, 153, 0.06);
   }
 }
+.apk-download {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 34px;
+  padding: 0 10px;
+  border-radius: 10px;
+  border: 1px solid rgba(52, 211, 153, 0.34);
+  background: rgba(52, 211, 153, 0.09);
+  color: #a7f3d0;
+  font-size: 11.5px;
+  font-weight: 700;
+  white-space: nowrap;
+  transition: background 0.15s ease, border-color 0.15s ease, color 0.15s ease;
+}
+.apk-download:hover {
+  background: rgba(52, 211, 153, 0.17);
+  border-color: rgba(52, 211, 153, 0.55);
+  color: #d1fae5;
+}
 .identity-btn {
   display: inline-flex;
   align-items: center;
@@ -442,6 +477,12 @@ function openJoin(room: RoomGroup): void {
   }
   .identity-npub {
     display: none;
+  }
+  .apk-btn-label {
+    display: none;
+  }
+  .topbar-apk-btn {
+    padding: 0 8px;
   }
   .identity-btn {
     padding: 0 9px;

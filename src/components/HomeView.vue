@@ -4,6 +4,7 @@ import {
   Antenna,
   ArrowRight,
   BookOpen,
+  Download,
   MapPin,
   MessagesSquare,
   Package,
@@ -22,6 +23,7 @@ import { nostr } from '../lib/nostr'
 import { formatCoords } from '../lib/geo'
 import { formatBtc, formatFiat } from '../lib/fx'
 import { shortNpub } from '../lib/protocol'
+import { ANDROID_APK_SIZE, ANDROID_APK_URL, ANDROID_APP_VERSION } from '../lib/appLinks'
 
 const emit = defineEmits<{ (e: 'create'): void; (e: 'open-settings'): void }>()
 
@@ -87,6 +89,18 @@ function roomHost(room: (typeof rooms.value)[number]): string {
           </a>
           <a class="btn btn-outline btn-lg" href="#/stores">
             <Store :size="17" /> Open stores
+          </a>
+          <a
+            class="btn btn-soft btn-lg apk-download-btn"
+            :href="ANDROID_APK_URL"
+            download="NostrHall-android.apk"
+            target="_blank"
+            rel="noopener"
+            data-testid="download-apk-btn"
+            :title="`Download the signed Nostr Hall Android APK · v${ANDROID_APP_VERSION} · ${ANDROID_APK_SIZE}`"
+          >
+            <Download :size="17" /> Download Android APK
+            <span class="apk-btn-meta mono">v{{ ANDROID_APP_VERSION }} · {{ ANDROID_APK_SIZE }}</span>
           </a>
         </div>
         <div class="hero-stats">
@@ -343,6 +357,22 @@ function roomHost(room: (typeof rooms.value)[number]): string {
   flex-wrap: wrap;
   gap: 10px;
   margin-top: 22px;
+}
+.apk-download-btn {
+  border-color: rgba(52, 211, 153, 0.35);
+  background: rgba(52, 211, 153, 0.09);
+  color: #c7f9e8;
+}
+.apk-download-btn:hover {
+  background: rgba(52, 211, 153, 0.16);
+  border-color: rgba(52, 211, 153, 0.55);
+}
+.apk-btn-meta {
+  margin-left: 4px;
+  font-size: 10.5px;
+  font-weight: 600;
+  color: #86efac;
+  opacity: 0.9;
 }
 .hero-stats {
   display: flex;
