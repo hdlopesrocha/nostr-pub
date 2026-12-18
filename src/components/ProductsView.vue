@@ -5,16 +5,21 @@ import {
   Clock,
   Flag,
   Image,
+  Info,
+  LoaderCircle,
   LocateFixed,
   MapPin,
   Navigation,
   Package,
   RefreshCw,
   Search,
+  ShoppingCart,
   Store,
   Tag,
+  UserRound,
   X,
 } from '@lucide/vue'
+import BaseModal from './BaseModal.vue'
 import ReportModal from './ReportModal.vue'
 import { storeService, type StoreSummary } from '../lib/storeService'
 import { reportService } from '../lib/reportService'
@@ -23,6 +28,7 @@ import type { StoreProduct } from '../lib/storeProtocol'
 import { formatCoords, formatDistanceKm, loadUserLocation, normalizeGeoPoint, saveUserLocation, type GeoPoint } from '../lib/geo'
 import { CURRENCY_SYMBOLS, formatBtc, formatFiat, formatSats } from '../lib/fx'
 import { shortNpub } from '../lib/protocol'
+import { LS_KEYS, loadStoredName } from '../lib/nostr'
 import { describeError, toast } from '../lib/ui'
 
 const stores = computed(() => storeService.stores.value)
@@ -73,12 +79,98 @@ const lockedStores = computed(
 )
 const reportTarget = ref<{ store: StoreSummary; product: StoreProduct | null } | null>(null)
 
+const detailKey = ref('')
+const detailEntry = computed<CatalogProduct | null>(() => {
+  if (!detailKey.value) return null
+  return allProducts.value.find((entry) => entry.key === detailKey.value) ?? null
+})
+const detailStore = computed(() => {
+  const entry = detailEntry.value
+  if (!entry) return null
+  return storeService.storeByAddress(entry.storeAddress) ?? null
+})
+const detailProduct = computed<StoreProduct | null>(() => {
+  const entry = detailEntry.value
+  if (!entry) return null
+  const store = detailStore.value
+  const payload = store ? storeService.payloadFor(store) : null
+  return payload?.products.find((product) => product.id === entry.product.id) ?? entry.product
+})
+const detailImages = computed(() => {
+  const product = detailProduct.value
+  const store = detailStore.value
+  if (!product) return []
+  const out: { id: string; src: string; alt: string }[] = []
+  for (const ref of product.images) {
+    const src = store ? storeService.imageFor(store.pubkey, ref.id) : undefined
+    if (src) out.push({ id: ref.id, src, alt: ref.alt || product.name })
+  }
+  if (!out.length && detailEntry.value?.image) {
+    out.push({ id: 'cover', src: detailEntry.value.image, alt: product.name })
+  }
+  return out
+})
+const detailOrder = computed(() => {
+  const entry = detailEntry.value
+  if (!entry) return null
+  return storeService.orderForProduct(entry.storePubkey, entry.storeId, entry.product.id) ?? null
+})
+const myDetailOrder = computed(() => (detailOrder.value?.isMine ? detailOrder.value : null))
+const otherDetailOrder = computed(() =>
+  detailOrder.value && !detailOrder.value.isMine ? detailOrder.value : null,
+)
+const addingToCart = ref(false)
+const detailError = ref('')
+
+function openDetails(entry: CatalogProduct): void {
+  detailError.value = ''
+  detailKey.value = entry.key
+}
+
+function closeDetails(): void {
+  detailError.value = ''
+  detailKey.value = ''
+}
+
+async function addDetailToCart(): Promise<void> {
+  const entry = detailEntry.value
+  const store = detailStore.value
+  const product = detailProduct.value
+  if (!entry || !store || !product || entry.isMine || addingToCart.value) return
+  detailError.value = ''
+  addingToCart.value = true
+  try {
+    const buyerName = loadStoredName(LS_KEYS.guestName, 'Guest') || 'Guest'
+    await storeService.lockProduct(store, product, buyerName)
+    toast(`Added “${product.name}” to your cart`, 'success')
+  } catch (err) {
+    detailError.value = describeError(err)
+    toast(describeError(err), 'error')
+  } finally {
+    addingToCart.value = false
+  }
+}
+
+function openStoreFromDetails(): void {
+  const entry = detailEntry.value
+  if (!entry) return
+  closeDetails()
+  openStore(entry.storeAddress)
+}
+
 function openReport(entry: CatalogProduct): void {
   if (entry.isMine) return
   const store = storeService.storeByAddress(entry.storeAddress)
   if (!store) return
   const product = storeService.payloadFor(store)?.products.find((item) => item.id === entry.product.id) ?? entry.product
   reportTarget.value = { store, product }
+}
+
+function reportFromDetails(): void {
+  const entry = detailEntry.value
+  if (!entry) return
+  closeDetails()
+  openReport(entry)
 }
 
 watch(
@@ -436,14 +528,153 @@ onBeforeUnmount(() => {
               >
                 <Flag :size="13" /> Report
               </button>
-              <button type="button" class="btn btn-primary btn-sm view-store-product-btn" @click="openStore(entry.storeAddress)">
-                <Store :size="14" /> {{ entry.isMine ? 'Open your store' : 'View store & lock' }}
-              </button>
+              <div class="product-foot-actions">
+                <button
+                  type="button"
+                  class="btn btn-outline btn-sm view-store-product-btn"
+                  data-testid="product-view-store-btn"
+                  @click="openStore(entry.storeAddress)"
+                >
+                  <Store :size="14" /> {{ entry.isMine ? 'Open your store' : 'View store' }}
+                </button>
+                <button
+                  type="button"
+                  class="btn btn-primary btn-sm product-details-btn"
+                  data-testid="product-more-details-btn"
+                  @click="openDetails(entry)"
+                >
+                  <Info :size="14" /> More details
+                </button>
+              </div>
             </div>
           </div>
         </article>
       </div>
     </section>
+
+    <BaseModal
+      v-if="detailEntry && detailProduct"
+      :title="detailProduct.name"
+      :subtitle="detailEntry.storeName"
+      size="lg"
+      @close="closeDetails"
+    >
+      <div class="product-detail" data-testid="product-details-modal">
+        <div v-if="detailImages.length" class="detail-gallery" :class="{ single: detailImages.length === 1 }">
+          <img
+            v-for="img in detailImages"
+            :key="img.id"
+            class="detail-image"
+            :src="img.src"
+            :alt="img.alt"
+          />
+        </div>
+        <div v-else class="detail-gallery-empty">
+          <Image :size="34" />
+          <span>No product images</span>
+        </div>
+
+        <div class="detail-badges">
+          <span class="badge"><Tag :size="12" /> {{ detailEntry.category }}</span>
+          <span v-if="detailEntry.distanceKm !== null" class="badge badge-cyan">
+            <Navigation :size="12" /> {{ distanceLabel(detailEntry.distanceKm) }}
+          </span>
+          <span v-if="detailEntry.isMine" class="badge badge-violet">
+            <UserRound :size="12" /> Your product
+          </span>
+        </div>
+
+        <div class="detail-description-block">
+          <h3>Description</h3>
+          <p v-if="detailProduct.description" class="detail-description">{{ detailProduct.description }}</p>
+          <p v-else class="detail-description muted">No description provided.</p>
+        </div>
+
+        <div class="detail-price">
+          <div>
+            <span class="field-label">Price</span>
+            <strong class="price-fiat">{{ formatFiat(detailProduct.price, detailProduct.currency) }}</strong>
+          </div>
+          <div class="detail-price-mono">
+            <span class="price-btc mono">≈ {{ formatBtc(detailProduct.price, detailProduct.currency) }}</span>
+            <span class="price-sats mono">{{ formatSats(detailProduct.price, detailProduct.currency) }}</span>
+            <span class="currency-chip badge">
+              {{ detailProduct.currency }} {{ CURRENCY_SYMBOLS[detailProduct.currency] }}
+            </span>
+          </div>
+        </div>
+
+        <div class="detail-store">
+          <div class="detail-store-info">
+            <span class="detail-store-icon"><Store :size="17" /></span>
+            <div>
+              <strong>{{ detailEntry.storeName }}</strong>
+              <span class="mono">{{ shortNpub(detailEntry.storeNpub, 22, 8) }}</span>
+              <span v-if="detailEntry.storeLocation" class="detail-store-location">
+                <MapPin :size="12" />
+                {{ detailEntry.storeLocation.label || formatCoords(detailEntry.storeLocation) }}
+              </span>
+              <span v-else class="detail-store-location muted">
+                <MapPin :size="12" /> No store location set
+              </span>
+            </div>
+          </div>
+          <button
+            type="button"
+            class="btn btn-outline btn-sm detail-view-store-btn"
+            @click="openStoreFromDetails"
+          >
+            <Store :size="14" /> View store
+          </button>
+        </div>
+
+        <div v-if="detailError" class="banner banner-error">
+          <CircleX :size="15" />
+          <span>{{ detailError }}</span>
+        </div>
+      </div>
+
+      <template #footer>
+        <button
+          v-if="!detailEntry.isMine"
+          type="button"
+          class="btn btn-ghost detail-report-btn"
+          @click="reportFromDetails"
+        >
+          <Flag :size="14" /> Report
+        </button>
+        <button type="button" class="btn btn-ghost" @click="closeDetails">Close</button>
+        <template v-if="detailEntry.isMine">
+          <button type="button" class="btn btn-primary" @click="openStoreFromDetails">
+            <Store :size="15" /> Open your store
+          </button>
+        </template>
+        <template v-else-if="myDetailOrder">
+          <span class="badge badge-green">
+            <ShoppingCart :size="12" />
+            {{ myDetailOrder.status === 'paid' ? 'Paid' : 'In your cart' }}
+          </span>
+          <a class="btn btn-primary" href="#/cart" @click="closeDetails">
+            <ShoppingCart :size="15" /> View cart
+          </a>
+        </template>
+        <template v-else-if="otherDetailOrder">
+          <span class="badge badge-amber">Currently reserved by another buyer</span>
+        </template>
+        <button
+          v-else
+          type="button"
+          class="btn btn-primary add-to-cart-btn"
+          data-testid="product-detail-add-to-cart"
+          :disabled="addingToCart"
+          @click="addDetailToCart"
+        >
+          <LoaderCircle v-if="addingToCart" :size="15" class="spin" />
+          <ShoppingCart v-else :size="15" />
+          {{ addingToCart ? 'Adding…' : 'Add to cart' }}
+        </button>
+      </template>
+    </BaseModal>
 
     <ReportModal
       v-if="reportTarget"
@@ -885,8 +1116,163 @@ onBeforeUnmount(() => {
 .currency-chip {
   font-size: 10.5px;
 }
-.view-store-product-btn {
+.product-foot-actions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
   margin-left: auto;
+}
+.product-detail {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+.detail-gallery {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+}
+.detail-gallery.single {
+  grid-template-columns: 1fr;
+}
+.detail-image {
+  width: 100%;
+  height: 170px;
+  object-fit: cover;
+  display: block;
+  border-radius: 12px;
+  border: 1px solid var(--border);
+  background: rgba(255, 255, 255, 0.03);
+}
+.detail-gallery.single .detail-image {
+  height: 240px;
+}
+.detail-gallery-empty {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  height: 150px;
+  border-radius: 12px;
+  border: 1px dashed var(--border);
+  background: rgba(255, 255, 255, 0.025);
+  color: var(--faint);
+  font-size: 12px;
+}
+.detail-badges {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.detail-description-block {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+.detail-description-block h3 {
+  font-size: 12px;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--muted);
+}
+.detail-description {
+  color: var(--text-soft);
+  font-size: 13.5px;
+  line-height: 1.6;
+  white-space: pre-line;
+  overflow-wrap: anywhere;
+}
+.detail-description.muted {
+  color: var(--faint);
+}
+.detail-price {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+  padding: 12px 14px;
+  border-radius: 12px;
+  border: 1px solid var(--border);
+  background: rgba(255, 255, 255, 0.03);
+}
+.detail-price > div:first-child {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.detail-price-mono {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 3px;
+}
+.detail-price-mono .currency-chip {
+  margin-top: 2px;
+}
+.detail-store {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+  padding: 12px 14px;
+  border-radius: 12px;
+  border: 1px solid var(--border);
+  background: rgba(255, 255, 255, 0.025);
+}
+.detail-store-info {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  min-width: 0;
+}
+.detail-store-icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 36px;
+  height: 36px;
+  border-radius: 11px;
+  background: rgba(139, 124, 255, 0.16);
+  color: #cfc8ff;
+  flex: none;
+}
+.detail-store-info > div {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+.detail-store-info strong {
+  font-size: 13.5px;
+  font-weight: 700;
+}
+.detail-store-info .mono {
+  font-size: 11px;
+  color: var(--faint);
+}
+.detail-store-location {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  color: var(--muted);
+  font-size: 11.5px;
+  line-height: 1.4;
+}
+.detail-store-location svg {
+  flex: none;
+  color: var(--accent-2);
+}
+.detail-store-location.muted,
+.detail-store-location.muted svg {
+  color: var(--faint);
+}
+.detail-report-btn {
+  margin-right: auto;
 }
 .empty-card {
   display: flex;

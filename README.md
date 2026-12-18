@@ -47,6 +47,8 @@ API calls.
   recent** (`product.createdAt`, falling back to store update time) and **Nearest to me** (haversine distance from a
   reference location). Reference location comes from browser geolocation (**Use my location**) or manual lat/lng and
   persists locally (`nw.v1.geo.user`). Products from stores without a GPS location are listed after located stores.
+  Each product card has **View store** and **More details** buttons; the details modal shows the full image gallery,
+  description, fiat/BTC/sats pricing, store info and an **Add to cart** action (plus report and view-store shortcuts).
   The JS API exposes `stores.products(options)` and `stores.categories(query?)`.
 - **Categories & OpenStreetMap store locations** — every product has a `category` (free-form, suggestions like
   Electronics / Clothing & Apparel / Home & Garden / Books & Media / Other) and `createdAt`. Stores can publish an
@@ -517,10 +519,12 @@ The full protocol is in [`docs/RELEASE_PROTOCOL.md`](docs/RELEASE_PROTOCOL.md) a
 The Android project lives in [`android/`](android/) (pure Android framework Java, no AndroidX dependency):
 
 - **Package / SDK:** `com.nostrhall.app`, version from `package.json` (`versionName` + derived `versionCode = major*10000 + minor*100 + patch`), minSdk 26 (Android 8.0+), targetSdk 34, compileSdk 35.
-- **Bundled app:** `npm run build` output is synced into `android/app/src/main/assets/www` and served by
+- **Bundled app:** `npm run build` output is synced into the APK's generated `assets/www` and served by
   `MainActivity` from `https://appassets.androidplatform.net/nostr-webrtc/` (secure context, offline app shell).
   All features — P2P WebRTC rooms, calls, stores, OSM maps, product catalog, Messenger, live-location sharing and
-  self-custodial escrow — are identical to the web app.
+  self-custodial escrow — are identical to the web app. Web and Android must always stay in feature parity: after any
+  web change, run `npm run android:apk` to rebuild the signed release APK with the updated bundled web app (see
+  [`AGENTS.md`](AGENTS.md)).
 - **Native bridges:** runtime permissions for geolocation, camera and microphone (`PermissionRequest` grants only the
   app origin); `onShowFileChooser` for product/host file uploads; `DownloadListener` + `window.NostrHallAndroid`
   chunked download bridge (`beginDownload / appendDownloadChunk / finishDownload / abortDownload / getDeviceInfo`)
@@ -658,7 +662,8 @@ src/
     HomeView.vue             main page: cards/links to every tab, live stats, recent products, live P2P rooms, stores
     ReportModal.vue          report store/product modal: 4 categories, optional note, threshold/stale rules explanation
     ProductsView.vue         cross-store product catalog: search, category chips, recent/distance sort, reference
-                             location + geolocation, product cards with distance/OSM location
+                             location + geolocation, product cards with distance/OSM location, View store / More
+                             details, product details modal with gallery and Add to cart
     OsmMap.vue               Leaflet + OpenStreetMap map: static markers, editable click/drag picker, fit/pan helpers
     OffersView.vue           renamed P2P tab: hero + live P2P room feed with filters/search/countdowns
     StoresView.vue           store directory, store detail, OSM location map, unlock, product cards with category,
