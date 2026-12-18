@@ -40,3 +40,32 @@ npm run android:apk   # rebuilds web + signed release APK at release/NostrHall-a
 
 Run relevant Playwright e2e specs when UI behavior changes. Keep `release/NostrHall-android.apk`
 updated whenever the bundled web app changes.
+
+## Android APK release standard (mandatory)
+
+All hdlopesrocha projects with Android APKs share one GitHub Releases asset naming convention:
+
+| Asset | Pattern | Purpose |
+| --- | --- | --- |
+| Versioned APK | `<App>-v<X.Y.Z>.apk` | Immutable APK for release tag `vX.Y.Z` |
+| Latest alias | `<App>-latest.apk` | Byte-identical copy of the versioned APK, refreshed on every stable release |
+
+Rules:
+
+- Every stable GitHub Release MUST attach both the versioned APK (`NostrHall-vX.Y.Z.apk`) and the latest
+  alias (`NostrHall-latest.apk`), plus `NostrHall-web-vX.Y.Z.zip` and `SHA256SUMS.txt`.
+- Public/portfolio download links MUST target the latest alias via
+  `https://github.com/hdlopesrocha/nostr-webrtc/releases/latest/download/NostrHall-latest.apk` so they
+  always resolve to the newest stable release. Version-pinned app links use
+  `https://github.com/hdlopesrocha/nostr-webrtc/releases/download/vX.Y.Z/NostrHall-vX.Y.Z.apk`.
+- `release/NostrHall-android.apk` is only the local staging input for the Release workflow. The workflow
+  publishes it under the standard names above; `NostrHall-android.apk` is also kept as a legacy
+  compatibility asset on releases until all clients migrate to the standard names, but it is not the
+  canonical download for new links.
+- Never publish debug or unsigned APKs; never move, delete or reuse a published tag — bump the version
+  instead. Keep `.github/workflows/release.yml`, `docs/RELEASE_PROTOCOL.md` and release notes aligned
+  with these asset names.
+- For this repository `<App>` is `NostrHall`, for example:
+  - `NostrHall-v1.1.3.apk`
+  - `NostrHall-latest.apk`
+  - latest URL: `https://github.com/hdlopesrocha/nostr-webrtc/releases/latest/download/NostrHall-latest.apk`

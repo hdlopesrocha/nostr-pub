@@ -114,9 +114,14 @@ jobs:
           set -euo pipefail
           mkdir -p release-assets
           test ! -e dist/NostrHall-android.apk
+          VERSIONED="NostrHall-${TAG}.apk"
+          LATEST="NostrHall-latest.apk"
+          cp release/NostrHall-android.apk "release-assets/$VERSIONED"
+          cp release/NostrHall-android.apk "release-assets/$LATEST"
+          # Legacy compatibility alias for clients pinned to the historical name.
           cp release/NostrHall-android.apk release-assets/NostrHall-android.apk
           (cd dist && zip -qr "../release-assets/NostrHall-web-${TAG}.zip" .)
-          (cd release-assets && sha256sum NostrHall-android.apk "NostrHall-web-${TAG}.zip" > SHA256SUMS.txt)
+          (cd release-assets && sha256sum "$VERSIONED" "$LATEST" NostrHall-android.apk "NostrHall-web-${TAG}.zip" > SHA256SUMS.txt)
           ls -lh release-assets
           cat release-assets/SHA256SUMS.txt
 
@@ -143,11 +148,15 @@ jobs:
           TAG: ${{ steps.version.outputs.tag }}
         run: |
           set -euo pipefail
+          VERSIONED="NostrHall-${TAG}.apk"
+          LATEST="NostrHall-latest.apk"
           rm -rf /tmp/released-apk
           mkdir -p /tmp/released-apk
-          gh release download "$TAG" --pattern NostrHall-android.apk --dir /tmp/released-apk
+          gh release download "$TAG" --pattern "$VERSIONED" --pattern "$LATEST" --pattern NostrHall-android.apk --dir /tmp/released-apk
+          cmp release/NostrHall-android.apk "/tmp/released-apk/$VERSIONED"
+          cmp release/NostrHall-android.apk "/tmp/released-apk/$LATEST"
           cmp release/NostrHall-android.apk /tmp/released-apk/NostrHall-android.apk
-          echo "Verified https://github.com/hdlopesrocha/nostr-webrtc/releases/download/${TAG}/NostrHall-android.apk"
+          echo "Verified https://github.com/hdlopesrocha/nostr-webrtc/releases/download/${TAG}/${VERSIONED} (+ ${LATEST})"
 
       - name: Deploy web app only to GitHub Pages
         uses: peaceiris/actions-gh-pages@v4

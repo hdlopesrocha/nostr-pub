@@ -24,12 +24,20 @@ APK.
     (e.g. `1.1.0` → `10100`, `1.1.1` → `10101`, `1.2.0` → `10200`).
   - Android requires the `versionCode` to be strictly increasing for updates;
     never lower it or reuse a published version for a different APK.
-- **Android APK download URL:** the main-page button, top-bar APK button, footer
-  link and in-app docs all use `ANDROID_APK_URL` from `src/lib/appLinks.ts`:
-  `https://github.com/hdlopesrocha/nostr-webrtc/releases/download/vX.Y.Z/NostrHall-android.apk`.
-  The URL is pinned to the app version so it always matches the UI version and
-  each release keeps an immutable APK asset. `VITE_ANDROID_APK_URL` is only an
-  explicit build-time override for unusual self-hosted mirrors.
+- **Android APK release assets (standard naming):** every stable GitHub Release
+  publishes the immutable versioned APK `NostrHall-vX.Y.Z.apk` and its
+  byte-identical latest alias `NostrHall-latest.apk`. Public/portfolio "latest"
+  links use
+  `https://github.com/hdlopesrocha/nostr-webrtc/releases/latest/download/NostrHall-latest.apk`
+  so they always resolve to the newest stable release; version-pinned links use
+  `https://github.com/hdlopesrocha/nostr-webrtc/releases/download/vX.Y.Z/NostrHall-vX.Y.Z.apk`.
+- **Current in-app download URL:** the main-page button, top-bar APK button, footer
+  link and in-app docs use `ANDROID_APK_URL` from `src/lib/appLinks.ts`
+  (`releases/download/vX.Y.Z/NostrHall-android.apk`). `NostrHall-android.apk` is a
+  legacy compatibility asset retained alongside the standard names until clients
+  migrate; new links must use `NostrHall-latest.apk` / `NostrHall-vX.Y.Z.apk`.
+  `VITE_ANDROID_APK_URL` is only an explicit build-time override for unusual
+  self-hosted mirrors.
 - `npm run release:check [vX.Y.Z]` validates the package/lock/tag version contract
   and rejects a forbidden `public/NostrHall-android.apk` file.
 
@@ -92,18 +100,21 @@ versions (including the APK release URL) derive automatically from
      `versionName` matches the tag;
    - asserts that `dist/` contains no APK (`dist/NostrHall-android.apk` absent);
    - packages release assets:
-     - `NostrHall-android.apk`
+     - `NostrHall-vX.Y.Z.apk` (versioned signed APK)
+     - `NostrHall-latest.apk` (byte-identical latest alias)
+     - `NostrHall-android.apk` (legacy compatibility alias of the same APK)
      - `NostrHall-web-vX.Y.Z.zip` (production web build only, no APK)
      - `SHA256SUMS.txt`
    - publishes the GitHub Release `Nostr Hall vX.Y.Z` (notes from
      `docs/releases/vX.Y.Z.md` when present, otherwise auto-generated notes) and
      uploads the assets (or re-uploads assets with `--clobber` when re-run);
-   - verifies `NostrHall-android.apk` downloads from the GitHub Release and
-     matches the staged APK byte-for-byte;
+   - verifies `NostrHall-vX.Y.Z.apk`, `NostrHall-latest.apk` and legacy
+     `NostrHall-android.apk` download from the GitHub Release and match the
+     staged APK byte-for-byte;
    - then deploys **only the web build** (`dist/`) to the `gh-pages` branch,
-     updating https://hdlopesrocha.github.io/nostr-webrtc/. The site's APK
-     buttons download the released asset from
-     https://github.com/hdlopesrocha/nostr-webrtc/releases/download/vX.Y.Z/NostrHall-android.apk.
+     updating https://hdlopesrocha.github.io/nostr-webrtc/. The standard latest
+     download URL is
+     https://github.com/hdlopesrocha/nostr-webrtc/releases/latest/download/NostrHall-latest.apk.
 
 ## 4. GitHub Actions workflows and signing secrets
 
@@ -138,21 +149,24 @@ uninstalling).
 ## 5. GitHub Release assets and checksums
 
 Each GitHub Release contains:
-- `NostrHall-android.apk` — signed Android APK. This is the **only** APK
-  download source for the app;
+- `NostrHall-vX.Y.Z.apk` — immutable versioned signed Android APK;
+- `NostrHall-latest.apk` — byte-identical latest alias, used by public "latest"
+  download links;
+- `NostrHall-android.apk` — legacy compatibility alias of the same APK (kept while
+  older clients still reference the historical name);
 - `NostrHall-web-vX.Y.Z.zip` — static production web build (`dist/`, no APK);
-- `SHA256SUMS.txt` — SHA-256 checksums for both archives.
+- `SHA256SUMS.txt` — SHA-256 checksums for all release files.
 
-The release workflow publishes the GitHub Release and verifies the APK asset
+The release workflow publishes the GitHub Release and verifies the APK assets
 before deploying the web app to Pages. Pages serves no APK and `public/` contains
-no APK. Download the current APK from its release asset:
-<https://github.com/hdlopesrocha/nostr-webrtc/releases/latest/download/NostrHall-android.apk>
-(or the version-pinned URL used by the app).
+no APK. Download the current APK from its standard latest asset:
+<https://github.com/hdlopesrocha/nostr-webrtc/releases/latest/download/NostrHall-latest.apk>
+(or the version-pinned URL `releases/download/vX.Y.Z/NostrHall-vX.Y.Z.apk`).
 
 Verify downloads locally:
 ```bash
 sha256sum -c SHA256SUMS.txt
-apksigner verify --verbose NostrHall-android.apk
+apksigner verify --verbose NostrHall-latest.apk
 ```
 GitHub Releases page: https://github.com/hdlopesrocha/nostr-webrtc/releases
 
