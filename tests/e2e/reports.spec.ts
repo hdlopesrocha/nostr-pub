@@ -120,7 +120,7 @@ test.describe('Marketplace reporting & moderation', () => {
     await expect.poll(async () => (await relayEvents(request, 1984)).length).toBe(1)
     const firstReport = (await relayEvents(request, 1984))[0]
     expect(firstReport.pubkey).toBe(reporterAPk)
-    expect(firstReport.tags).toContainEqual(['t', 'nostr-webrtc'])
+    expect(firstReport.tags).toContainEqual(['t', 'nostr-pub'])
     expect(firstReport.tags).toContainEqual(['t', 'nostr-hall-report'])
     expect(firstReport.tags).toContainEqual(['p', sellerPk])
     expect(firstReport.tags).toContainEqual(['e', storeEventId])

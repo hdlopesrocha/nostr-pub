@@ -430,7 +430,7 @@ function leave(): void {
   padding: 10px 13px;
   border-radius: 13px;
   border: 1px solid var(--border);
-  background: rgba(12, 19, 34, 0.65);
+  background: rgba(12,12,15, 0.65);
 }
 .stat-label {
   display: inline-flex;
@@ -504,15 +504,15 @@ function leave(): void {
   width: 58px;
   height: 58px;
   border-radius: 17px;
-  background: rgba(212, 164, 95, 0.12);
-  border: 1px solid rgba(212, 164, 95, 0.26);
-  color: #f4e2c2;
+  background: rgba(255,255,255, 0.12);
+  border: 1px solid rgba(255,255,255, 0.26);
+  color: #e4e4e7;
   margin-bottom: 4px;
 }
 .status-icon.error {
-  background: rgba(217, 122, 108, 0.12);
-  border-color: rgba(217, 122, 108, 0.3);
-  color: #f0c6bf;
+  background: rgba(248,113,113, 0.12);
+  border-color: rgba(248,113,113, 0.3);
+  color: #fca5a5;
 }
 .stage-empty h3,
 .stage-status h3 {
@@ -562,25 +562,25 @@ function leave(): void {
   width: 20px;
   height: 20px;
   border-radius: 50%;
-  background: rgba(235, 213, 186, 0.12);
+  background: rgba(255,255,255, 0.12);
   font-size: 11px;
   font-weight: 700;
 }
 .progress-steps li.active {
-  background: rgba(212, 164, 95, 0.1);
-  border-color: rgba(212, 164, 95, 0.28);
+  background: rgba(255,255,255, 0.1);
+  border-color: rgba(255,255,255, 0.28);
   color: var(--text-soft);
 }
 .progress-steps li.active span {
-  background: rgba(212, 164, 95, 0.3);
-  color: #ece8ff;
+  background: rgba(255,255,255, 0.3);
+  color: #eef2ff;
 }
 .progress-steps li.done {
   color: var(--muted);
 }
 .progress-steps li.done span {
-  background: rgba(143, 184, 138, 0.2);
-  color: #d6e8d2;
+  background: rgba(134,239,172, 0.2);
+  color: #dcfce7;
 }
 .controls {
   display: flex;

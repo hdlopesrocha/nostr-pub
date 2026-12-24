@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import {
+  ANDROID_LATEST_RELEASE_API,
   androidApkDownloadUrl,
   androidApkUrlForVersion,
   isNewerAndroidVersion,
@@ -19,9 +20,12 @@ describe('Android APK update availability', () => {
 
   it('builds the newest release APK URL', () => {
     expect(androidApkUrlForVersion('1.2.3')).toBe(
-      'https://github.com/hdlopesrocha/nostr-webrtc/releases/download/v1.2.3/NostrHall-android.apk',
+      'https://github.com/hdlopesrocha/nostr-pub/releases/download/v1.2.3/NostrHall-v1.2.3.apk',
     )
     expect(androidApkUrlForVersion('v1.2.3')).toBe(androidApkUrlForVersion('1.2.3'))
+    expect(ANDROID_LATEST_RELEASE_API).toBe(
+      'https://api.github.com/repos/hdlopesrocha/nostr-pub/releases/latest',
+    )
   })
 
   it('keeps the APK download visible in a normal browser', () => {

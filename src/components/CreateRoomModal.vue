@@ -279,9 +279,9 @@ async function submit(): Promise<void> {
   background: rgba(255, 255, 255, 0.05);
 }
 .mode-card.active {
-  border-color: rgba(212, 164, 95, 0.65);
-  background: rgba(212, 164, 95, 0.12);
-  box-shadow: inset 0 0 0 1px rgba(212, 164, 95, 0.2);
+  border-color: rgba(255,255,255, 0.65);
+  background: rgba(255,255,255, 0.12);
+  box-shadow: inset 0 0 0 1px rgba(255,255,255, 0.2);
   color: var(--text);
 }
 .mode-top {
@@ -296,8 +296,8 @@ async function submit(): Promise<void> {
   width: 30px;
   height: 30px;
   border-radius: 9px;
-  background: rgba(212, 164, 95, 0.16);
-  color: #d6d0ff;
+  background: rgba(255,255,255, 0.16);
+  color: #e0e7ff;
   flex: none;
 }
 .mode-name {
@@ -347,9 +347,9 @@ async function submit(): Promise<void> {
   background: rgba(255, 255, 255, 0.07);
 }
 .slot-btn.active {
-  border-color: rgba(212, 164, 95, 0.7);
-  background: rgba(212, 164, 95, 0.2);
-  color: #f6ead8;
+  border-color: rgba(255,255,255, 0.7);
+  background: rgba(255,255,255, 0.2);
+  color: #fafafa;
 }
 .private-box {
   display: flex;
@@ -364,8 +364,8 @@ async function submit(): Promise<void> {
     background 0.15s ease;
 }
 .private-box.on {
-  border-color: rgba(212, 164, 95, 0.36);
-  background: rgba(212, 164, 95, 0.07);
+  border-color: rgba(255,255,255, 0.36);
+  background: rgba(255,255,255, 0.07);
 }
 .switch-label {
   display: inline-flex;
@@ -397,7 +397,7 @@ async function submit(): Promise<void> {
 .publish-note code {
   font-family: var(--font-mono);
   font-size: 11.5px;
-  color: #f4e2c2;
+  color: #e4e4e7;
 }
 @media (max-width: 620px) {
   .form-grid.two,

@@ -110,6 +110,7 @@ import { parseMarketReportEvent, REPORT_CATEGORY_LABELS, type MarketReportRecord
 
 const ROOTS_STORAGE_KEY = 'nw.v1.dating.governanceRoots'
 const LOCAL_REPORTS_PREFIX = 'nw.v1.moderation.reports.'
+/** Default first moderator / governance root: npub1vllnekxk2gqhmahcspn90n95a2plr3ldc2t8jk9r23vlj550lzzqfycvmr. */
 const DEFAULT_PLATFORM_GOVERNANCE_ROOTS = ['67ff3cd8d652017df6f8806657ccb4ea83f1c7edc2967958a35459f9528ff884']
 const HEX64_RE = /^[0-9a-f]{64}$/
 const STORE_ADDRESS_RE = /^30070:[0-9a-f]{64}:[A-Za-z0-9_-]{3,64}$/

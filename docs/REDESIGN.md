@@ -169,3 +169,20 @@ assumptions. Key points:
 - Docs updated: `DEVELOPER_PROTOCOL_MANUAL.md`, `AUDIO_NETWORK.md`, in-app API & Protocol
   and Developer Documentation pages, README; tests added in `video-donation.test.ts`,
   `donation.spec.ts`, `video-screenshare.spec.ts`.
+
+## Minimalist dark theme & icon navigation (follow-up 3)
+
+- Global tokens in `src/style.css` now use a neutral near-black minimalist dark palette:
+  `#09090b` background, zinc surfaces/borders, white primary actions, clean sans-serif
+  typography (serif display font removed), no body gradients/textures and flat panels.
+- Component scoped styles were migrated from the warm brown/amber Hall palette to the
+  same neutral zinc scale, preserving semantic green/red/cyan/amber states with muted
+  tints and converting canvas/recording composition fills to the neutral palette.
+- Top navigation in `src/App.vue` is an icon-only bar: all 13 sections are always visible
+  as compact Lucide icon buttons with `title` tooltips, `aria-label` and `.sr-only` text
+  for accessibility/tests. Active route is a solid white pill; alerts/cart counts use
+  badge dots. On phones the nav wraps into a 7-column icon grid (two rows), so no tab is
+  clipped or hidden off-screen. The top-bar donation/APK actions are matching icon
+  buttons, with identity/settings and notifications compacted on the right.
+- Mobile overflow fixes: inline API docs code wraps instead of forcing horizontal page
+  scroll, and the Moderation hero/chips constrain to the viewport on narrow screens.

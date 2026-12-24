@@ -39,7 +39,7 @@ marketplace and donations. There is no separate Dating account or password.
 ## 2. Event kinds and relay behaviour
 
 All Dating events carry the app hashtag tag `["t", "<hashtag>"]` (default
-`nostr-webrtc`), a protocol marker tag and the `client` tag, so existing relay filters
+`nostr-pub`), a protocol marker tag and the `client` tag, so existing relay filters
 and hashtag isolation apply. Private matching data does not go in clear event fields.
 
 | Kind | Name | Relay behaviour | Author | Content / purpose |
@@ -364,8 +364,9 @@ same signed events and reducer with `#/moderation`.
 - Roots come from (highest priority): localStorage
   `nw.v1.dating.governanceRoots`, `VITE_DATING_GOVERNANCE_PUBKEYS`, URL query
   `?datingGovernanceRoots=`/`?datingGovernanceRoot=`, or built-in default root
-  (`67ff3cd8d652017df6f8806657ccb4ea83f1c7edc2967958a35459f9528ff884`, the repository
-  developer identity). Deployments should configure their own root(s) out-of-band; the
+  (`npub1vllnekxk2gqhmahcspn90n95a2plr3ldc2t8jk9r23vlj550lzzqfycvmr` /
+  `67ff3cd8d652017df6f8806657ccb4ea83f1c7edc2967958a35459f9528ff884`, the repository
+  developer identity and default first moderator/root). Deployments should configure their own root(s) out-of-band; the
   default is a convenience trust anchor, not an immutable protocol rule.
 - **Bootstrap:** with roots configured, only root-signed governance is valid; with zero
   appointed moderators setup mode allows a root to appoint the first moderator. When

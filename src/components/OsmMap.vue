@@ -169,7 +169,7 @@ onBeforeUnmount(() => {
   overflow: hidden;
   border-radius: 14px;
   border: 1px solid var(--border-strong);
-  background: #101827;
+  background: #111114;
   z-index: 0;
 }
 .osm-map-host {
@@ -180,12 +180,12 @@ onBeforeUnmount(() => {
 .osm-map-wrap :deep(.leaflet-container) {
   width: 100%;
   height: 100%;
-  background: #0d1626;
+  background: #0f0f12;
   font-family: var(--font-sans);
   font-size: 11px;
 }
 .osm-map-wrap :deep(.leaflet-control-attribution) {
-  background: rgba(23, 18, 15, 0.78);
+  background: rgba(9,9,11, 0.78);
   color: var(--muted);
   font-size: 10px;
   border-radius: 6px 0 0 0;
@@ -194,12 +194,12 @@ onBeforeUnmount(() => {
   color: var(--accent-2);
 }
 .osm-map-wrap :deep(.leaflet-bar a) {
-  background: rgba(10, 17, 32, 0.92);
+  background: rgba(12,12,15, 0.92);
   color: var(--text);
   border-bottom-color: var(--border);
 }
 .osm-map-wrap :deep(.leaflet-bar a:hover) {
-  background: rgba(30, 41, 59, 0.96);
+  background: rgba(24,24,27, 0.96);
 }
 .osm-map-wrap :deep(.hall-map-marker) {
   background: transparent;
@@ -216,25 +216,25 @@ onBeforeUnmount(() => {
   height: 24px;
   border-radius: 50% 50% 50% 5px;
   transform: rotate(-45deg);
-  background: linear-gradient(135deg, #e0b36d, #7fa8a0);
-  border: 2px solid #1a120c;
+  background: linear-gradient(135deg, #f4f4f5, #67e8f9);
+  border: 2px solid #0c0c0f;
   box-shadow: 0 6px 16px rgba(0, 0, 0, 0.55);
 }
 .osm-map-wrap :deep(.hall-map-pin span) {
   width: 8px;
   height: 8px;
   border-radius: 50%;
-  background: #1a120c;
+  background: #0c0c0f;
   transform: rotate(45deg);
 }
 .osm-map-wrap :deep(.hall-map-marker--user .hall-map-pin) {
-  background: linear-gradient(135deg, #8fb88a, #7fa8a0);
+  background: linear-gradient(135deg, #86efac, #67e8f9);
 }
 .osm-map-wrap :deep(.hall-map-marker--primary .hall-map-pin) {
-  background: linear-gradient(135deg, #e0b36d, #d97a6c);
+  background: linear-gradient(135deg, #f4f4f5, #f87171);
 }
 .osm-map-wrap :deep(.leaflet-tooltip) {
-  background: rgba(8, 14, 27, 0.94);
+  background: rgba(9,9,11, 0.94);
   color: var(--text);
   border: 1px solid var(--border-strong);
   border-radius: 8px;

@@ -123,7 +123,10 @@ import {
   type DatingReportCase,
 } from './datingGovernance'
 
-/** Production default trust anchor (developer identity public key); override via env/local settings/API. */
+/**
+ * Production default first moderator / trust anchor
+ * (npub1vllnekxk2gqhmahcspn90n95a2plr3ldc2t8jk9r23vlj550lzzqfycvmr); override via env/local settings/API.
+ */
 export const DEFAULT_DATING_GOVERNANCE_ROOTS = ['67ff3cd8d652017df6f8806657ccb4ea83f1c7edc2967958a35459f9528ff884']
 
 const ROOTS_STORAGE_KEY = 'nw.v1.dating.governanceRoots'

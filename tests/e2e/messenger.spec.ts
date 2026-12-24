@@ -36,7 +36,7 @@ test.describe('Messenger, private room invitations and seller public rooms', () 
     const contactEvent = (await relayEvents(request, 3))[0]
     expect(contactEvent.pubkey).toBe(sellerPk)
     expect(contactEvent.tags).toContainEqual(['p', buyerPk, '', 'Bob Buyer'])
-    expect(contactEvent.tags).toContainEqual(['t', 'nostr-webrtc'])
+    expect(contactEvent.tags).toContainEqual(['t', 'nostr-pub'])
 
     // Seller sends a NIP-04 DM; relay only stores ciphertext.
     await seller.page.locator('.messenger-input').fill('Hi Bob — your order is ready for BTC payment.')
@@ -50,7 +50,7 @@ test.describe('Messenger, private room invitations and seller public rooms', () 
     expect(dm1.content).toContain('?iv=')
     expect(dm1.content).not.toContain('ready for BTC payment')
     expect(dm1.tags).toContainEqual(['p', buyerPk])
-    expect(dm1.tags).toContainEqual(['t', 'nostr-webrtc'])
+    expect(dm1.tags).toContainEqual(['t', 'nostr-pub'])
     expect(dm1.tags).toContainEqual(['t', 'nostr-dm'])
 
     // Buyer (still on the Offers tab) sees an unread badge on the Messenger tab.

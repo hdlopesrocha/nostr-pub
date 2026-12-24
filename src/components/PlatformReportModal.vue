@@ -183,9 +183,9 @@ async function submit(): Promise<void> {
   gap: 10px;
   padding: 12px 14px;
   border-radius: 12px;
-  border: 1px solid rgba(127, 168, 160, 0.3);
-  background: rgba(127, 168, 160, 0.1);
-  color: #cfe1dd;
+  border: 1px solid rgba(103,232,249, 0.3);
+  background: rgba(103,232,249, 0.1);
+  color: #cffafe;
   font-size: 12.5px;
   line-height: 1.5;
 }
@@ -194,10 +194,10 @@ async function submit(): Promise<void> {
 .evidence-previews { display: flex; gap: 8px; flex-wrap: wrap; }
 .evidence-preview { position: relative; width: 78px; height: 78px; border-radius: 10px; overflow: hidden; border: 1px solid var(--border-strong); }
 .evidence-preview img { width: 100%; height: 100%; object-fit: cover; display: block; }
-.evidence-remove { position: absolute; top: 4px; right: 4px; width: 24px; height: 24px; background: rgba(15, 11, 8, 0.8); color: #f0c6bf; }
+.evidence-remove { position: absolute; top: 4px; right: 4px; width: 24px; height: 24px; background: rgba(9,9,11, 0.8); color: #fca5a5; }
 .confirm-row { display: flex; gap: 9px; align-items: flex-start; font-size: 13px; color: var(--text-soft); cursor: pointer; }
 .confirm-row input { margin-top: 3px; accent-color: var(--accent); flex: none; }
-.report-error { display: flex; gap: 8px; align-items: flex-start; padding: 10px 12px; border-radius: 10px; border: 1px solid rgba(217, 122, 108, 0.35); background: var(--red-soft); color: #f0c6bf; font-size: 13px; }
+.report-error { display: flex; gap: 8px; align-items: flex-start; padding: 10px 12px; border-radius: 10px; border: 1px solid rgba(248,113,113, 0.35); background: var(--red-soft); color: #fca5a5; font-size: 13px; }
 .muted { color: var(--muted); }
 .small { font-size: 11.5px; }
 </style>

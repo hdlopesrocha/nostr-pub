@@ -83,9 +83,9 @@ watch(
   border-radius: 16px;
   overflow: hidden;
   background:
-    radial-gradient(120% 120% at 10% 0%, rgba(212, 164, 95, 0.16), transparent 55%),
-    radial-gradient(120% 120% at 100% 100%, rgba(127, 168, 160, 0.1), transparent 55%),
-    #0a101d;
+    radial-gradient(120% 120% at 10% 0%, rgba(255,255,255, 0.16), transparent 55%),
+    radial-gradient(120% 120% at 100% 100%, rgba(103,232,249, 0.1), transparent 55%),
+    #0c0c0f;
   border: 1px solid var(--border);
   box-shadow: 0 12px 32px rgba(0, 0, 0, 0.35);
   transition:
@@ -93,10 +93,10 @@ watch(
     box-shadow 0.2s ease;
 }
 .tile:hover {
-  border-color: rgba(235, 213, 186, 0.3);
+  border-color: rgba(255,255,255, 0.3);
 }
 .tile--local {
-  border-color: rgba(212, 164, 95, 0.28);
+  border-color: rgba(255,255,255, 0.28);
 }
 .tile-media {
   position: absolute;
@@ -104,7 +104,7 @@ watch(
   width: 100%;
   height: 100%;
   object-fit: contain;
-  background: #050810;
+  background: #09090b;
   display: block;
 }
 .tile-overlay {
@@ -115,7 +115,7 @@ watch(
   align-items: center;
   justify-content: center;
   gap: 8px;
-  background: rgba(5, 8, 16, 0.72);
+  background: rgba(9,9,11, 0.72);
   backdrop-filter: blur(3px);
   color: var(--muted);
   font-size: 12.5px;
@@ -128,7 +128,7 @@ watch(
   width: 46px;
   height: 46px;
   border-radius: 50%;
-  background: rgba(235, 213, 186, 0.12);
+  background: rgba(255,255,255, 0.12);
   border: 1px solid var(--border);
 }
 .tile-caption {
@@ -143,12 +143,12 @@ watch(
   width: fit-content;
   max-width: calc(100% - 20px);
   border-radius: 9px;
-  background: rgba(5, 9, 18, 0.72);
-  border: 1px solid rgba(235, 213, 186, 0.16);
+  background: rgba(9,9,11, 0.72);
+  border: 1px solid rgba(255,255,255, 0.16);
   backdrop-filter: blur(8px);
   font-size: 12px;
   font-weight: 600;
-  color: #e2e8f7;
+  color: #e2e8f0;
 }
 .tile-live-dot {
   flex: none;
@@ -156,7 +156,7 @@ watch(
   height: 7px;
   border-radius: 50%;
   background: var(--green);
-  box-shadow: 0 0 0 3px rgba(143, 184, 138, 0.16);
+  box-shadow: 0 0 0 3px rgba(134,239,172, 0.16);
 }
 .tile-live-dot.off {
   background: var(--faint);
@@ -176,8 +176,8 @@ watch(
   gap: 14px;
   padding: 18px;
   background:
-    radial-gradient(90% 140% at 0% 50%, rgba(212, 164, 95, 0.22), transparent 60%),
-    linear-gradient(135deg, rgba(35, 27, 22, 0.9), rgba(8, 13, 25, 0.95));
+    radial-gradient(90% 140% at 0% 50%, rgba(255,255,255, 0.22), transparent 60%),
+    linear-gradient(135deg, rgba(17,17,19, 0.9), rgba(9,9,11, 0.95));
 }
 .audio-icon {
   flex: none;
@@ -187,12 +187,12 @@ watch(
   width: 48px;
   height: 48px;
   border-radius: 14px;
-  background: rgba(212, 164, 95, 0.18);
-  border: 1px solid rgba(212, 164, 95, 0.36);
-  color: #ddd7ff;
+  background: rgba(255,255,255, 0.18);
+  border: 1px solid rgba(255,255,255, 0.36);
+  color: #e0e7ff;
 }
 .audio-icon.muted {
-  background: rgba(235, 213, 186, 0.1);
+  background: rgba(255,255,255, 0.1);
   border-color: var(--border);
   color: var(--muted);
 }

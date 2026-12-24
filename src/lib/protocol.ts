@@ -22,7 +22,7 @@ import { isRoomMode, isSlotName, type Caps, type RoomMode, type SlotName } from 
 export const PROTOCOL_VERSION = 1
 export const PROTOCOL_ID = 'nostr-webrtc/1'
 export const CLIENT_TAG = 'nostr-webrtc-vue/1.0.0'
-export const DEFAULT_HASHTAG = 'nostr-webrtc'
+export const DEFAULT_HASHTAG = 'nostr-pub'
 
 export const KINDS = {
   OFFER: 30069,

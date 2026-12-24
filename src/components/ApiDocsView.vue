@@ -47,6 +47,8 @@ import {
   showAndroidApkDownload,
 } from '../lib/androidUpdate'
 
+const androidApkFileName = computed(() => `NostrHall-v${androidApkDownloadVersion.value}.apk`)
+
 const toc = [
   { id: 'overview', label: 'Overview' },
   { id: 'quickstart', label: 'Quick start' },
@@ -496,35 +498,35 @@ console.log(nw.donations.forPost(post.eventId))`
 const filterSamples = `// Everything below is filtered by one hashtag plus standard single-letter tags.
 
 // 1. Offer feed + deletions (feed subscribes to both filters in one REQ per relay)
-{ kinds: [30069], "#t": ["nostr-webrtc"] }
-{ kinds: [5],    "#t": ["nostr-webrtc"] }
+{ kinds: [30069], "#t": ["nostr-pub"] }
+{ kinds: [5],    "#t": ["nostr-pub"] }
 
 // 2. Host: answers addressed to it
-{ kinds: [1069], "#t": ["nostr-webrtc"], "#p": [hostPubkey] }
+{ kinds: [1069], "#t": ["nostr-pub"], "#p": [hostPubkey] }
 
 // 3. Host: renegotiation signals addressed to it
-{ kinds: [20069], "#t": ["nostr-webrtc"], "#p": [hostPubkey] }
+{ kinds: [20069], "#t": ["nostr-pub"], "#p": [hostPubkey] }
 
 // 4. Guest: renegotiation signals addressed to it
-{ kinds: [20069], "#t": ["nostr-webrtc"], "#p": [guestPubkey] }
+{ kinds: [20069], "#t": ["nostr-pub"], "#p": [guestPubkey] }
 
 // 5. Stores, store images and orders (plus the same kind-5 deletion subscription)
-{ kinds: [30070], "#t": ["nostr-webrtc"] }
-{ kinds: [30071], "#t": ["nostr-webrtc"] }
-{ kinds: [30072], "#t": ["nostr-webrtc"] }
+{ kinds: [30070], "#t": ["nostr-pub"] }
+{ kinds: [30071], "#t": ["nostr-pub"] }
+{ kinds: [30072], "#t": ["nostr-pub"] }
 { kinds: [30070, 30071, 30072], authors: [sellerPubkey] }   // e.g. one-shot image fetch by author + "#d": [imageIds]
 
 // 6. Messenger: incoming DMs, sent DMs and your own kind-3 contact list
-{ kinds: [4], "#p": [myPubkey], "#t": ["nostr-webrtc"] }
-{ kinds: [4], authors: [myPubkey], "#t": ["nostr-webrtc"] }
-{ kinds: [3], authors: [myPubkey], "#t": ["nostr-webrtc"] }
+{ kinds: [4], "#p": [myPubkey], "#t": ["nostr-pub"] }
+{ kinds: [4], authors: [myPubkey], "#t": ["nostr-pub"] }
+{ kinds: [3], authors: [myPubkey], "#t": ["nostr-pub"] }
 
 // 7. Seller public room linked to a store (filter client-side by RoomGroup.storeId)
-{ kinds: [30069], "#t": ["nostr-webrtc"] }                  // + tags ["t","store-room"], ["store", storeId]`
+{ kinds: [30069], "#t": ["nostr-pub"] }                  // + tags ["t","store-room"], ["store", storeId]`
 
 const offerTags = `[
   ["d", "9f2c41ab77e0d3c5-s4"],          // offerId — addressable event identifier
-  ["t", "nostr-webrtc"],                  // app hashtag — the global filter
+  ["t", "nostr-pub"],                  // app hashtag — the global filter
   ["t", "webrtc-offer"],                  // protocol marker
   ["t", "webrtc-public"],                 // or "webrtc-private"
   ["t", "mode-duplex"],                   // public offers only
@@ -540,7 +542,7 @@ const offerPublicPayload = `{
   "roomId": "9f2c41ab77e0d3c5",
   "title": "Friday demo",
   "mode": "duplex",
-  "hashtag": "nostr-webrtc",
+  "hashtag": "nostr-pub",
   "hostName": "Alice",
   "caps": { "audio": true, "video": true, "data": true },
   "guestSlots": ["mic", "cam", "screen"],
@@ -550,7 +552,7 @@ const offerPublicPayload = `{
 
 const offerPrivateTags = `[
   ["d", "9f2c41ab77e0d3c5-s4"],
-  ["t", "nostr-webrtc"],
+  ["t", "nostr-pub"],
   ["t", "webrtc-offer"],
   ["t", "webrtc-private"],                // no mode, title, caps or host name in tags
   ["expiration", "1766000150"],
@@ -559,7 +561,7 @@ const offerPrivateTags = `[
 // content = {"v":1,"alg":"AES-256-GCM","kdf":"PBKDF2-SHA-256","iter":210000,"salt":"…","iv":"…","ct":"…"}`
 
 const answerTags = `[
-  ["t", "nostr-webrtc"],                  // same app hashtag
+  ["t", "nostr-pub"],                  // same app hashtag
   ["t", "webrtc-answer"],                 // protocol marker
   ["t", "webrtc-public"],                 // or "webrtc-private"
   ["p", "<hostPubkey>"],                  // routes the answer to the host's subscription
@@ -574,7 +576,7 @@ const answerPayload = `{
   "type": "answer",
   "offerId": "9f2c41ab77e0d3c5-s4",
   "roomId": "9f2c41ab77e0d3c5",
-  "hashtag": "nostr-webrtc",
+  "hashtag": "nostr-pub",
   "name": "Bob",
   "sdp": { "type": "answer", "sdp": "v=0\\r\\no=- 2056203188456076256 2 IN IP4 ..." },
   "createdAt": 1766000005000
@@ -582,7 +584,7 @@ const answerPayload = `{
 
 const signalTags = `// kind 20069 — ephemeral, never stored by relays
 [
-  ["t", "nostr-webrtc"],
+  ["t", "nostr-pub"],
   ["t", "webrtc-signal"],
   ["p", "<recipientPubkey>"],             // guest pubkey for reneg-offer, host pubkey for reneg-answer
   ["client", "nostr-webrtc-vue/1.0.0"]
@@ -617,7 +619,7 @@ const deleteSamples = `// Host deletes a consumed offer slot (after receiving a 
     ["e", "<latestOfferEventId>"],
     ["a", "30069:<hostPubkey>:9f2c41ab77e0d3c5-s4"],
     ["k", "30069"],
-    ["t", "nostr-webrtc"]
+    ["t", "nostr-pub"]
   ],
   "content": "Offer consumed"
 }
@@ -625,7 +627,7 @@ const deleteSamples = `// Host deletes a consumed offer slot (after receiving a 
 // Guest deletes its own answer once the peer connection is "connected" (or on leave/failure)
 {
   "kind": 5,
-  "tags": [["e", "<answerEventId>"], ["k", "1069"], ["t", "nostr-webrtc"]],
+  "tags": [["e", "<answerEventId>"], ["k", "1069"], ["t", "nostr-pub"]],
   "content": "Answer consumed — peer connected"
 }
 
@@ -635,7 +637,7 @@ const deleteSamples = `// Host deletes a consumed offer slot (after receiving a 
   "tags": [
     ["e", "<offerEventId-s4>"], ["a", "30069:<hostPubkey>:<roomId>-s4"],
     ["e", "<offerEventId-s5>"], ["a", "30069:<hostPubkey>:<roomId>-s5"],
-    ["k", "30069"], ["t", "nostr-webrtc"]
+    ["k", "30069"], ["t", "nostr-pub"]
   ],
   "content": "Room closed"
 }`
@@ -740,7 +742,7 @@ type TrackInfo = {
 {
   kind: 1984,
   tags: [
-    ["t", "nostr-webrtc"], ["t", "nostr-hall-report"],
+    ["t", "nostr-pub"], ["t", "nostr-hall-report"],
     ["p", "<sellerPubkey>"], ["e", "<storeEventId>"],
     ["a", "30070:<sellerPubkey>:<storeId>"],
     ["report", "spam" | "other"],                  // standard NIP-56 type
@@ -821,7 +823,7 @@ const storeEventSample = `// Store — kind 30070, d = storeId (one addressable 
 // Public tags:
 [
   ["d", "store-3f2c41ab77e0d3c5"],
-  ["t", "nostr-webrtc"],
+  ["t", "nostr-pub"],
   ["t", "nostr-store"],                 // protocol marker
   ["t", "nostr-store-public"],          // or "nostr-store-private" for password encryption
   ["subject", "Alice Gadgets"],         // public stores only
@@ -849,7 +851,7 @@ const storeImageSample = `// Product image — kind 30071, d = imageId (addressa
   kind: 30071,
   tags: [
     ["d", "img-1"],
-    ["t", "nostr-webrtc"],
+    ["t", "nostr-pub"],
     ["t", "nostr-store-image"],
     ["t", "nostr-store-public"],        // "nostr-store-private" when the store is encrypted
     ["client", "nostr-webrtc-vue/1.0.0"]
@@ -865,7 +867,7 @@ const orderEventSample = `// Lock a product — kind 30072, d = orderId (buyer-a
   kind: 30072,
   tags: [
     ["d", "ord-7b1e93c4a2"],
-    ["t", "nostr-webrtc"],
+    ["t", "nostr-pub"],
     ["t", "nostr-store-order"],
     ["p", "<sellerPubkey>"],                              // notifies the seller's store
     ["a", "30070:<sellerPubkey>:store-3f2c41ab77e0d3c5"], // target store address
@@ -886,7 +888,7 @@ const contactSample = `// Contact list — NIP-02 kind 3 (replaceable per author
 {
   kind: 3,
   tags: [
-    ["t", "nostr-webrtc"],
+    ["t", "nostr-pub"],
     ["p", "<bobPubkey>", "", "Bob Buyer"],   // 4th element = optional petname
     ["p", "<carolPubkey>"],                  // no petname
     ["client", "nostr-webrtc-vue/1.0.0"]
@@ -901,7 +903,7 @@ const dmSample = `// Direct message — NIP-04 kind 4 (encrypted content, stored
   kind: 4,
   tags: [
     ["p", "<recipientPubkey>"],     // recipient; sender is event.pubkey
-    ["t", "nostr-webrtc"],          // app hashtag namespace
+    ["t", "nostr-pub"],          // app hashtag namespace
     ["t", "nostr-dm"],              // protocol marker
     ["client", "nostr-webrtc-vue/1.0.0"]
   ],
@@ -929,7 +931,7 @@ const inviteSample = `// RoomInvite — JSON plaintext placed inside an encrypte
   kind: 30069,
   tags: [
     ["d", "a1b2c3d4e5f60708-s1"],
-    ["t", "nostr-webrtc"],
+    ["t", "nostr-pub"],
     ["t", "webrtc-offer"],
     ["t", "webrtc-public"],
     ["t", "store-room"],                        // marks a store-linked public room
@@ -1328,7 +1330,7 @@ function onDocsClick(ev: MouseEvent): void {
             <div class="principle">
               <strong>One hashtag filters everything.</strong>
               Every event carries <code class="inline-code">["t", "&lt;hashtag&gt;"]</code> (default
-              <code class="inline-code">nostr-webrtc</code>) plus a protocol marker tag, so relays deliver only this
+              <code class="inline-code">nostr-pub</code>) plus a protocol marker tag, so relays deliver only this
               app's traffic.
             </div>
             <div class="principle">
@@ -1903,7 +1905,7 @@ function onDocsClick(ev: MouseEvent): void {
           <h2><Hash :size="20" /> Hashtag &amp; filters</h2>
           <p>
             Every event carries <code class="inline-code">["t", hashtag]</code>. The hashtag defaults to
-            <code class="inline-code">nostr-webrtc</code>, is normalized to lowercase <code>[a-z0-9_-]</code> and can be
+            <code class="inline-code">nostr-pub</code>, is normalized to lowercase <code>[a-z0-9_-]</code> and can be
             changed in Settings (or via <code class="inline-code">config.set({ hashtag })</code>) to isolate a private
             signaling namespace. Additional single-letter tags narrow events inside the system:
           </p>
@@ -2125,7 +2127,7 @@ function onDocsClick(ev: MouseEvent): void {
               </thead>
               <tbody>
                 <tr><td><code>["d", storeId]</code></td><td>always</td><td>Addressable store identifier (<code>store-&lt;16 hex&gt;</code>). <code>storeIdForPubkey(pubkey)</code>.</td></tr>
-                <tr><td><code>["t", hashtag]</code></td><td>always</td><td>App hashtag filter (default <code>nostr-webrtc</code>).</td></tr>
+                <tr><td><code>["t", hashtag]</code></td><td>always</td><td>App hashtag filter (default <code>nostr-pub</code>).</td></tr>
                 <tr><td><code>["t", "nostr-store"]</code></td><td>always</td><td>Protocol marker for store events.</td></tr>
                 <tr><td><code>["t", "nostr-store-public" | "nostr-store-private"]</code></td><td>always</td><td>Privacy marker; private stores encrypt their entire content.</td></tr>
                 <tr><td><code>["subject", name]</code></td><td>public only</td><td>Store name in plaintext for feeds; omitted for private stores.</td></tr>
@@ -3562,7 +3564,7 @@ function onDocsClick(ev: MouseEvent): void {
             full native permission, file and download handling. The web app exposes a prominent
             <strong>Download Android APK</strong> button on the main page, an <strong>APK</strong> button in the top
             bar and a footer link; all point to the released APK asset in this GitHub repository:
-            <a v-if="showAndroidApkDownload" :href="androidApkDownloadUrl" class="text-link" target="_blank" rel="noopener">NostrHall-android.apk</a><span v-else>hidden inside the Android app when it is already on the newest version</span>.
+            <a v-if="showAndroidApkDownload" :href="androidApkDownloadUrl" class="text-link" target="_blank" rel="noopener">{{ androidApkFileName }}</a><span v-else>hidden inside the Android app when it is already on the newest version</span>.
             APKs are downloaded from GitHub Releases, never from GitHub Pages. Inside the Android app, the APK
             download actions are only shown when the latest GitHub Release is newer than the installed app version,
             and then link directly to that newest APK.
@@ -3575,7 +3577,7 @@ function onDocsClick(ev: MouseEvent): void {
           <p>
             <strong>Version {{ androidApkDownloadVersion }}</strong> · {{ ANDROID_APK_SIZE }} · {{ ANDROID_MIN_SDK }} ·
             signed release APK, published at
-            <code class="inline-code">github.com/hdlopesrocha/nostr-webrtc/releases/download/v{{ androidApkDownloadVersion }}/NostrHall-android.apk</code>.
+            <code class="inline-code">github.com/hdlopesrocha/nostr-pub/releases/download/v{{ androidApkDownloadVersion }}/{{ androidApkFileName }}</code>.
             Override the link at build time with <code class="inline-code">VITE_ANDROID_APK_URL</code>.
           </p>
           <div class="table-wrap">
@@ -3633,7 +3635,7 @@ function onDocsClick(ev: MouseEvent): void {
                 <tr><td><strong>CI workflow</strong></td><td><code class="inline-code">.github/workflows/ci.yml</code> runs on pushes to <code class="inline-code">main</code>, pull requests and manual dispatch: web typecheck + unit tests + production build; Android debug build; Playwright E2E suite.</td></tr>
                 <tr><td><strong>Release workflow</strong></td><td><code class="inline-code">.github/workflows/release.yml</code> triggers on pushed <code class="inline-code">v*.*.*</code> tags or manual <code class="inline-code">workflow_dispatch</code> with an existing tag. It validates tag==package version with <code class="inline-code">scripts/release-check.mjs</code>, runs typecheck/unit tests/web build, verifies the signed APK (<code class="inline-code">apksigner</code>) and that its <code class="inline-code">versionName</code> matches the tag (or rebuilds it when signing secrets are configured), packages assets, publishes the GitHub Release (the APK download source) and then deploys the web-only <code class="inline-code">dist</code> to the <code class="inline-code">gh-pages</code> branch.</td></tr>
                 <tr><td><strong>Optional signing secrets</strong></td><td><code class="inline-code">ANDROID_KEYSTORE_BASE64</code>, <code class="inline-code">ANDROID_KEYSTORE_PASSWORD</code>, <code class="inline-code">ANDROID_KEY_ALIAS</code> (default <code class="inline-code">nostrhall</code>), <code class="inline-code">ANDROID_KEY_PASSWORD</code>. Without them the workflow releases the committed signed <code class="inline-code">release/NostrHall-android.apk</code> after verification. Secret keystore must be the same key as previous releases for update compatibility.</td></tr>
-                <tr><td><strong>Release assets</strong></td><td><code class="inline-code">NostrHall-android.apk</code>, <code class="inline-code">NostrHall-web-vX.Y.Z.zip</code> (production <code class="inline-code">dist/</code>, no APK inside) and <code class="inline-code">SHA256SUMS.txt</code> attached to GitHub Release <code class="inline-code">Nostr Pub vX.Y.Z</code> (notes from <code class="inline-code">docs/releases/vX.Y.Z.md</code> or auto-generated). <strong>APKs are downloaded only from these GitHub Release assets</strong> via the version-matched URL <code class="inline-code">https://github.com/hdlopesrocha/nostr-webrtc/releases/download/vX.Y.Z/NostrHall-android.apk</code>; GitHub Pages hosts only the web app and no APK file.</td></tr>
+                <tr><td><strong>Release assets</strong></td><td><code class="inline-code">NostrHall-vX.Y.Z.apk</code>, <code class="inline-code">NostrHall-latest.apk</code> (byte-identical latest alias), legacy <code class="inline-code">NostrHall-android.apk</code>, <code class="inline-code">NostrHall-web-vX.Y.Z.zip</code> (production <code class="inline-code">dist/</code>, no APK inside) and <code class="inline-code">SHA256SUMS.txt</code> attached to GitHub Release <code class="inline-code">Nostr Pub vX.Y.Z</code> (notes from <code class="inline-code">docs/releases/vX.Y.Z.md</code> or auto-generated). <strong>APKs are downloaded only from these GitHub Release assets</strong> via the version-matched URL <code class="inline-code">https://github.com/hdlopesrocha/nostr-pub/releases/download/vX.Y.Z/NostrHall-vX.Y.Z.apk</code>; GitHub Pages hosts only the web app and no APK file.</td></tr>
                 <tr><td><strong>Hotfix &amp; rollback</strong></td><td>Hotfix: bump <code class="inline-code">patch</code>, rebuild/verify APK, push higher tag. Never reuse tags/versionCode. Roll back Pages by running the Release workflow (<code class="inline-code">workflow_dispatch</code>) on the previous existing tag — tags stay immutable and newer Android versions remain newer. Full protocol: <a class="text-link" href="https://github.com/hdlopesrocha/nostr-pub/blob/main/docs/RELEASE_PROTOCOL.md" target="_blank" rel="noopener">docs/RELEASE_PROTOCOL.md</a>.</td></tr>
               </tbody>
             </table>
@@ -3642,15 +3644,15 @@ function onDocsClick(ev: MouseEvent): void {
             <Info :size="16" />
             <span>
               <strong>GitHub Releases:</strong>
-              <a class="text-link" href="https://github.com/hdlopesrocha/nostr-webrtc/releases" target="_blank" rel="noopener">
-                github.com/hdlopesrocha/nostr-webrtc/releases
+              <a class="text-link" href="https://github.com/hdlopesrocha/nostr-pub/releases" target="_blank" rel="noopener">
+                github.com/hdlopesrocha/nostr-pub/releases
               </a>
               — every published release/APK/web bundle/checksums lives there. The live app is
-              <a class="text-link" href="https://hdlopesrocha.github.io/nostr-webrtc/" target="_blank" rel="noopener">
-                hdlopesrocha.github.io/nostr-webrtc
+              <a class="text-link" href="https://hdlopesrocha.github.io/nostr-pub/" target="_blank" rel="noopener">
+                hdlopesrocha.github.io/nostr-pub
               </a>
               and the current Android download is the GitHub Release asset
-              <a v-if="showAndroidApkDownload" class="text-link" :href="androidApkDownloadUrl" target="_blank" rel="noopener">NostrHall-android.apk</a><span v-else>(hidden in the Android app because it is up to date)</span>.
+              <a v-if="showAndroidApkDownload" class="text-link" :href="androidApkDownloadUrl" target="_blank" rel="noopener">{{ androidApkFileName }}</a><span v-else>(hidden in the Android app because it is up to date)</span>.
             </span>
           </div>
         </section>
@@ -3764,12 +3766,7 @@ function onDocsClick(ev: MouseEvent): void {
   letter-spacing: -0.035em;
   line-height: 1.06;
 }
-.grad-text {
-  background: var(--accent-grad);
-  -webkit-background-clip: text;
-  background-clip: text;
-  color: transparent;
-}
+.grad-text { color: var(--text); }
 .docs-hero p {
   margin-top: 12px;
   max-width: 720px;
@@ -3801,9 +3798,9 @@ function onDocsClick(ev: MouseEvent): void {
     color 0.15s ease;
 }
 .pill:hover {
-  background: rgba(212, 164, 95, 0.14);
-  border-color: rgba(212, 164, 95, 0.36);
-  color: #f6ead8;
+  background: rgba(255,255,255, 0.14);
+  border-color: rgba(255,255,255, 0.36);
+  color: #fafafa;
 }
 
 .docs-layout {
@@ -3821,7 +3818,7 @@ function onDocsClick(ev: MouseEvent): void {
   padding: 12px 10px;
   border-radius: 14px;
   border: 1px solid var(--border);
-  background: rgba(11, 18, 33, 0.72);
+  background: rgba(9,9,11, 0.72);
   backdrop-filter: blur(10px);
   max-height: calc(100vh - 110px);
   overflow-y: auto;
@@ -3895,12 +3892,13 @@ function onDocsClick(ev: MouseEvent): void {
 .inline-code {
   font-family: var(--font-mono);
   font-size: 0.88em;
-  color: #f4e2c2;
-  background: rgba(212, 164, 95, 0.12);
-  border: 1px solid rgba(212, 164, 95, 0.18);
+  color: #e4e4e7;
+  background: rgba(255,255,255, 0.12);
+  border: 1px solid rgba(255,255,255, 0.18);
   padding: 1px 5px;
   border-radius: 6px;
-  white-space: nowrap;
+  overflow-wrap: anywhere;
+  word-break: break-word;
 }
 .text-link {
   color: var(--accent-2);
@@ -3947,9 +3945,9 @@ function onDocsClick(ev: MouseEvent): void {
   gap: 10px;
   padding: 12px 14px;
   border-radius: 13px;
-  border: 1px solid rgba(127, 168, 160, 0.24);
-  background: rgba(127, 168, 160, 0.07);
-  color: #c7e9f5;
+  border: 1px solid rgba(103,232,249, 0.24);
+  background: rgba(103,232,249, 0.07);
+  color: #cffafe;
   font-size: 13.2px;
   line-height: 1.6;
 }
@@ -3959,9 +3957,9 @@ function onDocsClick(ev: MouseEvent): void {
   color: var(--cyan);
 }
 .callout-warn {
-  border-color: rgba(224, 179, 109, 0.3);
-  background: rgba(224, 179, 109, 0.07);
-  color: #f6e7c1;
+  border-color: rgba(255,255,255, 0.3);
+  background: rgba(255,255,255, 0.07);
+  color: #f4f4f5;
 }
 .callout-warn > svg {
   color: var(--amber);
@@ -3971,7 +3969,7 @@ function onDocsClick(ev: MouseEvent): void {
   overflow-x: auto;
   border-radius: 14px;
   border: 1px solid var(--border);
-  background: rgba(8, 13, 25, 0.55);
+  background: rgba(9,9,11, 0.55);
 }
 .api-table {
   width: 100%;
@@ -3987,14 +3985,14 @@ function onDocsClick(ev: MouseEvent): void {
   letter-spacing: 0.08em;
   text-transform: uppercase;
   color: var(--faint);
-  background: rgba(235, 213, 186, 0.05);
+  background: rgba(255,255,255, 0.05);
   border-bottom: 1px solid var(--border);
   white-space: nowrap;
 }
 .api-table td {
   padding: 10px 13px;
   vertical-align: top;
-  border-bottom: 1px solid rgba(235, 213, 186, 0.09);
+  border-bottom: 1px solid rgba(255,255,255, 0.09);
   color: var(--text-soft);
 }
 .api-table tr:last-child td {
@@ -4007,7 +4005,7 @@ function onDocsClick(ev: MouseEvent): void {
 .api-table code {
   font-family: var(--font-mono);
   font-size: 11.8px;
-  color: #f4e2c2;
+  color: #e4e4e7;
   overflow-wrap: anywhere;
   white-space: normal;
 }
@@ -4039,7 +4037,7 @@ function onDocsClick(ev: MouseEvent): void {
   justify-content: space-between;
   padding: 10px 13px;
   border-bottom: 1px solid var(--border);
-  background: rgba(235, 213, 186, 0.04);
+  background: rgba(255,255,255, 0.04);
 }
 .console-title {
   display: inline-flex;
@@ -4071,13 +4069,13 @@ function onDocsClick(ev: MouseEvent): void {
   color: var(--text-soft);
 }
 .console-btn:hover {
-  background: rgba(212, 164, 95, 0.15);
-  border-color: rgba(212, 164, 95, 0.4);
+  background: rgba(255,255,255, 0.15);
+  border-color: rgba(255,255,255, 0.4);
 }
 .console-btn.is-on {
-  background: rgba(212, 164, 95, 0.2);
-  border-color: rgba(212, 164, 95, 0.5);
-  color: #f6ead8;
+  background: rgba(255,255,255, 0.2);
+  border-color: rgba(255,255,255, 0.5);
+  color: #fafafa;
 }
 .console-out {
   margin: 0;
@@ -4085,7 +4083,7 @@ function onDocsClick(ev: MouseEvent): void {
   font-family: var(--font-mono);
   font-size: 11.8px;
   line-height: 1.6;
-  color: #cbd7ee;
+  color: #dbeafe;
   max-height: 270px;
   overflow: auto;
   white-space: pre-wrap;
@@ -4093,7 +4091,7 @@ function onDocsClick(ev: MouseEvent): void {
   flex: 1;
 }
 .console-out.error {
-  color: #f0c6bf;
+  color: #fca5a5;
 }
 .log-list {
   list-style: none;
@@ -4139,10 +4137,10 @@ function onDocsClick(ev: MouseEvent): void {
   overflow-wrap: anywhere;
 }
 .log-ok .log-scope {
-  color: #a9c9a4;
+  color: #86efac;
 }
 .log-error .log-text {
-  color: #f0c6bf;
+  color: #fca5a5;
 }
 .log-error .log-scope {
   color: var(--red);
@@ -4174,9 +4172,9 @@ function onDocsClick(ev: MouseEvent): void {
   width: 34px;
   height: 34px;
   border-radius: 10px;
-  background: rgba(212, 164, 95, 0.16);
-  border: 1px solid rgba(212, 164, 95, 0.3);
-  color: #d6d0ff;
+  background: rgba(255,255,255, 0.16);
+  border: 1px solid rgba(255,255,255, 0.3);
+  color: #e0e7ff;
   flex: none;
 }
 .mode-row-head strong {
@@ -4230,7 +4228,7 @@ function onDocsClick(ev: MouseEvent): void {
 }
 .crypto-card strong {
   font-size: 14.5px;
-  color: #f6ead8;
+  color: #fafafa;
   font-family: var(--font-mono);
 }
 .crypto-card span:last-child {

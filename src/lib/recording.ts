@@ -319,13 +319,13 @@ function fitText(ctx: CanvasRenderingContext2D, text: string, maxWidth: number):
 function drawBrandMark(ctx: CanvasRenderingContext2D, x: number, y: number, size: number): void {
   const r = size * 0.24
   const grad = ctx.createLinearGradient(x, y, x + size, y + size)
-  grad.addColorStop(0, '#2a1f18')
-  grad.addColorStop(1, '#17120f')
+  grad.addColorStop(0, '#18181b')
+  grad.addColorStop(1, '#09090b')
   roundedRect(ctx, x, y, size, size, r)
   ctx.fillStyle = grad
   ctx.fill()
   // broadcast arcs
-  ctx.strokeStyle = '#7fa8a0'
+  ctx.strokeStyle = '#67e8f9'
   ctx.lineWidth = Math.max(2, size * 0.04)
   ctx.lineCap = 'round'
   ctx.beginPath()
@@ -338,13 +338,13 @@ function drawBrandMark(ctx: CanvasRenderingContext2D, x: number, y: number, size
   const mugW = size * 0.36
   const mugH = size * 0.36
   const amber = ctx.createLinearGradient(mugX, mugY, mugX + mugW, mugY + mugH)
-  amber.addColorStop(0, '#f3d59f')
+  amber.addColorStop(0, '#f4f4f5')
   amber.addColorStop(1, '#e0a34a')
   roundedRect(ctx, mugX, mugY, mugW, mugH, size * 0.07)
   ctx.fillStyle = amber
   ctx.fill()
   // foam
-  ctx.fillStyle = '#fff7ed'
+  ctx.fillStyle = '#ffffff'
   roundedRect(ctx, mugX - size * 0.02, y + size * 0.31, mugW + size * 0.04, size * 0.1, size * 0.05)
   ctx.fill()
   // handle
@@ -355,7 +355,7 @@ function drawBrandMark(ctx: CanvasRenderingContext2D, x: number, y: number, size
   ctx.quadraticCurveTo(x + size * 0.78, y + size * 0.55, mugX + mugW, y + size * 0.63)
   ctx.stroke()
   // dots
-  ctx.fillStyle = '#1a120c'
+  ctx.fillStyle = '#0c0c0f'
   for (const f of [0.36, 0.48, 0.6]) {
     ctx.beginPath()
     ctx.arc(x + size * f, y + size * 0.57, size * 0.025, 0, Math.PI * 2)
@@ -379,8 +379,8 @@ export function drawCompositionFrame(
   // Background: warm dark pub gradient + subtle wood lines.
   const bg = ctx.createLinearGradient(0, 0, width, height)
   bg.addColorStop(0, '#1e1713')
-  bg.addColorStop(0.55, '#17120f')
-  bg.addColorStop(1, '#120e0b')
+  bg.addColorStop(0.55, '#09090b')
+  bg.addColorStop(1, '#09090b')
   ctx.fillStyle = bg
   ctx.fillRect(0, 0, width, height)
   ctx.save()
@@ -395,23 +395,23 @@ export function drawCompositionFrame(
   }
   ctx.restore()
   const glow = ctx.createRadialGradient(width * 0.16, 0, 0, width * 0.16, 0, width * 0.7)
-  glow.addColorStop(0, 'rgba(212,164,95,0.14)')
-  glow.addColorStop(1, 'rgba(212,164,95,0)')
+  glow.addColorStop(0, 'rgba(255,255,255,0.14)')
+  glow.addColorStop(1, 'rgba(255,255,255,0)')
   ctx.fillStyle = glow
   ctx.fillRect(0, 0, width, height)
 
   // Header
   drawBrandMark(ctx, 48, 36, 68)
-  ctx.fillStyle = '#f4ead9'
+  ctx.fillStyle = '#fafafa'
   ctx.font = '700 34px Georgia, "Times New Roman", serif'
   ctx.textBaseline = 'middle'
   ctx.fillText('Nostr Pub', 132, 58)
-  ctx.fillStyle = '#ac9a84'
+  ctx.fillStyle = '#a1a1aa'
   ctx.font = '500 16px Arial, sans-serif'
   ctx.fillText('Your place to meet, hang out and talk. Powered by Nostr.', 133, 86)
 
   const title = fitText(ctx, composition.title || 'Audio conversation', width * 0.5)
-  ctx.fillStyle = '#f4ead9'
+  ctx.fillStyle = '#fafafa'
   ctx.font = '700 26px Arial, sans-serif'
   ctx.textAlign = 'center'
   ctx.fillText(title, width / 2, 56)
@@ -420,17 +420,17 @@ export function drawCompositionFrame(
   const recX = width - 248
   const recY = 28
   roundedRect(ctx, recX, recY, 200, 52, 26)
-  ctx.fillStyle = 'rgba(217,122,108,0.16)'
+  ctx.fillStyle = 'rgba(248,113,113,0.16)'
   ctx.fill()
-  ctx.strokeStyle = 'rgba(217,122,108,0.55)'
+  ctx.strokeStyle = 'rgba(248,113,113,0.55)'
   ctx.lineWidth = 1.5
   ctx.stroke()
   const pulse = 0.55 + 0.45 * Math.sin(elapsed / 420)
-  ctx.fillStyle = `rgba(217,122,108,${pulse.toFixed(3)})`
+  ctx.fillStyle = `rgba(248,113,113,${pulse.toFixed(3)})`
   ctx.beginPath()
   ctx.arc(recX + 28, recY + 26, 7, 0, Math.PI * 2)
   ctx.fill()
-  ctx.fillStyle = '#f0c6bf'
+  ctx.fillStyle = '#fca5a5'
   ctx.font = '700 17px Arial, sans-serif'
   ctx.textAlign = 'left'
   ctx.fillText(`REC ${formatRecordingDuration(elapsed)}`, recX + 46, recY + 27)
@@ -452,11 +452,11 @@ export function drawCompositionFrame(
 
   if (!selected.length) {
     roundedRect(ctx, areaX, areaY, areaW, areaH, 22)
-    ctx.fillStyle = 'rgba(35,27,22,0.82)'
+    ctx.fillStyle = 'rgba(17,17,19,0.82)'
     ctx.fill()
-    ctx.strokeStyle = 'rgba(235,213,186,0.16)'
+    ctx.strokeStyle = 'rgba(255,255,255,0.16)'
     ctx.stroke()
-    ctx.fillStyle = '#d8c9b8'
+    ctx.fillStyle = '#d4d4d8'
     ctx.font = '600 26px Arial, sans-serif'
     ctx.textAlign = 'center'
     ctx.fillText('Waiting for participants to join…', width / 2, areaY + areaH / 2)
@@ -475,17 +475,17 @@ export function drawCompositionFrame(
       const y = areaY + row * (cardH + gap)
       const speaking = participant.speaking
       roundedRect(ctx, x, y, cardW, cardH, 18)
-      ctx.fillStyle = speaking ? 'rgba(52,39,29,0.96)' : 'rgba(35,27,22,0.90)'
+      ctx.fillStyle = speaking ? 'rgba(52,39,29,0.96)' : 'rgba(17,17,19,0.90)'
       ctx.fill()
       ctx.lineWidth = speaking ? 4 : 1.5
-      ctx.strokeStyle = speaking ? '#e0b36d' : 'rgba(235,213,186,0.16)'
+      ctx.strokeStyle = speaking ? '#f4f4f5' : 'rgba(255,255,255,0.16)'
       ctx.stroke()
       const media = participant.video
       const hasVideo = !!media && media.width > 0 && media.height > 0
       if (speaking && !hasVideo) {
         const halo = ctx.createRadialGradient(x + cardW / 2, y + cardH * 0.36, 0, x + cardW / 2, y + cardH * 0.36, cardW * 0.6)
-        halo.addColorStop(0, 'rgba(224,179,109,0.18)')
-        halo.addColorStop(1, 'rgba(224,179,109,0)')
+        halo.addColorStop(0, 'rgba(255,255,255,0.18)')
+        halo.addColorStop(1, 'rgba(255,255,255,0)')
         ctx.fillStyle = halo
         roundedRect(ctx, x, y, cardW, cardH, 18)
         ctx.fill()
@@ -495,7 +495,7 @@ export function drawCompositionFrame(
         ctx.save()
         roundedRect(ctx, x, y, cardW, cardH, 18)
         ctx.clip()
-        ctx.fillStyle = '#120e0b'
+        ctx.fillStyle = '#09090b'
         ctx.fillRect(x, y, cardW, cardH)
         const scale =
           media.kind === 'camera' ? Math.max(cardW / media.width, cardH / media.height) : Math.min(cardW / media.width, cardH / media.height)
@@ -507,14 +507,14 @@ export function drawCompositionFrame(
           /* image not ready yet */
         }
         const shade = ctx.createLinearGradient(0, y + cardH * 0.4, 0, y + cardH)
-        shade.addColorStop(0, 'rgba(18,14,11,0)')
-        shade.addColorStop(1, 'rgba(18,14,11,0.96)')
+        shade.addColorStop(0, 'rgba(9,9,11,0)')
+        shade.addColorStop(1, 'rgba(9,9,11,0.96)')
         ctx.fillStyle = shade
         ctx.fillRect(x, y, cardW, cardH)
         ctx.restore()
         roundedRect(ctx, x, y, cardW, cardH, 18)
         ctx.lineWidth = speaking ? 4 : 1.5
-        ctx.strokeStyle = speaking ? '#e0b36d' : 'rgba(235,213,186,0.16)'
+        ctx.strokeStyle = speaking ? '#f4f4f5' : 'rgba(255,255,255,0.16)'
         ctx.stroke()
       } else {
         const avatarR = Math.max(26, Math.min(cardW, cardH) * 0.18)
@@ -524,10 +524,10 @@ export function drawCompositionFrame(
         ctx.beginPath()
         ctx.arc(centerX, centerY, avatarR, 0, Math.PI * 2)
         ctx.fill()
-        ctx.strokeStyle = speaking ? '#e0b36d' : 'rgba(244,234,217,0.22)'
+        ctx.strokeStyle = speaking ? '#f4f4f5' : 'rgba(255,255,255,0.22)'
         ctx.lineWidth = speaking ? 3 : 1.5
         ctx.stroke()
-        ctx.fillStyle = '#f7e7cc'
+        ctx.fillStyle = '#f4f4f5'
         ctx.font = `800 ${Math.round(avatarR * 0.72)}px Arial, sans-serif`
         ctx.textAlign = 'center'
         ctx.textBaseline = 'middle'
@@ -538,7 +538,7 @@ export function drawCompositionFrame(
         : y + cardH * 0.36 + Math.max(26, Math.min(cardW, cardH) * 0.18) + Math.max(22, cardH * 0.1)
       ctx.textAlign = 'center'
       ctx.textBaseline = 'middle'
-      ctx.fillStyle = '#f4ead9'
+      ctx.fillStyle = '#fafafa'
       ctx.font = `700 ${Math.max(15, Math.min(22, cardW * 0.065))}px Arial, sans-serif`
       ctx.fillText(fitText(ctx, participant.name || 'Guest', cardW - 28), centerX, nameY)
 
@@ -557,19 +557,19 @@ export function drawCompositionFrame(
       roundedRect(ctx, centerX - pillW / 2, pillY - 11, pillW, 22, 11)
       ctx.fillStyle =
         participant.role === 'creator'
-          ? 'rgba(224,179,109,0.2)'
+          ? 'rgba(255,255,255,0.2)'
           : participant.role === 'moderator'
-            ? 'rgba(127,168,160,0.2)'
+            ? 'rgba(103,232,249,0.2)'
             : participant.role === 'speaker'
-              ? 'rgba(143,184,138,0.18)'
-              : 'rgba(235,213,186,0.08)'
+              ? 'rgba(134,239,172,0.18)'
+              : 'rgba(255,255,255,0.08)'
       ctx.fill()
-      ctx.fillStyle = '#f6ead8'
+      ctx.fillStyle = '#fafafa'
       ctx.fillText(pillText, centerX, pillY + 1)
 
       const statusY = hasVideo ? Math.min(y + cardH - 18, pillY + 24) : pillY + Math.max(24, cardH * 0.09)
       ctx.font = '600 12px Arial, sans-serif'
-      ctx.fillStyle = speaking ? '#e0b36d' : '#ac9a84'
+      ctx.fillStyle = speaking ? '#f4f4f5' : '#a1a1aa'
       const status = speaking
         ? 'Speaking'
         : participant.micEnabled
@@ -586,13 +586,13 @@ export function drawCompositionFrame(
         for (let b = 0; b < bars; b++) {
           const wave = 0.55 + 0.45 * Math.sin(elapsed / 160 + b * 1.7 + index)
           const bh = 4 + wave * 10
-          ctx.fillStyle = '#e0b36d'
+          ctx.fillStyle = '#f4f4f5'
           ctx.fillRect(centerX - ((bars * barGap) / 2) + b * barGap, barBase - bh, 3, bh)
         }
       }
     })
     if (overflow > 0) {
-      ctx.fillStyle = '#ac9a84'
+      ctx.fillStyle = '#a1a1aa'
       ctx.font = '600 15px Arial, sans-serif'
       ctx.textAlign = 'right'
       ctx.fillText(`+${overflow} more participant${overflow === 1 ? '' : 's'}`, width - 56, height - 48)
@@ -601,7 +601,7 @@ export function drawCompositionFrame(
   }
 
   // Footer
-  ctx.fillStyle = '#7d6b59'
+  ctx.fillStyle = '#71717a'
   ctx.font = '500 14px Arial, sans-serif'
   const listeners = all.filter((p) => p.role === 'listener').length
   const speakers = all.length - listeners
@@ -615,7 +615,7 @@ export function drawCompositionFrame(
   ctx.fillText(new Date(now).toLocaleString(), width - 52, height - 48)
   ctx.textAlign = 'left'
   // accent bottom hairline
-  ctx.fillStyle = 'rgba(224,179,109,0.45)'
+  ctx.fillStyle = 'rgba(255,255,255,0.45)'
   ctx.fillRect(48, height - 22, width - 96, 2)
 }
 

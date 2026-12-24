@@ -435,12 +435,7 @@ function hostInitial(room: RoomGroup): string {
   letter-spacing: -0.035em;
   font-weight: 800;
 }
-.grad-text {
-  background: var(--accent-grad);
-  -webkit-background-clip: text;
-  background-clip: text;
-  color: transparent;
-}
+.grad-text { color: var(--text); }
 .hero-lead {
   margin-top: 18px;
   max-width: 560px;
@@ -484,7 +479,7 @@ function hostInitial(room: RoomGroup): string {
 .visual-glow {
   position: absolute;
   inset: 8% 4%;
-  background: radial-gradient(closest-side, rgba(212, 164, 95, 0.4), transparent);
+  background: radial-gradient(closest-side, rgba(255,255,255, 0.4), transparent);
   filter: blur(42px);
   z-index: 0;
 }
@@ -492,10 +487,10 @@ function hostInitial(room: RoomGroup): string {
   position: relative;
   z-index: 1;
   border-radius: 20px;
-  border: 1px solid rgba(235, 213, 186, 0.2);
+  border: 1px solid rgba(255,255,255, 0.2);
   background:
-    radial-gradient(120% 80% at 100% 0%, rgba(127, 168, 160, 0.1), transparent 55%),
-    linear-gradient(165deg, rgba(38, 29, 24, 0.92), rgba(22, 17, 14, 0.94));
+    radial-gradient(120% 80% at 100% 0%, rgba(103,232,249, 0.1), transparent 55%),
+    linear-gradient(165deg, rgba(17,17,19, 0.92), rgba(9,9,11, 0.94));
   box-shadow: 0 30px 80px rgba(0, 0, 0, 0.55);
   padding: 16px;
   display: flex;
@@ -522,16 +517,16 @@ function hostInitial(room: RoomGroup): string {
   width: 8px;
   height: 8px;
   border-radius: 50%;
-  background: rgba(235, 213, 186, 0.3);
+  background: rgba(255,255,255, 0.3);
 }
 .visual-dots i:nth-child(1) {
-  background: rgba(217, 122, 108, 0.7);
+  background: rgba(248,113,113, 0.7);
 }
 .visual-dots i:nth-child(2) {
-  background: rgba(224, 179, 109, 0.7);
+  background: rgba(255,255,255, 0.7);
 }
 .visual-dots i:nth-child(3) {
-  background: rgba(143, 184, 138, 0.7);
+  background: rgba(134,239,172, 0.7);
 }
 .visual-kind {
   font-size: 11.5px;
@@ -543,12 +538,12 @@ function hostInitial(room: RoomGroup): string {
   height: 6px;
   border-radius: 50%;
   background: var(--green);
-  box-shadow: 0 0 0 3px rgba(143, 184, 138, 0.18);
+  box-shadow: 0 0 0 3px rgba(134,239,172, 0.18);
   animation: pulseDot 1.8s ease-in-out infinite;
 }
 @keyframes pulseDot {
   50% {
-    box-shadow: 0 0 0 5px rgba(143, 184, 138, 0.05);
+    box-shadow: 0 0 0 5px rgba(134,239,172, 0.05);
   }
 }
 .slot-row {
@@ -570,7 +565,7 @@ function hostInitial(room: RoomGroup): string {
   flex: 1;
   height: 5px;
   border-radius: 99px;
-  background: rgba(235, 213, 186, 0.16);
+  background: rgba(255,255,255, 0.16);
   overflow: hidden;
   position: relative;
 }
@@ -606,17 +601,17 @@ function hostInitial(room: RoomGroup): string {
 }
 .slot-consumed .slot-track i {
   width: 100%;
-  background: rgba(235, 213, 186, 0.3);
+  background: rgba(255,255,255, 0.3);
 }
 .slot-consumed .slot-name {
   text-decoration: line-through;
 }
 .slot-new {
-  border-color: rgba(143, 184, 138, 0.28);
-  background: rgba(143, 184, 138, 0.06);
+  border-color: rgba(134,239,172, 0.28);
+  background: rgba(134,239,172, 0.06);
 }
 .slot-new .slot-status {
-  color: #d6e8d2;
+  color: #dcfce7;
 }
 .visual-flow {
   display: flex;
@@ -640,7 +635,7 @@ function hostInitial(room: RoomGroup): string {
 .flow-line {
   flex: 1;
   height: 1px;
-  background: linear-gradient(90deg, rgba(212, 164, 95, 0.5), rgba(127, 168, 160, 0.5));
+  background: linear-gradient(90deg, rgba(255,255,255, 0.5), rgba(103,232,249, 0.5));
   position: relative;
   min-width: 14px;
 }
@@ -684,7 +679,7 @@ function hostInitial(room: RoomGroup): string {
   color: var(--muted);
 }
 .visual-foot .mono {
-  color: #f4e2c2;
+  color: #e4e4e7;
 }
 .visual-foot-dot {
   width: 3px;
@@ -717,9 +712,9 @@ function hostInitial(room: RoomGroup): string {
 .inline-code {
   font-family: var(--font-mono);
   font-size: 0.9em;
-  color: #f4e2c2;
-  background: rgba(212, 164, 95, 0.12);
-  border: 1px solid rgba(212, 164, 95, 0.18);
+  color: #e4e4e7;
+  background: rgba(255,255,255, 0.12);
+  border: 1px solid rgba(255,255,255, 0.18);
   padding: 1px 5px;
   border-radius: 6px;
 }
@@ -738,7 +733,7 @@ function hostInitial(room: RoomGroup): string {
   padding: 4px;
   border-radius: 13px;
   border: 1px solid var(--border);
-  background: rgba(10, 16, 30, 0.6);
+  background: rgba(12,12,15, 0.6);
 }
 .filter-chip {
   display: inline-flex;
@@ -762,9 +757,9 @@ function hostInitial(room: RoomGroup): string {
   background: rgba(255, 255, 255, 0.05);
 }
 .filter-chip.active {
-  background: rgba(212, 164, 95, 0.18);
-  border-color: rgba(212, 164, 95, 0.4);
-  color: #f6ead8;
+  background: rgba(255,255,255, 0.18);
+  border-color: rgba(255,255,255, 0.4);
+  color: #fafafa;
 }
 .search-wrap {
   position: relative;
@@ -813,7 +808,7 @@ function hostInitial(room: RoomGroup): string {
   border-radius: 18px;
   border: 1px solid var(--border);
   background:
-    radial-gradient(120% 90% at 100% 0%, rgba(212, 164, 95, 0.09), transparent 52%),
+    radial-gradient(120% 90% at 100% 0%, rgba(255,255,255, 0.09), transparent 52%),
     var(--panel);
   backdrop-filter: blur(12px);
   transition:
@@ -832,14 +827,14 @@ function hostInitial(room: RoomGroup): string {
 }
 .offer-card:hover {
   transform: translateY(-2px);
-  border-color: rgba(235, 213, 186, 0.3);
+  border-color: rgba(255,255,255, 0.3);
   box-shadow: 0 18px 44px rgba(0, 0, 0, 0.45);
 }
 .offer-card.is-private::before {
-  background: linear-gradient(90deg, #e0b36d, #d97a6c);
+  background: linear-gradient(90deg, #f4f4f5, #f87171);
 }
 .offer-card.is-mine {
-  border-color: rgba(143, 184, 138, 0.3);
+  border-color: rgba(134,239,172, 0.3);
 }
 .card-top {
   display: flex;
@@ -889,13 +884,13 @@ function hostInitial(room: RoomGroup): string {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  background: linear-gradient(135deg, rgba(212, 164, 95, 0.9), rgba(127, 168, 160, 0.8));
-  color: #1a120c;
+  background: linear-gradient(135deg, rgba(255,255,255, 0.9), rgba(103,232,249, 0.8));
+  color: #0c0c0f;
   font-size: 13px;
   font-weight: 800;
 }
 .host-avatar.private {
-  background: linear-gradient(135deg, rgba(224, 179, 109, 0.85), rgba(217, 122, 108, 0.85));
+  background: linear-gradient(135deg, rgba(255,255,255, 0.85), rgba(248,113,113, 0.85));
 }
 .host-text {
   min-width: 0;
@@ -912,8 +907,8 @@ function hostInitial(room: RoomGroup): string {
   padding: 1px 6px;
   border-radius: 99px;
   background: var(--green-soft);
-  border: 1px solid rgba(143, 184, 138, 0.3);
-  color: #d6e8d2;
+  border: 1px solid rgba(134,239,172, 0.3);
+  color: #dcfce7;
   font-size: 10px;
   font-weight: 700;
   letter-spacing: 0.04em;
@@ -936,8 +931,8 @@ function hostInitial(room: RoomGroup): string {
   height: 25px;
   padding: 0 8px;
   border-radius: 8px;
-  background: rgba(235, 213, 186, 0.09);
-  border: 1px solid rgba(235, 213, 186, 0.1);
+  background: rgba(255,255,255, 0.09);
+  border: 1px solid rgba(255,255,255, 0.1);
   color: var(--text-soft);
   font-size: 11.5px;
   font-weight: 600;
@@ -997,9 +992,9 @@ function hostInitial(room: RoomGroup): string {
   width: 60px;
   height: 60px;
   border-radius: 18px;
-  background: rgba(212, 164, 95, 0.12);
-  border: 1px solid rgba(212, 164, 95, 0.26);
-  color: #f4e2c2;
+  background: rgba(255,255,255, 0.12);
+  border: 1px solid rgba(255,255,255, 0.26);
+  color: #e4e4e7;
   margin-bottom: 4px;
 }
 .empty-card h3 {
@@ -1031,7 +1026,7 @@ function hostInitial(room: RoomGroup): string {
 }
 .sk {
   border-radius: 8px;
-  background: linear-gradient(90deg, rgba(235, 213, 186, 0.08), rgba(235, 213, 186, 0.18), rgba(235, 213, 186, 0.08));
+  background: linear-gradient(90deg, rgba(255,255,255, 0.08), rgba(255,255,255, 0.18), rgba(255,255,255, 0.08));
   background-size: 200% 100%;
   animation: shimmer 1.4s linear infinite;
 }
@@ -1086,7 +1081,7 @@ function hostInitial(room: RoomGroup): string {
   font-family: var(--font-mono);
   font-size: 26px;
   font-weight: 700;
-  color: rgba(235, 213, 186, 0.12);
+  color: rgba(255,255,255, 0.12);
   letter-spacing: -0.04em;
 }
 .how-card h3 {

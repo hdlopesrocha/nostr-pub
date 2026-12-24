@@ -34,7 +34,7 @@ watch(() => props.stream, attach)
   height: 100%;
   display: block;
   object-fit: contain;
-  background: #120e0b;
+  background: #09090b;
 }
 .local-video-preview.mirror {
   transform: scaleX(-1);

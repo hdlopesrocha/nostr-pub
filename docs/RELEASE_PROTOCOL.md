@@ -29,16 +29,18 @@ APK.
   publishes the immutable versioned APK `NostrHall-vX.Y.Z.apk` and its
   byte-identical latest alias `NostrHall-latest.apk`. Public/portfolio "latest"
   links use
-  `https://github.com/hdlopesrocha/nostr-webrtc/releases/latest/download/NostrHall-latest.apk`
+  `https://github.com/hdlopesrocha/nostr-pub/releases/latest/download/NostrHall-latest.apk`
   so they always resolve to the newest stable release; version-pinned links use
-  `https://github.com/hdlopesrocha/nostr-webrtc/releases/download/vX.Y.Z/NostrHall-vX.Y.Z.apk`.
+  `https://github.com/hdlopesrocha/nostr-pub/releases/download/vX.Y.Z/NostrHall-vX.Y.Z.apk`.
 - **Current in-app download URL:** the main-page button, top-bar APK button, footer
-  link and in-app docs use `ANDROID_APK_URL` from `src/lib/appLinks.ts`
-  (`releases/download/vX.Y.Z/NostrHall-android.apk`). `NostrHall-android.apk` is a
-  legacy compatibility asset retained alongside the standard names until clients
-  migrate; new links must use `NostrHall-latest.apk` / `NostrHall-vX.Y.Z.apk`.
-  `VITE_ANDROID_APK_URL` is only an explicit build-time override for unusual
-  self-hosted mirrors.
+  link and in-app docs use `ANDROID_APK_URL` from `src/lib/appLinks.ts`, which
+  points at the version-pinned `releases/download/vX.Y.Z/NostrHall-vX.Y.Z.apk`.
+  The Android update check reads
+  `https://api.github.com/repos/hdlopesrocha/nostr-pub/releases/latest` and builds
+  the newer asset URL from the same repository. `NostrHall-android.apk` remains a
+  legacy compatibility asset for older clients; new links must use
+  `NostrHall-latest.apk` / `NostrHall-vX.Y.Z.apk`. `VITE_ANDROID_APK_URL` is only an
+  explicit build-time override for unusual self-hosted mirrors.
 - `npm run release:check [vX.Y.Z]` validates the package/lock/tag version contract
   and rejects a forbidden `public/NostrHall-android.apk` file.
 
@@ -117,7 +119,7 @@ versions (including the APK release URL) derive automatically from
      to the `gh-pages` branch, updating https://hdlopesrocha.github.io/nostr-pub/ (the legacy
      `/nostr-webrtc/` Pages deployment remains served separately). The standard latest
      download URL is
-     https://github.com/hdlopesrocha/nostr-webrtc/releases/latest/download/NostrHall-latest.apk.
+     https://github.com/hdlopesrocha/nostr-pub/releases/latest/download/NostrHall-latest.apk.
 
 ## 4. GitHub Actions workflows and signing secrets
 
@@ -163,7 +165,7 @@ Each GitHub Release contains:
 The release workflow publishes the GitHub Release and verifies the APK assets
 before deploying the web app to Pages. Pages serves no APK and `public/` contains
 no APK. Download the current APK from its standard latest asset:
-<https://github.com/hdlopesrocha/nostr-webrtc/releases/latest/download/NostrHall-latest.apk>
+<https://github.com/hdlopesrocha/nostr-pub/releases/latest/download/NostrHall-latest.apk>
 (or the version-pinned URL `releases/download/vX.Y.Z/NostrHall-vX.Y.Z.apk`).
 
 Verify downloads locally:
@@ -171,7 +173,7 @@ Verify downloads locally:
 sha256sum -c SHA256SUMS.txt
 apksigner verify --verbose NostrHall-latest.apk
 ```
-GitHub Releases page: https://github.com/hdlopesrocha/nostr-webrtc/releases
+GitHub Releases page: https://github.com/hdlopesrocha/nostr-pub/releases
 
 ## 6. Hotfixes, rollback and pre-releases
 

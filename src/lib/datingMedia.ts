@@ -123,7 +123,7 @@ async function renderVariant(
     canvas.width = width
     canvas.height = height
     ctx.clearRect(0, 0, width, height)
-    ctx.fillStyle = '#17120f'
+    ctx.fillStyle = '#09090b'
     ctx.fillRect(0, 0, width, height)
     ctx.drawImage(img, 0, 0, width, height)
     let dataUrl = canvas.toDataURL('image/webp', quality)

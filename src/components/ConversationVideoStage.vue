@@ -145,12 +145,12 @@ const tiles = computed<StageTile[]>(() => {
   border-radius: 13px;
   overflow: hidden;
   border: 1px solid var(--border);
-  background: #120e0b;
+  background: #09090b;
   display: flex;
   flex-direction: column;
 }
 .video-tile.self {
-  border-color: rgba(212, 164, 95, 0.38);
+  border-color: rgba(255,255,255, 0.38);
 }
 .video-tile.tile-screen {
   grid-column: 1 / -1;
@@ -158,7 +158,7 @@ const tiles = computed<StageTile[]>(() => {
 .video-surface {
   position: relative;
   aspect-ratio: 16 / 9;
-  background: #120e0b;
+  background: #09090b;
   overflow: hidden;
   display: flex;
   align-items: center;
@@ -172,7 +172,7 @@ const tiles = computed<StageTile[]>(() => {
   height: 100%;
   object-fit: contain;
   display: block;
-  background: #120e0b;
+  background: #09090b;
 }
 .video-placeholder {
   display: flex;
@@ -202,16 +202,16 @@ const tiles = computed<StageTile[]>(() => {
   gap: 4px;
   padding: 3px 7px;
   border-radius: 99px;
-  border: 1px solid rgba(235, 213, 186, 0.22);
-  background: rgba(18, 14, 11, 0.76);
-  color: #f4ead9;
+  border: 1px solid rgba(255,255,255, 0.22);
+  background: rgba(9,9,11, 0.76);
+  color: #fafafa;
   font-size: 10px;
   font-weight: 700;
   backdrop-filter: blur(6px);
 }
 .tile-badge.screen {
-  border-color: rgba(224, 179, 109, 0.5);
-  color: #f3d59f;
+  border-color: rgba(255,255,255, 0.5);
+  color: #f4f4f5;
 }
 .video-caption {
   display: flex;
@@ -233,7 +233,7 @@ const tiles = computed<StageTile[]>(() => {
   font-size: 9px;
   text-transform: uppercase;
   color: var(--amber);
-  border: 1px solid rgba(212, 164, 95, 0.35);
+  border: 1px solid rgba(255,255,255, 0.35);
   border-radius: 99px;
   padding: 0 4px;
   flex: none;

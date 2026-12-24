@@ -77,7 +77,7 @@ onMounted(() => {
 .empty-notif strong { color: var(--text); }
 .notif-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 8px; }
 .notif-item { display: flex; align-items: flex-start; gap: 9px; padding: 10px; border-radius: 12px; border: 1px solid var(--border); background: rgba(255,255,255,0.022); }
-.notif-item.unread { border-color: rgba(212,164,95,0.35); background: rgba(212,164,95,0.055); }
+.notif-item.unread { border-color: rgba(255,255,255,0.35); background: rgba(255,255,255,0.055); }
 .notif-icon { width: 32px; height: 32px; border-radius: 10px; display: inline-flex; align-items: center; justify-content: center; background: var(--accent-soft); color: var(--amber); flex: none; }
 .notif-copy { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
 .notif-copy strong { font-size: 13px; }

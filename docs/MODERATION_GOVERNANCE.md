@@ -92,8 +92,10 @@ moderators the Moderation page enters setup mode where a configured root signs i
 appoints the first moderator (or itself). Other identities cannot bootstrap.
 
 Production deployments should configure their own governance roots out-of-band. The
-built-in root (`67ff3cd8d652017df6f8806657ccb4ea83f1c7edc2967958a35459f9528ff884`) is a
-convenience deployment default, not an immutable protocol rule.
+built-in root/first moderator
+(`npub1vllnekxk2gqhmahcspn90n95a2plr3ldc2t8jk9r23vlj550lzzqfycvmr` /
+`67ff3cd8d652017df6f8806657ccb4ea83f1c7edc2967958a35459f9528ff884`) is a convenience
+deployment default, not an immutable protocol rule.
 
 ### 2.2 Rootless open bootstrap (when roots are explicitly empty)
 

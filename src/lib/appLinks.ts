@@ -9,9 +9,14 @@
  */
 import { APP_VERSION } from './version'
 
-export const ANDROID_APK_FILE_NAME = 'NostrHall-android.apk'
+export function androidApkFileNameForVersion(version: string): string {
+  const clean = version.trim().replace(/^v/i, '')
+  return `NostrHall-v${clean}.apk`
+}
+
+export const ANDROID_APK_FILE_NAME = androidApkFileNameForVersion(APP_VERSION)
 export const ANDROID_APK_RELEASE_TAG = `v${APP_VERSION}`
-export const GITHUB_REPO_URL = 'https://github.com/hdlopesrocha/nostr-webrtc'
+export const GITHUB_REPO_URL = 'https://github.com/hdlopesrocha/nostr-pub'
 export const GITHUB_RELEASES_URL = `${GITHUB_REPO_URL}/releases`
 export const ANDROID_APK_RELEASE_URL = `${GITHUB_RELEASES_URL}/tag/${ANDROID_APK_RELEASE_TAG}`
 export const DEFAULT_ANDROID_APK_URL =

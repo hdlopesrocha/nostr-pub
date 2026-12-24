@@ -10,14 +10,14 @@
 import { computed, reactive } from 'vue'
 import { APP_VERSION } from './version'
 import {
-  ANDROID_APK_FILE_NAME,
   ANDROID_APK_URL,
   ANDROID_APP_VERSION,
   GITHUB_REPO_URL,
+  androidApkFileNameForVersion,
 } from './appLinks'
 
 export const ANDROID_LATEST_RELEASE_API =
-  'https://api.github.com/repos/hdlopesrocha/nostr-webrtc/releases/latest'
+  'https://api.github.com/repos/hdlopesrocha/nostr-pub/releases/latest'
 
 function parseAppVersion(value: string): [number, number, number] | null {
   const match = /^v?(\d+)\.(\d+)\.(\d+)(?:[-+].*)?$/i.exec(value.trim())
@@ -37,7 +37,7 @@ export function isNewerAndroidVersion(latest: string, current: string): boolean 
 
 export function androidApkUrlForVersion(version: string): string {
   const clean = version.trim().replace(/^v/i, '')
-  return `${GITHUB_REPO_URL}/releases/download/v${clean}/${ANDROID_APK_FILE_NAME}`
+  return `${GITHUB_REPO_URL}/releases/download/v${clean}/${androidApkFileNameForVersion(clean)}`
 }
 
 function detectAndroidApp(): boolean {

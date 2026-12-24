@@ -1,6 +1,6 @@
 # Nostr Pub Developer Protocol Manual
 
-**Protocol:** `nostr-webrtc/1` · **App version:** `1.1.3` · **Manual revision:** 2026-12-23
+**Protocol:** `nostr-webrtc/1` · **App version:** `1.1.4` · **Manual revision:** 2026-12-24
 
 This manual is the independent implementation reference for developers building clients,
 relays, bots, test harnesses or tooling for Nostr Pub's post-linked audio/video
@@ -114,7 +114,7 @@ discovery metadata only**; live audio never travels through Nostr.
 ## 3. Nostr event model and kinds ✅
 
 Every event is signed with the participant's Nostr identity and filtered by the app
-hashtag (`["t", "<hashtag>"]`, default `nostr-webrtc`). Implemented kinds used by the
+hashtag (`["t", "<hashtag>"]`, default `nostr-pub`). Implemented kinds used by the
 audio subsystem:
 
 | Kind | Event | Relay behavior | Author | Tags / payload |
@@ -816,7 +816,7 @@ verification is part of the e2e acceptance test.
 ### 15.2 Video composition (`drawCompositionFrame`)
 
 - Canvas: **1280×720**, captured at **15 fps** (`canvas.captureStream(15)`).
-- Warm dark pub gradient/wood lines; Nostr Pub brand mark and tagline; conversation
+- Neutral dark minimalist gradient/lines; Nostr Pub brand mark and tagline; conversation
   title; pulsing `REC mm:ss` pill; host name/date footer.
 - Participant cards: up to 9 selected cards sorted with active speakers first, then
   other participants; per-card avatar initials (deterministic pubkey hue) or the latest
@@ -1171,7 +1171,7 @@ Start announcement (host/moderator, policy permitting):
 {
   "kind": 1075,
   "tags": [
-    ["t", "nostr-webrtc"],
+    ["t", "nostr-pub"],
     ["t", "nostr-audio-control"],
     ["conv", "conv_lx9k2_1a2b3c4d5e6f7a8b"],
     ["p", "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"],

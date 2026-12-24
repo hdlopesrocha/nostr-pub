@@ -131,7 +131,7 @@ function onSelfDownload(fileId: string): void {
 .fm-bar {
   height: 6px;
   border-radius: 99px;
-  background: rgba(235, 213, 186, 0.16);
+  background: rgba(255,255,255, 0.16);
   overflow: hidden;
 }
 .fm-bar i {

@@ -985,9 +985,9 @@ function actionTone(action: string): string {
   background: rgba(255, 255, 255, 0.04);
 }
 .mod-tab.active {
-  background: rgba(212, 164, 95, 0.16);
-  border-color: rgba(212, 164, 95, 0.32);
-  color: #f6ead8;
+  background: rgba(255,255,255, 0.16);
+  border-color: rgba(255,255,255, 0.32);
+  color: #fafafa;
 }
 .mod-error,
 .mod-success {
@@ -999,14 +999,14 @@ function actionTone(action: string): string {
   font-size: 13px;
 }
 .mod-error {
-  border: 1px solid rgba(217, 122, 108, 0.38);
+  border: 1px solid rgba(248,113,113, 0.38);
   background: var(--red-soft);
-  color: #f0c6bf;
+  color: #fca5a5;
 }
 .mod-success {
-  border: 1px solid rgba(143, 184, 138, 0.38);
+  border: 1px solid rgba(134,239,172, 0.38);
   background: var(--green-soft);
-  color: #d6e8d2;
+  color: #dcfce7;
 }
 .reports-layout {
   display: grid;
@@ -1074,8 +1074,8 @@ function actionTone(action: string): string {
   background: rgba(255, 255, 255, 0.045);
 }
 .case-item.active {
-  border-color: rgba(212, 164, 95, 0.55);
-  background: rgba(212, 164, 95, 0.11);
+  border-color: rgba(255,255,255, 0.55);
+  background: rgba(255,255,255, 0.11);
 }
 .case-item-top {
   display: flex;
@@ -1201,7 +1201,7 @@ function actionTone(action: string): string {
   border: 1px solid var(--border);
   border-radius: 11px;
   padding: 9px;
-  background: rgba(15, 11, 8, 0.45);
+  background: rgba(9,9,11, 0.45);
   display: flex;
   flex-direction: column;
   gap: 8px;
@@ -1262,9 +1262,9 @@ function actionTone(action: string): string {
   align-items: flex-start;
   padding: 9px 11px;
   border-radius: 10px;
-  border: 1px solid rgba(224, 179, 109, 0.35);
+  border: 1px solid rgba(255,255,255, 0.35);
   background: var(--amber-soft);
-  color: #f3d59f;
+  color: #f4f4f5;
   font-size: 12.5px;
   line-height: 1.45;
 }
@@ -1328,9 +1328,9 @@ function actionTone(action: string): string {
 .decision-done {
   padding: 10px 11px;
   border-radius: 10px;
-  border: 1px solid rgba(143, 184, 138, 0.3);
+  border: 1px solid rgba(134,239,172, 0.3);
   background: var(--green-soft);
-  color: #d6e8d2;
+  color: #dcfce7;
   font-size: 13px;
 }
 .governance-layout {

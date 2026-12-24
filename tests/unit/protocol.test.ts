@@ -60,6 +60,7 @@ function makeOfferPayload(overrides: Partial<OfferPayload> = {}): OfferPayload {
 
 describe('tags and addresses', () => {
   it('normalizes hashtags', () => {
+    expect(DEFAULT_HASHTAG).toBe('nostr-pub')
     expect(normalizeHashtag('  #Nostr WebRTC!! ')).toBe('nostr-webrtc')
     expect(normalizeHashtag('')).toBe(DEFAULT_HASHTAG)
     expect(normalizeHashtag('---')).toBe(DEFAULT_HASHTAG)

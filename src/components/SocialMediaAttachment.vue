@@ -70,7 +70,7 @@ watch(() => props.media.id, () => {
 .sm-error { color: #fca5a5; }
 .sm-audio { display: flex; flex-direction: column; gap: 8px; padding: 10px 12px; }
 .sm-audio-head { display: flex; align-items: center; gap: 7px; flex-wrap: wrap; font-size: 12.5px; }
-.sm-audio-head svg { color: #e0b36d; }
+.sm-audio-head svg { color: #f4f4f5; }
 .sm-audio-player { width: 100%; height: 36px; }
 .muted { color: var(--faint); }
 </style>

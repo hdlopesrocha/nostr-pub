@@ -157,12 +157,12 @@ function initial(name: string): string {
 }
 
 const avatarPalette = [
-  'linear-gradient(135deg,#d4a45f,#a96e3b)',
-  'linear-gradient(135deg,#7fa8a0,#5f8f88)',
-  'linear-gradient(135deg,#8fb88a,#6f9f96)',
-  'linear-gradient(135deg,#e0b36d,#c98f52)',
-  'linear-gradient(135deg,#d97a6c,#a96e3b)',
-  'linear-gradient(135deg,#d4a45f,#c98f52)',
+  'linear-gradient(135deg,#e4e4e7,#71717a)',
+  'linear-gradient(135deg,#67e8f9,#5f8f88)',
+  'linear-gradient(135deg,#86efac,#6f9f96)',
+  'linear-gradient(135deg,#f4f4f5,#a1a1aa)',
+  'linear-gradient(135deg,#f87171,#71717a)',
+  'linear-gradient(135deg,#e4e4e7,#a1a1aa)',
 ]
 
 function avatarBg(name: string): string {
@@ -362,13 +362,13 @@ onBeforeUnmount(() => {
 }
 .chat-loc-btn:hover:not(:disabled) {
   color: var(--text);
-  border-color: rgba(127, 168, 160, 0.38);
-  background: rgba(127, 168, 160, 0.08);
+  border-color: rgba(103,232,249, 0.38);
+  background: rgba(103,232,249, 0.08);
 }
 .chat-loc-btn.active {
-  color: #f0c6bf;
-  border-color: rgba(217, 122, 108, 0.45);
-  background: rgba(217, 122, 108, 0.12);
+  color: #fca5a5;
+  border-color: rgba(248,113,113, 0.45);
+  background: rgba(248,113,113, 0.12);
 }
 .chat-loc-btn:disabled {
   opacity: 0.45;
@@ -388,15 +388,15 @@ onBeforeUnmount(() => {
   max-width: 100%;
   padding: 9px;
   border-radius: 13px;
-  border: 1px solid rgba(127, 168, 160, 0.3);
-  background: rgba(12, 20, 36, 0.86);
+  border: 1px solid rgba(103,232,249, 0.3);
+  background: rgba(9,9,11, 0.86);
 }
 .chat-location-card.ended {
   border-color: var(--border);
   opacity: 0.92;
 }
 .chat-location-card.self {
-  border-color: rgba(212, 164, 95, 0.36);
+  border-color: rgba(255,255,255, 0.36);
 }
 .chat-loc-head {
   display: flex;
@@ -419,8 +419,8 @@ onBeforeUnmount(() => {
   margin-left: auto;
   padding: 2px 7px;
   border-radius: 99px;
-  background: rgba(143, 184, 138, 0.14);
-  color: #d6e8d2;
+  background: rgba(134,239,172, 0.14);
+  color: #dcfce7;
   font-size: 10px;
   font-weight: 700;
 }
@@ -486,7 +486,7 @@ onBeforeUnmount(() => {
   max-width: 92%;
   padding: 4px 10px;
   border-radius: 99px;
-  background: rgba(235, 213, 186, 0.08);
+  background: rgba(255,255,255, 0.08);
   color: var(--muted);
   font-size: 11.5px;
   line-height: 1.45;
@@ -512,7 +512,7 @@ onBeforeUnmount(() => {
   justify-content: center;
   font-size: 11.5px;
   font-weight: 700;
-  color: #1a120c;
+  color: #0c0c0f;
 }
 .chat-bubble-wrap {
   min-width: 0;
@@ -541,8 +541,8 @@ onBeforeUnmount(() => {
   padding: 8px 11px;
   border-radius: 13px;
   border-top-left-radius: 4px;
-  background: rgba(235, 213, 186, 0.11);
-  border: 1px solid rgba(235, 213, 186, 0.1);
+  background: rgba(255,255,255, 0.11);
+  border: 1px solid rgba(255,255,255, 0.1);
   color: var(--text);
   font-size: 13.5px;
   line-height: 1.45;
@@ -552,9 +552,9 @@ onBeforeUnmount(() => {
 .chat-row.self .chat-bubble {
   border-top-left-radius: 13px;
   border-top-right-radius: 4px;
-  background: linear-gradient(135deg, rgba(212, 164, 95, 0.28), rgba(127, 168, 160, 0.18));
-  border-color: rgba(212, 164, 95, 0.3);
-  color: #f2f0ff;
+  background: linear-gradient(135deg, rgba(255,255,255, 0.28), rgba(103,232,249, 0.18));
+  border-color: rgba(255,255,255, 0.3);
+  color: #f5f3ff;
   text-align: left;
 }
 .chat-form {
@@ -573,7 +573,7 @@ onBeforeUnmount(() => {
   padding: 9px 12px;
   border-radius: 12px;
   border: 1px solid var(--border-strong);
-  background: rgba(23, 18, 15, 0.65);
+  background: rgba(9,9,11, 0.65);
   color: var(--text);
   font-size: 13.5px;
   line-height: 1.45;
@@ -583,8 +583,8 @@ onBeforeUnmount(() => {
     box-shadow 0.15s ease;
 }
 .chat-input:focus {
-  border-color: rgba(212, 164, 95, 0.7);
-  box-shadow: 0 0 0 3px rgba(212, 164, 95, 0.16);
+  border-color: rgba(255,255,255, 0.7);
+  box-shadow: 0 0 0 3px rgba(255,255,255, 0.16);
 }
 .chat-input:disabled {
   opacity: 0.6;

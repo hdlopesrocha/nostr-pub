@@ -647,14 +647,14 @@ onMounted(() => {
 .disputes-head { display: flex; justify-content: space-between; gap: 18px; flex-wrap: wrap; align-items: flex-end; }
 .eyebrow { display: inline-flex; align-items: center; gap: 6px; font-size: 11.5px; font-weight: 700; letter-spacing: 0.08em; text-transform: uppercase; color: var(--accent-2); }
 .page-title { margin-top: 8px; font-size: clamp(28px, 3.6vw, 42px); font-weight: 800; letter-spacing: -0.03em; }
-.grad-text { background: var(--accent-grad); -webkit-background-clip: text; background-clip: text; color: transparent; }
+.grad-text { color: var(--text); }
 .page-lead { margin-top: 10px; max-width: 760px; color: var(--text-soft); font-size: 14px; line-height: 1.6; }
 .disputes-section { display: flex; flex-direction: column; gap: 9px; padding: 15px; border-radius: 16px; }
 .disputes-section h2 { display: inline-flex; align-items: center; gap: 7px; font-size: 17px; font-weight: 750; }
 .disputes-layout { display: grid; grid-template-columns: 300px minmax(0, 1fr); gap: 14px; align-items: start; }
 .disputes-list { display: flex; flex-direction: column; gap: 7px; padding: 12px; border-radius: 16px; }
 .dispute-list-btn { text-align: left; display: flex; flex-direction: column; gap: 3px; padding: 9px; border-radius: 11px; border: 1px solid var(--border); background: rgba(255,255,255,0.02); color: var(--text-soft); cursor: pointer; }
-.dispute-list-btn.active { border-color: rgba(217,122,108,0.5); background: rgba(217,122,108,0.08); }
+.dispute-list-btn.active { border-color: rgba(248,113,113,0.5); background: rgba(248,113,113,0.08); }
 .dlb-top { display: flex; justify-content: space-between; gap: 6px; align-items: center; }
 .dl-top strong, .dlb-top strong { font-size: 12.5px; color: var(--text); }
 .dispute-detail { display: flex; flex-direction: column; gap: 13px; padding: 16px; border-radius: 17px; min-width: 0; }
@@ -675,7 +675,7 @@ onMounted(() => {
 .decision-actions { display: flex; gap: 8px; flex-wrap: wrap; }
 .message-list { display: flex; flex-direction: column; gap: 8px; }
 .dispute-message { padding: 9px 11px; border-radius: 11px; border: 1px solid var(--border); background: rgba(255,255,255,0.025); display: flex; flex-direction: column; gap: 4px; }
-.dispute-message.mine { border-color: rgba(212,164,95,0.35); background: rgba(212,164,95,0.07); }
+.dispute-message.mine { border-color: rgba(255,255,255,0.35); background: rgba(255,255,255,0.07); }
 .dm-head { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; font-size: 12px; }
 .dm-text { font-size: 12.5px; color: var(--text-soft); white-space: pre-wrap; line-height: 1.5; }
 .dm-attachments { display: flex; flex-direction: column; gap: 5px; }
@@ -697,7 +697,7 @@ onMounted(() => {
 .checkbox-row { display: inline-flex; align-items: center; gap: 6px; font-size: 12.5px; }
 .networks-row { flex-direction: row; align-items: center; gap: 14px; flex-wrap: wrap; }
 .networks-row .field-label { width: 100%; }
-.inline-link { color: #d6e6e2; text-decoration: underline; }
+.inline-link { color: #cffafe; text-decoration: underline; }
 @media (max-width: 960px) {
   .disputes-layout { grid-template-columns: 1fr; }
   .dd-grid, .directory-list, .form-grid { grid-template-columns: 1fr; }

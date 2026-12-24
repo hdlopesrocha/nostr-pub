@@ -58,22 +58,25 @@ responsive/mobile layout.
   brand mark. The main page has a **Download Android
   APK** button, the top bar has an **APK** button and the footer links to the APK. APKs are downloaded only from
   GitHub Release assets in the repository (never GitHub Pages): the buttons point to the version-pinned
-  `https://github.com/hdlopesrocha/nostr-webrtc/releases/download/vX.Y.Z/NostrHall-android.apk`
-  (`npm run android:apk` builds, signs and stages `release/NostrHall-android.apk` for the release workflow).
+  `https://github.com/hdlopesrocha/nostr-pub/releases/download/vX.Y.Z/NostrHall-vX.Y.Z.apk`
+  (`npm run android:apk` builds, signs and stages `release/NostrHall-android.apk` for the release workflow,
+  which publishes the standard versioned + latest APK assets plus the legacy compatibility alias).
 - **Nostr Pub main page & P2P Pubs** — the root route (`#/`) welcomes you to **Nostr Pub 🍻** with the tagline
   *Your place to meet, hang out and talk. Powered by Nostr.* and cards linking the core tabs (**P2P**, **Stores**,
   **Products**, **Messenger**, **Cart**, **API & Protocol**); **Developers** is linked from the top nav, footer, API page and Settings/About, live counts (Pubs Open Now, stores, products, unread
   messages, cart items) and previews of recent products, open Pubs and stores. The old **Offers** tab is named **P2P**
-  throughout the UI; the protocol identifier remains `nostr-webrtc/1` for wire compatibility and `window.NostrPub` is
+  throughout the UI; the default app hashtag filter is `nostr-pub` while the protocol identifier remains `nostr-webrtc/1` for wire compatibility and `window.NostrPub` is
   canonical with `window.NostrHall` / `window.NostrWebRTC` aliases.
-- **Warm modern-pub design system** — charcoal/warm-brown surfaces, dark-wood subtle textures, amber/brass accents,
-  cream typography, serif display headings, restrained borders/shadows, consistent iconography, reduced gradients and
-  motion, responsive desktop/tablet/mobile layouts, touch-friendly controls and accessible focus/reduced-motion rules.
+- **Minimalist dark design system** — flat near-black (`#09090b`) background, neutral zinc surfaces and hairline
+  borders, monochrome hierarchy with restrained semantic accents, clean sans-serif typography (no serif display or
+  decorative textures/gradients), icon-only top navigation with tooltips and screen-reader labels that keeps every
+  section visible on desktop and mobile (wrapping to a compact 7-column icon grid on phones), touch-friendly controls
+  and accessible focus/reduced-motion rules.
 - **Social-first home & notifications** — the homepage surfaces recent posts, active discussions, live audio tables,
   people in the Pub, confirmed community Bitcoin support and shop previews without overloading technical stats. A
   bell notification center records new replies/posts, speaking requests/approvals/revocations, confirmed donations and
   shop order updates locally and unobtrusively.
-- **Buy me a beer developer donation page (`#/donate`)** — an amber **Buy me a beer** button in the top bar plus CTAs
+- **Buy me a beer developer donation page (`#/donate`)** — an icon **Buy me a beer** button in the top bar plus CTAs
   on the home hero and footer open a dedicated page explaining that I'm a passionate developer who builds Nostr Pub and
   many other projects for free (no ads, subscriptions, paywalls or tracking), highlighting other projects (Vulkan Engine,
   SDF Compression, Infinity Edge Web, OpenSky VR, Web Gource, PDF Reader, Road Copilot, …) with links to
@@ -318,7 +321,7 @@ responsive/mobile layout.
   **AES-256-GCM** using a key derived from the Pub password via **PBKDF2-SHA-256** (210,000 iterations).
   Private offers leak no title, mode, capabilities, Pub Host name or guest name, and Private Pubs are **not listed in
   Pubs Open Now** (invite-only through Messenger or a known room key + password).
-- **Nostr-native signaling** — every post is tagged with the app hashtag (default `#nostr-webrtc`, configurable) and a
+- **Nostr-native signaling** — every post is tagged with the app hashtag (default `#nostr-pub`, configurable) and a
   protocol marker, so all traffic is filtered through standard Nostr `#t` filters.
 - **Live "Pubs Open Now" feed** — public WebRTC Pubs only (Private Pubs are hidden/invite-only): one card per public
   Pub, grouping all of its open single-use offer slots (slot count, media/mode badges, expiry countdown, search and
@@ -704,7 +707,7 @@ deletions, NIP-40 expiration pruning, and `#<tag>` filters (`#t`, `#p`, `#e`, `#
 store images, orders, contact lists and DMs in addition to rooms. Dev-only HTTP endpoints on the same port:
 
 - `GET /stats` — stored event counts, connections, subscriptions
-- `GET /events?kind=30069&t=nostr-webrtc&author=<hex>` — inspect stored events (handy for debugging encryption)
+- `GET /events?kind=30069&t=nostr-pub&author=<hex>` — inspect stored events (handy for debugging encryption)
 - `POST /reset` — clear everything
 
 ### Timing overrides (testing/demos)
@@ -732,7 +735,7 @@ The full protocol is in [`docs/RELEASE_PROTOCOL.md`](docs/RELEASE_PROTOCOL.md) a
   `versionCode = major*10000 + minor*100 + patch`.
 - **APK downloads only from GitHub Releases:** all app download buttons and docs links use `ANDROID_APK_URL`
   (`src/lib/appLinks.ts`), which defaults to
-  `https://github.com/hdlopesrocha/nostr-webrtc/releases/download/vX.Y.Z/NostrHall-android.apk`.
+  `https://github.com/hdlopesrocha/nostr-pub/releases/download/vX.Y.Z/NostrHall-vX.Y.Z.apk`.
   GitHub Pages serves the web app only and never hosts an APK (`public/`/`dist/` contain no APK; the signed APK is
   staged at `release/NostrHall-android.apk` solely as a release-workflow input). `VITE_ANDROID_APK_URL` is only an
   explicit build-time override for special mirrors.
@@ -751,14 +754,15 @@ The full protocol is in [`docs/RELEASE_PROTOCOL.md`](docs/RELEASE_PROTOCOL.md) a
   - `.github/workflows/release.yml` — triggered by pushed `v*.*.*` tags or manual `workflow_dispatch` with an existing
     tag: validates tag == package version, runs tests/build, verifies the signed APK at
     `release/NostrHall-android.apk` (or rebuilds it with optional `ANDROID_KEYSTORE_BASE64` / password / alias
-    secrets) and checks `versionName`, asserts no APK is in `dist/`, packages `NostrHall-android.apk`,
-    `NostrHall-web-vX.Y.Z.zip` (web app only) and `SHA256SUMS.txt`, creates/updates the GitHub Release with release
-    notes, verifies the APK downloads from the release asset byte-for-byte, then deploys the **web-only** `dist` to
-    `gh-pages`. Every app APK button downloads that GitHub Release asset.
+    secrets) and checks `versionName`, asserts no APK is in `dist/`, packages `NostrHall-vX.Y.Z.apk`,
+    `NostrHall-latest.apk`, legacy `NostrHall-android.apk`, `NostrHall-web-vX.Y.Z.zip` (web app only) and
+    `SHA256SUMS.txt`, creates/updates the GitHub Release with release notes, verifies the APK downloads from the
+    release assets byte-for-byte, then deploys the **web-only** `dist` to `gh-pages`. Every app APK button downloads
+    a GitHub Release asset.
 - **Governance:** tags and versions are immutable — never reuse a version/tag or lower Android `versionCode`; hotfix
   by bumping `patch`; roll back Pages by re-running the Release workflow (`workflow_dispatch`) on an existing older tag.
-- **Releases & APK downloads:** <https://github.com/hdlopesrocha/nostr-webrtc/releases> — current APK asset:
-  <https://github.com/hdlopesrocha/nostr-webrtc/releases/latest/download/NostrHall-android.apk>
+- **Releases & APK downloads:** <https://github.com/hdlopesrocha/nostr-pub/releases> — latest APK asset:
+  <https://github.com/hdlopesrocha/nostr-pub/releases/latest/download/NostrHall-latest.apk>
 
 ## Android app
 
@@ -810,7 +814,7 @@ The Android project lives in [`android/`](android/) (pure Android framework Java
   self-signed release keystore (git-ignored); keep it safe if you want install-over updates. `npm run android:*`
   automatically picks a JDK containing `javac` from `JAVA_HOME`, `~/.jdks/*` or `/usr/lib/jvm/*` via
   `scripts/android-gradle.sh`. The web app's **Download Android APK** / **APK** buttons point to the version-matched
-  GitHub Release asset `releases/download/vX.Y.Z/NostrHall-android.apk` (override only with `VITE_ANDROID_APK_URL`).
+  GitHub Release asset `releases/download/vX.Y.Z/NostrHall-vX.Y.Z.apk` (override only with `VITE_ANDROID_APK_URL`).
   Pages never hosts APKs; `release/NostrHall-android.apk` is a git-tracked release-workflow input, not a Pages file.
 
 ## Testing

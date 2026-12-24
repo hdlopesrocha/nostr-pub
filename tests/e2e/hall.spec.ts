@@ -109,7 +109,7 @@ test.describe('Nostr Pub main page, OSM store location & product catalog', () =>
     await expect(apkBtn).toContainText(/v\d+\.\d+\.\d+/)
     const apkLabelVersion = /v(\d+\.\d+\.\d+)/.exec(await apkBtn.innerText())?.[1]
     expect(apkLabelVersion).toBeTruthy()
-    const expectedApkUrl = `https://github.com/hdlopesrocha/nostr-webrtc/releases/download/v${apkLabelVersion}/NostrHall-android.apk`
+    const expectedApkUrl = `https://github.com/hdlopesrocha/nostr-pub/releases/download/v${apkLabelVersion}/NostrHall-v${apkLabelVersion}.apk`
     const heroApkLink = apkBtn
     expect(await heroApkLink.getAttribute('href')).toBe(expectedApkUrl)
     expect(await heroApkLink.getAttribute('download')).toBeNull()

@@ -960,9 +960,9 @@ const displayFiat = computed(() => {
   gap: 10px;
   padding: 12px 13px;
   border-radius: 13px;
-  border: 1px solid rgba(212, 164, 95, 0.28);
+  border: 1px solid rgba(255,255,255, 0.28);
   background:
-    linear-gradient(135deg, rgba(212, 164, 95, 0.07), transparent 55%),
+    linear-gradient(135deg, rgba(255,255,255, 0.07), transparent 55%),
     rgba(255, 255, 255, 0.025);
   font-size: 12.5px;
 }
@@ -1098,17 +1098,17 @@ const displayFiat = computed(() => {
   color: var(--accent-2);
 }
 .escrow-note-ok {
-  border-color: rgba(143, 184, 138, 0.32);
-  background: rgba(143, 184, 138, 0.08);
-  color: #d6e8d2;
+  border-color: rgba(134,239,172, 0.32);
+  background: rgba(134,239,172, 0.08);
+  color: #dcfce7;
 }
 .escrow-note-ok svg {
   color: var(--green);
 }
 .escrow-note-warn {
-  border-color: rgba(224, 179, 109, 0.3);
-  background: rgba(224, 179, 109, 0.07);
-  color: #f3d59f;
+  border-color: rgba(255,255,255, 0.3);
+  background: rgba(255,255,255, 0.07);
+  color: #f4f4f5;
 }
 .escrow-note-warn svg {
   color: var(--amber);
@@ -1121,7 +1121,7 @@ const displayFiat = computed(() => {
 }
 .escrow-txid {
   font-size: 11px;
-  color: #d6e8d2;
+  color: #dcfce7;
   word-break: break-all;
   flex: 1;
   min-width: 0;

@@ -146,14 +146,15 @@ test.describe('API & protocol page + window.NostrWebRTC', () => {
     await expect(page.locator('#media')).toContainText('File sharing: list first, transfer on request')
     await expect(page.locator('#media')).toContainText('file-request')
     await expect(page.locator('#media')).toContainText('chat-location')
-    await expect(page.locator('#android')).toContainText('NostrHall-android.apk')
+    const appVersion = await page.evaluate(() => window.NostrHall.version)
+    const versionedApk = `NostrHall-v${appVersion}.apk`
+    await expect(page.locator('#android')).toContainText(versionedApk)
     await expect(page.locator('#android')).toContainText('GitHub Releases')
     await expect(page.locator('#android')).toContainText('never from GitHub Pages')
     await expect(page.locator('#android')).toContainText('Nostr Pub emblem')
     await expect(page.locator('#android')).toContainText('Bitcoin coin (marketplace + self-custodial escrow)')
     await expect(page.locator('#android')).toContainText('broadcast arcs')
     await expect(page.locator('#android')).toContainText('foamy beer mug')
-    const appVersion = await page.evaluate(() => window.NostrHall.version)
     const aliases = await page.evaluate(() => ({
       pub: window.NostrPub,
       hall: window.NostrHall,
@@ -161,9 +162,9 @@ test.describe('API & protocol page + window.NostrWebRTC', () => {
     }))
     expect(aliases.pub).toBe(aliases.hall)
     expect(aliases.pub).toBe(aliases.webrtc)
-    await expect(page.locator('#android a', { hasText: 'NostrHall-android.apk' })).toHaveAttribute(
+    await expect(page.locator('#android a', { hasText: versionedApk })).toHaveAttribute(
       'href',
-      `https://github.com/hdlopesrocha/nostr-webrtc/releases/download/v${appVersion}/NostrHall-android.apk`,
+      `https://github.com/hdlopesrocha/nostr-pub/releases/download/v${appVersion}/${versionedApk}`,
     )
     await expect(page.locator('#android')).toContainText('release/NostrHall-android.apk')
     await expect(page.locator('#android')).toContainText('NostrHallAndroid')
@@ -183,7 +184,7 @@ test.describe('API & protocol page + window.NostrWebRTC', () => {
     await expect(page.locator('#releases')).toContainText('docs/RELEASE_PROTOCOL.md')
     await expect(page.locator('#releases')).toContainText('releases')
     await expect(page.locator('#releases')).toContainText('release/NostrHall-android.apk')
-    await expect(page.locator('#releases')).toContainText('releases/download/vX.Y.Z/NostrHall-android.apk')
+    await expect(page.locator('#releases')).toContainText('releases/download/vX.Y.Z/NostrHall-vX.Y.Z.apk')
     await expect(page.locator('#releases')).toContainText('APKs are downloaded only from these GitHub Release assets')
     await expect(page.locator('#releases')).toContainText('GitHub Pages hosts only the web app and no APK file')
     await expect(page.locator('#calls')).toContainText('Android incoming calls')
@@ -210,7 +211,7 @@ test.describe('API & protocol page + window.NostrWebRTC', () => {
     await page.locator('.console-btn', { hasText: 'config.get()' }).click()
     const config = JSON.parse(await out.innerText())
     expect(config.relays).toEqual(['ws://127.0.0.1:7777'])
-    expect(config.hashtag).toBe('nostr-webrtc')
+    expect(config.hashtag).toBe('nostr-pub')
     expect(Array.isArray(config.iceServers)).toBe(true)
 
     await page.locator('.console-btn', { hasText: 'offers.list()' }).click()
@@ -328,7 +329,7 @@ test.describe('API & protocol page + window.NostrWebRTC', () => {
     expect(fsSnap.limitBytes).toBe(2 * 1024 * 1024)
 
     // Activity log shows relay traffic.
-    await expect(page.locator('.log-list')).toContainText('Subscribing to #nostr-webrtc')
+    await expect(page.locator('.log-list')).toContainText('Subscribing to #nostr-pub')
 
     await page.evaluate(async () => {
       await (window as unknown as { __room: { close(): Promise<void> } }).__room.close()

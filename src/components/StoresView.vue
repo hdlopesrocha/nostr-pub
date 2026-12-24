@@ -1363,12 +1363,7 @@ onBeforeUnmount(() => {
   letter-spacing: -0.03em;
   font-weight: 800;
 }
-.grad-text {
-  background: var(--accent-grad);
-  -webkit-background-clip: text;
-  background-clip: text;
-  color: transparent;
-}
+.grad-text { color: var(--text); }
 .page-lead {
   margin-top: 16px;
   max-width: 620px;
@@ -1492,12 +1487,12 @@ onBeforeUnmount(() => {
     background 0.16s ease;
 }
 .store-card:hover {
-  border-color: rgba(212, 164, 95, 0.42);
+  border-color: rgba(255,255,255, 0.42);
   transform: translateY(-2px);
 }
 .store-card.is-private {
   background:
-    linear-gradient(160deg, rgba(224, 179, 109, 0.05), transparent 55%),
+    linear-gradient(160deg, rgba(255,255,255, 0.05), transparent 55%),
     var(--panel);
 }
 .card-top {
@@ -1512,7 +1507,7 @@ onBeforeUnmount(() => {
   border-radius: 50%;
   background: var(--green);
   display: inline-block;
-  box-shadow: 0 0 0 3px rgba(143, 184, 138, 0.16);
+  box-shadow: 0 0 0 3px rgba(134,239,172, 0.16);
 }
 .store-card-title {
   display: flex;
@@ -1550,14 +1545,14 @@ onBeforeUnmount(() => {
   width: 36px;
   height: 36px;
   border-radius: 11px;
-  background: linear-gradient(135deg, rgba(212, 164, 95, 0.85), rgba(127, 168, 160, 0.75));
-  color: #1a120c;
+  background: linear-gradient(135deg, rgba(255,255,255, 0.85), rgba(103,232,249, 0.75));
+  color: #0c0c0f;
   font-weight: 800;
   font-size: 14px;
   flex: none;
 }
 .host-avatar.private {
-  background: linear-gradient(135deg, rgba(224, 179, 109, 0.85), rgba(217, 122, 108, 0.7));
+  background: linear-gradient(135deg, rgba(255,255,255, 0.85), rgba(248,113,113, 0.7));
 }
 .seller-info {
   display: flex;
@@ -1623,8 +1618,8 @@ onBeforeUnmount(() => {
   width: 58px;
   height: 58px;
   border-radius: 18px;
-  background: rgba(212, 164, 95, 0.14);
-  color: #f4e2c2;
+  background: rgba(255,255,255, 0.14);
+  color: #e4e4e7;
 }
 .empty-card h3 {
   font-size: 18px;
@@ -1649,7 +1644,7 @@ onBeforeUnmount(() => {
 }
 .sk {
   border-radius: 8px;
-  background: linear-gradient(90deg, rgba(235, 213, 186, 0.08), rgba(235, 213, 186, 0.16), rgba(235, 213, 186, 0.08));
+  background: linear-gradient(90deg, rgba(255,255,255, 0.08), rgba(255,255,255, 0.16), rgba(255,255,255, 0.08));
   background-size: 200% 100%;
   animation: shimmer 1.4s infinite;
 }
@@ -1755,9 +1750,9 @@ onBeforeUnmount(() => {
   border-radius: 16px;
 }
 .public-room-panel.live {
-  border-color: rgba(143, 184, 138, 0.32);
+  border-color: rgba(134,239,172, 0.32);
   background:
-    linear-gradient(120deg, rgba(143, 184, 138, 0.07), transparent 50%),
+    linear-gradient(120deg, rgba(134,239,172, 0.07), transparent 50%),
     var(--panel);
 }
 .public-room-info {
@@ -1849,8 +1844,8 @@ onBeforeUnmount(() => {
   width: 38px;
   height: 38px;
   border-radius: 12px;
-  background: rgba(247, 147, 26, 0.16);
-  color: #e0b36d;
+  background: rgba(250,204,21, 0.16);
+  color: #f4f4f5;
   flex: none;
 }
 .payment-head h3 {
@@ -2150,7 +2145,7 @@ onBeforeUnmount(() => {
 .price-btc {
   font-size: 12.5px;
   font-weight: 600;
-  color: #e6bc7f;
+  color: #e4e4e7;
 }
 .price-sats {
   font-size: 11px;
@@ -2205,9 +2200,9 @@ onBeforeUnmount(() => {
   font-weight: 700;
 }
 .slot-btn.active {
-  border-color: rgba(212, 164, 95, 0.65);
-  background: rgba(212, 164, 95, 0.2);
-  color: #f6ead8;
+  border-color: rgba(255,255,255, 0.65);
+  background: rgba(255,255,255, 0.2);
+  color: #fafafa;
 }
 
 @media (max-width: 1020px) {

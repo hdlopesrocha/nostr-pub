@@ -947,12 +947,7 @@ onBeforeUnmount(() => {
   letter-spacing: -0.03em;
   font-weight: 800;
 }
-.grad-text {
-  background: var(--accent-grad);
-  -webkit-background-clip: text;
-  background-clip: text;
-  color: transparent;
-}
+.grad-text { color: var(--text); }
 .page-lead {
   margin-top: 14px;
   max-width: 620px;
@@ -1068,9 +1063,9 @@ onBeforeUnmount(() => {
   background: rgba(255, 255, 255, 0.05);
 }
 .sort-btn.active {
-  background: rgba(212, 164, 95, 0.2);
-  color: #f6ead8;
-  box-shadow: inset 0 0 0 1px rgba(212, 164, 95, 0.34);
+  background: rgba(255,255,255, 0.2);
+  color: #fafafa;
+  box-shadow: inset 0 0 0 1px rgba(255,255,255, 0.34);
 }
 .near-box {
   display: flex;
@@ -1090,8 +1085,8 @@ onBeforeUnmount(() => {
   gap: 7px;
   padding: 8px 11px;
   border-radius: 10px;
-  border: 1px solid rgba(127, 168, 160, 0.22);
-  background: rgba(127, 168, 160, 0.06);
+  border: 1px solid rgba(103,232,249, 0.22);
+  background: rgba(103,232,249, 0.06);
   color: var(--text-soft);
   font-size: 12px;
   line-height: 1.45;
@@ -1102,8 +1097,8 @@ onBeforeUnmount(() => {
   color: var(--accent-2);
 }
 .near-warn {
-  border-color: rgba(224, 179, 109, 0.25);
-  background: rgba(224, 179, 109, 0.07);
+  border-color: rgba(255,255,255, 0.25);
+  background: rgba(255,255,255, 0.07);
 }
 .near-warn svg {
   color: var(--amber);
@@ -1135,9 +1130,9 @@ onBeforeUnmount(() => {
   border-color: var(--border-strong);
 }
 .category-chip.active {
-  background: rgba(212, 164, 95, 0.18);
-  border-color: rgba(212, 164, 95, 0.42);
-  color: #f6ead8;
+  background: rgba(255,255,255, 0.18);
+  border-color: rgba(255,255,255, 0.42);
+  color: #fafafa;
 }
 .chip-count {
   display: inline-flex;
@@ -1205,7 +1200,7 @@ onBeforeUnmount(() => {
 }
 .product-card:hover {
   transform: translateY(-2px);
-  border-color: rgba(212, 164, 95, 0.4);
+  border-color: rgba(255,255,255, 0.4);
 }
 .product-media {
   position: relative;
@@ -1232,16 +1227,16 @@ onBeforeUnmount(() => {
   position: absolute;
   top: 10px;
   left: 10px;
-  background: rgba(23, 18, 15, 0.78);
+  background: rgba(9,9,11, 0.78);
   backdrop-filter: blur(8px);
-  color: #e6e2ff;
-  border-color: rgba(212, 164, 95, 0.35);
+  color: #e0e7ff;
+  border-color: rgba(255,255,255, 0.35);
 }
 .distance-badge {
   position: absolute;
   right: 10px;
   bottom: 10px;
-  background: rgba(23, 18, 15, 0.8);
+  background: rgba(9,9,11, 0.8);
 }
 .product-body {
   display: flex;
@@ -1332,7 +1327,7 @@ onBeforeUnmount(() => {
 .price-btc {
   font-size: 12px;
   font-weight: 600;
-  color: #e6bc7f;
+  color: #e4e4e7;
 }
 .price-sats {
   font-size: 10.5px;
@@ -1469,8 +1464,8 @@ onBeforeUnmount(() => {
   width: 36px;
   height: 36px;
   border-radius: 11px;
-  background: rgba(212, 164, 95, 0.16);
-  color: #f4e2c2;
+  background: rgba(255,255,255, 0.16);
+  color: #e4e4e7;
   flex: none;
 }
 .detail-store-info > div {
@@ -1522,8 +1517,8 @@ onBeforeUnmount(() => {
   width: 58px;
   height: 58px;
   border-radius: 18px;
-  background: rgba(212, 164, 95, 0.14);
-  color: #f4e2c2;
+  background: rgba(255,255,255, 0.14);
+  color: #e4e4e7;
 }
 .empty-card p {
   max-width: 520px;
@@ -1546,7 +1541,7 @@ onBeforeUnmount(() => {
 }
 .sk {
   border-radius: 8px;
-  background: linear-gradient(90deg, rgba(235, 213, 186, 0.08), rgba(235, 213, 186, 0.16), rgba(235, 213, 186, 0.08));
+  background: linear-gradient(90deg, rgba(255,255,255, 0.08), rgba(255,255,255, 0.16), rgba(255,255,255, 0.08));
   background-size: 200% 100%;
   animation: shimmer 1.4s infinite;
 }

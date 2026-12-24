@@ -56,8 +56,8 @@ const hue = computed(() => {
   justify-content: center;
   flex: none;
   background: hsl(var(--avatar-hue, 32) 32% 29%);
-  color: #f7e7cc;
-  border: 1px solid rgba(235, 213, 186, 0.18);
+  color: #f4f4f5;
+  border: 1px solid rgba(255,255,255, 0.18);
   font-size: 12px;
   font-weight: 800;
   letter-spacing: 0.02em;

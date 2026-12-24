@@ -467,18 +467,18 @@ async function verifyDepositNow(): Promise<void> {
 .orders-head { display: flex; justify-content: space-between; gap: 18px; flex-wrap: wrap; align-items: flex-end; }
 .eyebrow { display: inline-flex; align-items: center; gap: 6px; font-size: 11.5px; font-weight: 700; letter-spacing: 0.08em; text-transform: uppercase; color: var(--accent-2); }
 .page-title { margin-top: 8px; font-size: clamp(28px, 3.6vw, 42px); font-weight: 800; letter-spacing: -0.03em; }
-.grad-text { background: var(--accent-grad); -webkit-background-clip: text; background-clip: text; color: transparent; }
+.grad-text { color: var(--text); }
 .page-lead { margin-top: 10px; max-width: 720px; color: var(--text-soft); font-size: 14px; line-height: 1.6; }
 .orders-head-actions { display: flex; gap: 8px; flex-wrap: wrap; }
 .orders-tabs { display: inline-flex; gap: 5px; padding: 4px; border-radius: 12px; border: 1px solid var(--border); align-self: flex-start; background: rgba(255,255,255,0.025); }
 .orders-tab { display: inline-flex; align-items: center; gap: 7px; height: 32px; padding: 0 12px; border-radius: 8px; border: 0; background: transparent; color: var(--muted); font-size: 12.5px; font-weight: 650; cursor: pointer; }
-.orders-tab.active { background: rgba(212,164,95,0.2); color: #f6ead8; box-shadow: inset 0 0 0 1px rgba(212,164,95,0.34); }
+.orders-tab.active { background: rgba(255,255,255,0.2); color: #fafafa; box-shadow: inset 0 0 0 1px rgba(255,255,255,0.34); }
 .count-pill { display: inline-flex; align-items: center; justify-content: center; min-width: 20px; height: 18px; padding: 0 5px; border-radius: 99px; background: rgba(255,255,255,0.08); font-size: 10.5px; }
 .orders-layout { display: grid; grid-template-columns: 320px minmax(0, 1fr); gap: 14px; align-items: start; }
 .orders-list { display: flex; flex-direction: column; gap: 6px; padding: 11px; border-radius: 16px; }
 .list-section-title { font-size: 10.5px; text-transform: uppercase; letter-spacing: 0.05em; color: var(--faint); margin-top: 8px; }
 .order-list-btn { text-align: left; display: flex; flex-direction: column; gap: 4px; padding: 9px; border-radius: 11px; border: 1px solid var(--border); background: rgba(255,255,255,0.02); color: var(--text-soft); cursor: pointer; }
-.order-list-btn.active { border-color: rgba(212,164,95,0.45); background: rgba(212,164,95,0.12); }
+.order-list-btn.active { border-color: rgba(255,255,255,0.45); background: rgba(255,255,255,0.12); }
 .olb-top { display: flex; justify-content: space-between; gap: 6px; align-items: center; }
 .olb-top strong { font-size: 12.5px; color: var(--text); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .olb-items { font-size: 11.5px; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -512,18 +512,18 @@ async function verifyDepositNow(): Promise<void> {
 .timeline { list-style: none; padding: 0; margin: 0; display: flex; flex-direction: column; gap: 8px; }
 .timeline li { display: flex; gap: 9px; align-items: flex-start; }
 .tl-dot { width: 9px; height: 9px; border-radius: 50%; margin-top: 5px; background: var(--accent-2); flex: none; }
-.tl-dot.kind-bitcoin_transaction, .tl-dot.kind-blockchain_confirmation { background: #e0b36d; }
+.tl-dot.kind-bitcoin_transaction, .tl-dot.kind-blockchain_confirmation { background: #f4f4f5; }
 .tl-dot.kind-dispute, .tl-dot.kind-arbitrator_decision { background: #f87171; }
-.tl-dot.kind-nostr { background: #d4a45f; }
-.tl-dot.kind-user_action { background: #8fb88a; }
+.tl-dot.kind-nostr { background: #e4e4e7; }
+.tl-dot.kind-user_action { background: #86efac; }
 .tl-body { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
 .tl-top { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; font-size: 12.5px; }
 .tl-time { font-size: 10.5px; color: var(--faint); }
 .tl-detail { font-size: 11.5px; color: var(--muted); overflow-wrap: anywhere; }
 .empty-card { display: flex; flex-direction: column; align-items: center; text-align: center; gap: 10px; padding: 40px 24px; border-radius: 18px; }
-.empty-icon { width: 56px; height: 56px; border-radius: 18px; display: inline-flex; align-items: center; justify-content: center; background: rgba(212,164,95,0.14); color: #f4e2c2; }
+.empty-icon { width: 56px; height: 56px; border-radius: 18px; display: inline-flex; align-items: center; justify-content: center; background: rgba(255,255,255,0.14); color: #e4e4e7; }
 .empty-card p { color: var(--muted); font-size: 13px; max-width: 500px; }
-.inline-link { color: #d6e6e2; text-decoration: underline; }
+.inline-link { color: #cffafe; text-decoration: underline; }
 @media (max-width: 900px) {
   .orders-layout { grid-template-columns: 1fr; }
   .od-grid { grid-template-columns: 1fr; }

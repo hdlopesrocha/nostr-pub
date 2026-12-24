@@ -783,9 +783,9 @@ function toggleLifestyle(tag: string): void {
   gap: 9px;
   padding: 11px 12px;
   border-radius: 11px;
-  border: 1px solid rgba(127, 168, 160, 0.28);
-  background: rgba(127, 168, 160, 0.08);
-  color: #cfe1dd;
+  border: 1px solid rgba(103,232,249, 0.28);
+  background: rgba(103,232,249, 0.08);
+  color: #cffafe;
   font-size: 12.5px;
   line-height: 1.5;
 }
@@ -808,9 +808,9 @@ function toggleLifestyle(tag: string): void {
   font-size: 11.5px;
 }
 .suggestion-chip.on {
-  border-color: rgba(212, 164, 95, 0.5);
-  background: rgba(212, 164, 95, 0.14);
-  color: #f4e2c2;
+  border-color: rgba(255,255,255, 0.5);
+  background: rgba(255,255,255, 0.14);
+  color: #e4e4e7;
 }
 .advanced-box summary {
   cursor: pointer;
@@ -854,7 +854,7 @@ function toggleLifestyle(tag: string): void {
   aspect-ratio: 1;
   border-radius: 10px;
   overflow: hidden;
-  background: rgba(15, 11, 8, 0.6);
+  background: rgba(9,9,11, 0.6);
   display: flex;
   align-items: center;
   justify-content: center;
@@ -872,7 +872,7 @@ function toggleLifestyle(tag: string): void {
   padding: 2px 7px;
   border-radius: 99px;
   background: var(--accent-grad);
-  color: #1a120c;
+  color: #0c0c0f;
   font-size: 10px;
   font-weight: 800;
 }
@@ -893,7 +893,7 @@ function toggleLifestyle(tag: string): void {
   font-size: 13px;
 }
 .photo-icon-btn.danger {
-  color: #f0c6bf;
+  color: #fca5a5;
 }
 .photo-empty {
   display: flex;
@@ -924,9 +924,9 @@ function toggleLifestyle(tag: string): void {
   gap: 8px;
   padding: 10px 12px;
   border-radius: 11px;
-  border: 1px solid rgba(217, 122, 108, 0.4);
+  border: 1px solid rgba(248,113,113, 0.4);
   background: var(--red-soft);
-  color: #f0c6bf;
+  color: #fca5a5;
   font-size: 13px;
 }
 .editor-actions {

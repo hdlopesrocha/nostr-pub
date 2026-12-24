@@ -1574,12 +1574,7 @@ onMounted(async () => {
   line-height: 1.08;
   margin: 6px 0 10px;
 }
-.grad-text {
-  background: linear-gradient(135deg, #f3d59f, #e0a95c 55%, #d97a6c);
-  -webkit-background-clip: text;
-  background-clip: text;
-  color: transparent;
-}
+.grad-text { color: var(--text); }
 .rule-chips {
   display: flex;
   flex-wrap: wrap;
@@ -1607,9 +1602,9 @@ onMounted(async () => {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  background: rgba(212, 164, 95, 0.13);
-  border: 1px solid rgba(212, 164, 95, 0.26);
-  color: #f3d59f;
+  background: rgba(255,255,255, 0.13);
+  border: 1px solid rgba(255,255,255, 0.26);
+  color: #f4f4f5;
   flex: none;
 }
 .status-row div {
@@ -1632,8 +1627,8 @@ onMounted(async () => {
 .setup-banner {
   padding: 16px 18px;
   border-radius: 15px;
-  border: 1px solid rgba(224, 179, 109, 0.4);
-  background: rgba(224, 179, 109, 0.08);
+  border: 1px solid rgba(255,255,255, 0.4);
+  background: rgba(255,255,255, 0.08);
 }
 .setup-copy {
   display: flex;
@@ -1665,9 +1660,9 @@ onMounted(async () => {
   gap: 8px;
   padding: 10px 13px;
   border-radius: 12px;
-  border: 1px solid rgba(143, 184, 138, 0.32);
+  border: 1px solid rgba(134,239,172, 0.32);
   background: var(--green-soft);
-  color: #d6e8d2;
+  color: #dcfce7;
   font-size: 12.5px;
 }
 .mod-error,
@@ -1680,14 +1675,14 @@ onMounted(async () => {
   font-size: 13px;
 }
 .mod-error {
-  border: 1px solid rgba(217, 122, 108, 0.4);
+  border: 1px solid rgba(248,113,113, 0.4);
   background: var(--red-soft);
-  color: #f0c6bf;
+  color: #fca5a5;
 }
 .mod-success {
-  border: 1px solid rgba(143, 184, 138, 0.4);
+  border: 1px solid rgba(134,239,172, 0.4);
   background: var(--green-soft);
-  color: #d6e8d2;
+  color: #dcfce7;
 }
 .own-status-card {
   padding: 16px;
@@ -1739,8 +1734,8 @@ onMounted(async () => {
   gap: 8px;
   padding: 12px;
   border-radius: 12px;
-  border: 1px solid rgba(212, 164, 95, 0.35);
-  background: rgba(212, 164, 95, 0.07);
+  border: 1px solid rgba(255,255,255, 0.35);
+  background: rgba(255,255,255, 0.07);
 }
 .mod-tabs {
   display: flex;
@@ -1749,7 +1744,7 @@ onMounted(async () => {
   padding: 6px;
   border-radius: 14px;
   border: 1px solid var(--border);
-  background: rgba(235, 213, 186, 0.04);
+  background: rgba(255,255,255, 0.04);
 }
 .mod-tab {
   display: inline-flex;
@@ -1770,9 +1765,9 @@ onMounted(async () => {
   background: rgba(255, 255, 255, 0.05);
 }
 .mod-tab.active {
-  background: rgba(212, 164, 95, 0.17);
-  border-color: rgba(212, 164, 95, 0.32);
-  color: #f6ead8;
+  background: rgba(255,255,255, 0.17);
+  border-color: rgba(255,255,255, 0.32);
+  color: #fafafa;
 }
 .count-pill {
   display: inline-flex;
@@ -1782,8 +1777,8 @@ onMounted(async () => {
   height: 18px;
   padding: 0 5px;
   border-radius: 99px;
-  background: rgba(212, 164, 95, 0.22);
-  color: #f3d59f;
+  background: rgba(255,255,255, 0.22);
+  color: #f4f4f5;
   font-size: 10px;
   font-weight: 800;
 }
@@ -1858,8 +1853,8 @@ onMounted(async () => {
   background: rgba(255, 255, 255, 0.045);
 }
 .case-item.active {
-  border-color: rgba(212, 164, 95, 0.55);
-  background: rgba(212, 164, 95, 0.11);
+  border-color: rgba(255,255,255, 0.55);
+  background: rgba(255,255,255, 0.11);
 }
 .case-item-top {
   display: flex;
@@ -1975,7 +1970,7 @@ onMounted(async () => {
   border: 1px solid var(--border);
   border-radius: 11px;
   padding: 9px;
-  background: rgba(15, 11, 8, 0.45);
+  background: rgba(9,9,11, 0.45);
   display: flex;
   flex-direction: column;
   gap: 8px;
@@ -2044,9 +2039,9 @@ onMounted(async () => {
   align-items: flex-start;
   padding: 9px 11px;
   border-radius: 10px;
-  border: 1px solid rgba(224, 179, 109, 0.35);
+  border: 1px solid rgba(255,255,255, 0.35);
   background: var(--amber-soft);
-  color: #f3d59f;
+  color: #f4f4f5;
   font-size: 12.5px;
 }
 .content-toolbar,
@@ -2289,7 +2284,7 @@ onMounted(async () => {
 }
 @media (max-width: 960px) {
   .mod-hero {
-    grid-template-columns: 1fr;
+    grid-template-columns: minmax(0, 1fr);
   }
   .reports-layout {
     grid-template-columns: 1fr;
@@ -2305,6 +2300,13 @@ onMounted(async () => {
 @media (max-width: 700px) {
   .moderation-view {
     padding: 18px 14px 32px;
+  }
+  .rule-chips .badge {
+    max-width: 100%;
+    height: auto;
+    padding: 6px 10px;
+    line-height: 1.4;
+    white-space: normal;
   }
   .case-grid,
   .quorum-grid,

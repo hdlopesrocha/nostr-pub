@@ -19,7 +19,7 @@ test.describe('UI', () => {
     await expect(page.locator('.brand-text strong')).toHaveText('Nostr Pub 🍻')
     await expect(page.locator('.home-view')).toBeVisible()
     await expect(page.locator('.home-view .hero-title')).toContainText('Welcome to Nostr Pub 🍻')
-    await expect(page.locator('.hero-stats')).toContainText('#nostr-webrtc')
+    await expect(page.locator('.hero-stats')).toContainText('#nostr-pub')
     await expect(page.locator('.hero-stats')).toContainText('1 relay')
     await expect(page.locator('[data-testid="home-tab-card"]')).toHaveCount(6)
 
@@ -87,7 +87,7 @@ test.describe('UI', () => {
 
     // Stored configuration is shown in the form.
     await expect(modal.locator('#settings-relays')).toHaveValue(/ws:\/\/127\.0\.0\.1:7777/)
-    await expect(modal.locator('#settings-hashtag')).toHaveValue('nostr-webrtc')
+    await expect(modal.locator('#settings-hashtag')).toHaveValue('nostr-pub')
     // The test profile starts with no ICE servers (init script), so the textarea is empty.
     const iceArea = modal.locator('textarea').last()
     await expect(iceArea).toHaveValue('')

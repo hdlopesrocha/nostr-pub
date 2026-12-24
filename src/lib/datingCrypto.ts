@@ -14,6 +14,7 @@
 import { sha256 } from '@noble/hashes/sha2.js'
 import { concatBytes } from '@noble/hashes/utils.js'
 import type { NostrService } from './nostr'
+import { DEFAULT_HASHTAG } from './protocol'
 import { b64ToBytes, bytesToB64, bytesToHex, hexToBytes } from './crypto'
 
 export const DATING_DIRECTORY_DOMAIN = 'nostr-pub/dating-discovery-v1'
@@ -160,7 +161,7 @@ const directoryKeyCache = new Map<string, Promise<CryptoKey>>()
 
 /** Directory key for discoverable cards, derived from the deployment hashtag. */
 export function deriveDatingDirectoryKey(hashtag: string): Promise<CryptoKey> {
-  const normalized = (hashtag || 'nostr-webrtc').toLowerCase()
+  const normalized = (hashtag || DEFAULT_HASHTAG).toLowerCase()
   const cached = directoryKeyCache.get(normalized)
   if (cached) return cached
   const promise = (async () => {

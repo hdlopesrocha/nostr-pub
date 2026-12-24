@@ -1003,8 +1003,8 @@ async function submit(): Promise<void> {
   padding-right: 4px;
 }
 .product-editor.focused {
-  border-color: rgba(212, 164, 95, 0.6);
-  box-shadow: 0 0 0 2px rgba(212, 164, 95, 0.16);
+  border-color: rgba(255,255,255, 0.6);
+  box-shadow: 0 0 0 2px rgba(255,255,255, 0.16);
 }
 .image-loading {
   display: flex;
@@ -1039,7 +1039,7 @@ async function submit(): Promise<void> {
   padding: 14px;
   border-radius: 14px;
   border: 1px solid var(--border);
-  background: rgba(127, 168, 160, 0.03);
+  background: rgba(103,232,249, 0.03);
 }
 .location-head {
   display: flex;
@@ -1122,7 +1122,7 @@ async function submit(): Promise<void> {
   height: 22px;
   border-radius: 7px;
   border: 1px solid rgba(255, 255, 255, 0.2);
-  background: rgba(10, 7, 5, 0.72);
+  background: rgba(9,9,11, 0.72);
   color: #fff;
 }
 .image-add {
@@ -1150,7 +1150,7 @@ async function submit(): Promise<void> {
 .image-add:hover {
   border-color: var(--accent);
   color: var(--text);
-  background: rgba(212, 164, 95, 0.08);
+  background: rgba(255,255,255, 0.08);
 }
 .image-add.disabled {
   opacity: 0.5;
@@ -1173,8 +1173,8 @@ async function submit(): Promise<void> {
   background: rgba(255, 255, 255, 0.025);
 }
 .private-box.on {
-  border-color: rgba(224, 179, 109, 0.3);
-  background: rgba(224, 179, 109, 0.05);
+  border-color: rgba(255,255,255, 0.3);
+  background: rgba(255,255,255, 0.05);
 }
 .password-row {
   display: flex;

@@ -356,12 +356,12 @@ async function copyInvite(): Promise<void> {
   height: 6px;
   border-radius: 50%;
   background: var(--green);
-  box-shadow: 0 0 0 3px rgba(143, 184, 138, 0.18);
+  box-shadow: 0 0 0 3px rgba(134,239,172, 0.18);
   animation: livePulse 1.8s ease-in-out infinite;
 }
 @keyframes livePulse {
   50% {
-    box-shadow: 0 0 0 5px rgba(143, 184, 138, 0.05);
+    box-shadow: 0 0 0 5px rgba(134,239,172, 0.05);
   }
 }
 .ws-title {
@@ -389,7 +389,7 @@ async function copyInvite(): Promise<void> {
   padding: 10px 13px;
   border-radius: 13px;
   border: 1px solid var(--border);
-  background: rgba(12, 19, 34, 0.65);
+  background: rgba(12,12,15, 0.65);
 }
 .stat-label {
   display: inline-flex;
@@ -462,9 +462,9 @@ async function copyInvite(): Promise<void> {
   width: 58px;
   height: 58px;
   border-radius: 17px;
-  background: rgba(212, 164, 95, 0.12);
-  border: 1px solid rgba(212, 164, 95, 0.26);
-  color: #f4e2c2;
+  background: rgba(255,255,255, 0.12);
+  border: 1px solid rgba(255,255,255, 0.26);
+  color: #e4e4e7;
   margin-bottom: 4px;
 }
 .stage-empty h3 {
@@ -541,8 +541,8 @@ async function copyInvite(): Promise<void> {
 .inline-code {
   font-family: var(--font-mono);
   font-size: 0.9em;
-  color: #f4e2c2;
-  background: rgba(212, 164, 95, 0.12);
+  color: #e4e4e7;
+  background: rgba(255,255,255, 0.12);
   padding: 1px 5px;
   border-radius: 6px;
 }
@@ -574,8 +574,8 @@ async function copyInvite(): Promise<void> {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  background: linear-gradient(135deg, rgba(212, 164, 95, 0.85), rgba(127, 168, 160, 0.75));
-  color: #1a120c;
+  background: linear-gradient(135deg, rgba(255,255,255, 0.85), rgba(103,232,249, 0.75));
+  color: #0c0c0f;
   font-size: 12.5px;
   font-weight: 800;
 }
@@ -606,12 +606,12 @@ async function copyInvite(): Promise<void> {
   width: 20px;
   height: 20px;
   border-radius: 6px;
-  background: rgba(235, 213, 186, 0.08);
+  background: rgba(255,255,255, 0.08);
   color: var(--faint);
 }
 .mini-on.on {
-  background: rgba(143, 184, 138, 0.14);
-  color: #a9c9a4;
+  background: rgba(134,239,172, 0.14);
+  color: #86efac;
 }
 .peer-dot {
   width: 7px;
@@ -622,7 +622,7 @@ async function copyInvite(): Promise<void> {
 }
 .peer-dot.connected {
   background: var(--green);
-  box-shadow: 0 0 0 3px rgba(143, 184, 138, 0.14);
+  box-shadow: 0 0 0 3px rgba(134,239,172, 0.14);
 }
 
 .files-summary {
@@ -660,7 +660,7 @@ async function copyInvite(): Promise<void> {
 .fs-bar {
   height: 5px;
   border-radius: 99px;
-  background: rgba(235, 213, 186, 0.16);
+  background: rgba(255,255,255, 0.16);
   overflow: hidden;
 }
 .fs-bar i {
@@ -682,8 +682,8 @@ async function copyInvite(): Promise<void> {
   gap: 7px;
   padding: 8px 9px;
   border-radius: 10px;
-  border: 1px solid rgba(143, 184, 138, 0.26);
-  background: rgba(143, 184, 138, 0.06);
+  border: 1px solid rgba(134,239,172, 0.26);
+  background: rgba(134,239,172, 0.06);
 }
 .fs-transfer {
   display: flex;

@@ -81,7 +81,7 @@ function drawVideoFrame(
   const sh = video.videoHeight
   const w = canvas.width
   const h = canvas.height
-  ctx.fillStyle = '#120e0b'
+  ctx.fillStyle = '#09090b'
   ctx.fillRect(0, 0, w, h)
   if (kind === 'camera') {
     // Cover crop to 16:9 for a clean camera tile.

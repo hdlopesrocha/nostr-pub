@@ -116,12 +116,12 @@ const activeGuestSession = computed(() => app.activeSession.value)
 const inviteReusesRoom = computed(() => !!activeHostRoom.value && activeHostRoom.value.state.isPrivate)
 
 const avatarPalette = [
-  'linear-gradient(135deg,#d4a45f,#a96e3b)',
-  'linear-gradient(135deg,#7fa8a0,#5f8f88)',
-  'linear-gradient(135deg,#8fb88a,#6f9f96)',
-  'linear-gradient(135deg,#e0b36d,#c98f52)',
-  'linear-gradient(135deg,#d97a6c,#a96e3b)',
-  'linear-gradient(135deg,#d4a45f,#c98f52)',
+  'linear-gradient(135deg,#e4e4e7,#71717a)',
+  'linear-gradient(135deg,#67e8f9,#5f8f88)',
+  'linear-gradient(135deg,#86efac,#6f9f96)',
+  'linear-gradient(135deg,#f4f4f5,#a1a1aa)',
+  'linear-gradient(135deg,#f87171,#71717a)',
+  'linear-gradient(135deg,#e4e4e7,#a1a1aa)',
 ]
 
 function avatarBg(name: string): string {
@@ -1024,12 +1024,7 @@ async function joinInvite(message: MessengerMessage): Promise<void> {
   letter-spacing: -0.03em;
   font-weight: 800;
 }
-.grad-text {
-  background: var(--accent-grad);
-  -webkit-background-clip: text;
-  background-clip: text;
-  color: transparent;
-}
+.grad-text { color: var(--text); }
 .page-lead {
   margin-top: 10px;
   max-width: 780px;
@@ -1058,8 +1053,8 @@ async function joinInvite(message: MessengerMessage): Promise<void> {
   color: var(--text);
 }
 .unread-chip {
-  border-color: rgba(212, 164, 95, 0.35);
-  color: #dcd6ff;
+  border-color: rgba(255,255,255, 0.35);
+  color: #e0e7ff;
 }
 .unread-dot {
   width: 6px;
@@ -1178,8 +1173,8 @@ async function joinInvite(message: MessengerMessage): Promise<void> {
 }
 .contact-item.active,
 .conversation-item.active {
-  background: rgba(212, 164, 95, 0.14);
-  border-color: rgba(212, 164, 95, 0.3);
+  background: rgba(255,255,255, 0.14);
+  border-color: rgba(255,255,255, 0.3);
 }
 .contact-remove-btn {
   width: 28px;
@@ -1198,7 +1193,7 @@ async function joinInvite(message: MessengerMessage): Promise<void> {
   width: 34px;
   height: 34px;
   border-radius: 11px;
-  color: #1a120c;
+  color: #0c0c0f;
   font-size: 13px;
   font-weight: 800;
   flex: none;
@@ -1254,7 +1249,7 @@ async function joinInvite(message: MessengerMessage): Promise<void> {
   padding: 0 5px;
   border-radius: 99px;
   background: var(--accent-grad);
-  color: #1a120c;
+  color: #0c0c0f;
   font-size: 10.5px;
   font-weight: 800;
 }
@@ -1265,7 +1260,7 @@ async function joinInvite(message: MessengerMessage): Promise<void> {
   flex-direction: column;
   min-width: 0;
   min-height: 0;
-  background: rgba(20, 15, 12, 0.25);
+  background: rgba(9,9,11, 0.25);
 }
 .thread-empty {
   display: flex;
@@ -1285,8 +1280,8 @@ async function joinInvite(message: MessengerMessage): Promise<void> {
   width: 60px;
   height: 60px;
   border-radius: 18px;
-  background: rgba(212, 164, 95, 0.14);
-  color: #f4e2c2;
+  background: rgba(255,255,255, 0.14);
+  color: #e4e4e7;
 }
 .thread-empty h3 {
   font-size: 18px;
@@ -1427,9 +1422,9 @@ async function joinInvite(message: MessengerMessage): Promise<void> {
 }
 .msg-row.self .msg-bubble {
   border-radius: 14px 14px 4px 14px;
-  border-color: rgba(212, 164, 95, 0.34);
-  background: rgba(212, 164, 95, 0.18);
-  color: #f1efff;
+  border-color: rgba(255,255,255, 0.34);
+  background: rgba(255,255,255, 0.18);
+  color: #f5f3ff;
 }
 .invite-card {
   display: flex;
@@ -1439,10 +1434,10 @@ async function joinInvite(message: MessengerMessage): Promise<void> {
   max-width: 100%;
   padding: 13px;
   border-radius: 15px;
-  border: 1px solid rgba(212, 164, 95, 0.36);
+  border: 1px solid rgba(255,255,255, 0.36);
   background:
-    radial-gradient(120% 90% at 0% 0%, rgba(212, 164, 95, 0.16), transparent 55%),
-    rgba(12, 20, 36, 0.85);
+    radial-gradient(120% 90% at 0% 0%, rgba(255,255,255, 0.16), transparent 55%),
+    rgba(9,9,11, 0.85);
 }
 .invite-top {
   display: flex;
@@ -1456,8 +1451,8 @@ async function joinInvite(message: MessengerMessage): Promise<void> {
   width: 34px;
   height: 34px;
   border-radius: 10px;
-  background: rgba(212, 164, 95, 0.2);
-  color: #f4e2c2;
+  background: rgba(255,255,255, 0.2);
+  color: #e4e4e7;
   flex: none;
 }
 .invite-top > div {
@@ -1503,14 +1498,14 @@ async function joinInvite(message: MessengerMessage): Promise<void> {
   width: min(390px, 100%);
   padding: 12px;
   border-radius: 15px;
-  border: 1px solid rgba(127, 168, 160, 0.32);
+  border: 1px solid rgba(103,232,249, 0.32);
   background:
-    radial-gradient(120% 90% at 0% 0%, rgba(127, 168, 160, 0.12), transparent 55%),
-    rgba(12, 20, 36, 0.88);
+    radial-gradient(120% 90% at 0% 0%, rgba(103,232,249, 0.12), transparent 55%),
+    rgba(9,9,11, 0.88);
 }
 .location-card.ended {
   border-color: var(--border);
-  background: rgba(12, 20, 36, 0.72);
+  background: rgba(9,9,11, 0.72);
   opacity: 0.92;
 }
 .location-card-head {
@@ -1525,12 +1520,12 @@ async function joinInvite(message: MessengerMessage): Promise<void> {
   width: 34px;
   height: 34px;
   border-radius: 10px;
-  background: rgba(127, 168, 160, 0.16);
-  color: #d6e6e2;
+  background: rgba(103,232,249, 0.16);
+  color: #cffafe;
   flex: none;
 }
 .location-card.ended .location-icon {
-  background: rgba(235, 213, 186, 0.12);
+  background: rgba(255,255,255, 0.12);
   color: var(--muted);
 }
 .location-title {
@@ -1557,13 +1552,13 @@ async function joinInvite(message: MessengerMessage): Promise<void> {
   height: 6px;
   border-radius: 50%;
   background: var(--green);
-  box-shadow: 0 0 0 3px rgba(143, 184, 138, 0.16);
+  box-shadow: 0 0 0 3px rgba(134,239,172, 0.16);
   display: inline-block;
   animation: locPulse 1.8s ease-in-out infinite;
 }
 @keyframes locPulse {
   50% {
-    box-shadow: 0 0 0 5px rgba(143, 184, 138, 0.05);
+    box-shadow: 0 0 0 5px rgba(134,239,172, 0.05);
   }
 }
 .location-map-holder {
@@ -1583,7 +1578,7 @@ async function joinInvite(message: MessengerMessage): Promise<void> {
   justify-content: flex-end;
 }
 .share-location-btn.is-on {
-  box-shadow: 0 0 0 2px rgba(143, 184, 138, 0.25);
+  box-shadow: 0 0 0 2px rgba(134,239,172, 0.25);
 }
 .composer {
   display: flex;
@@ -1631,9 +1626,9 @@ async function joinInvite(message: MessengerMessage): Promise<void> {
   font-weight: 700;
 }
 .slot-btn.active {
-  border-color: rgba(212, 164, 95, 0.65);
-  background: rgba(212, 164, 95, 0.2);
-  color: #f6ead8;
+  border-color: rgba(255,255,255, 0.65);
+  background: rgba(255,255,255, 0.2);
+  color: #fafafa;
 }
 .invite-password-row {
   display: flex;

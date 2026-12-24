@@ -1970,12 +1970,7 @@ watch(isModerator, (value) => {
   line-height: 1.08;
   margin: 6px 0 10px;
 }
-.grad-text {
-  background: linear-gradient(135deg, #f3d59f, #e0a95c 55%, #d97a6c);
-  -webkit-background-clip: text;
-  background-clip: text;
-  color: transparent;
-}
+.grad-text { color: var(--text); }
 .dating-lead {
   max-width: 680px;
   color: var(--text-soft);
@@ -2010,9 +2005,9 @@ watch(isModerator, (value) => {
   width: 34px;
   height: 34px;
   border-radius: 10px;
-  background: rgba(212, 164, 95, 0.13);
-  border: 1px solid rgba(212, 164, 95, 0.26);
-  color: #f3d59f;
+  background: rgba(255,255,255, 0.13);
+  border: 1px solid rgba(255,255,255, 0.26);
+  color: #f4f4f5;
   flex: none;
 }
 .dating-hero-row div {
@@ -2046,9 +2041,9 @@ watch(isModerator, (value) => {
   gap: 10px;
   padding: 12px 14px;
   border-radius: 13px;
-  border: 1px solid rgba(217, 122, 108, 0.42);
+  border: 1px solid rgba(248,113,113, 0.42);
   background: var(--red-soft);
-  color: #f4d3cd;
+  color: #fecaca;
   font-size: 13px;
   flex-wrap: wrap;
 }
@@ -2057,7 +2052,7 @@ watch(isModerator, (value) => {
   min-width: 220px;
 }
 .enforcement-banner p {
-  color: #e3b9b2;
+  color: #fca5a5;
   font-size: 12.5px;
   margin-top: 2px;
 }
@@ -2071,14 +2066,14 @@ watch(isModerator, (value) => {
   font-size: 13px;
 }
 .dating-error {
-  border: 1px solid rgba(217, 122, 108, 0.4);
+  border: 1px solid rgba(248,113,113, 0.4);
   background: var(--red-soft);
-  color: #f0c6bf;
+  color: #fca5a5;
 }
 .dating-success {
-  border: 1px solid rgba(143, 184, 138, 0.4);
+  border: 1px solid rgba(134,239,172, 0.4);
   background: var(--green-soft);
-  color: #d6e8d2;
+  color: #dcfce7;
 }
 .dating-error .icon-btn {
   margin-left: auto;
@@ -2093,7 +2088,7 @@ watch(isModerator, (value) => {
   padding: 6px;
   border-radius: 14px;
   border: 1px solid var(--border);
-  background: rgba(235, 213, 186, 0.04);
+  background: rgba(255,255,255, 0.04);
 }
 .dating-tab {
   display: inline-flex;
@@ -2114,9 +2109,9 @@ watch(isModerator, (value) => {
   background: rgba(255, 255, 255, 0.05);
 }
 .dating-tab.active {
-  background: rgba(212, 164, 95, 0.17);
-  border-color: rgba(212, 164, 95, 0.32);
-  color: #f6ead8;
+  background: rgba(255,255,255, 0.17);
+  border-color: rgba(255,255,255, 0.32);
+  color: #fafafa;
 }
 .tab-count {
   display: inline-flex;
@@ -2127,7 +2122,7 @@ watch(isModerator, (value) => {
   padding: 0 5px;
   border-radius: 99px;
   background: var(--accent-grad);
-  color: #1a120c;
+  color: #0c0c0f;
   font-size: 10px;
   font-weight: 800;
 }
@@ -2210,7 +2205,7 @@ watch(isModerator, (value) => {
   padding: 0 4px;
   border-radius: 99px;
   background: var(--accent);
-  color: #1a120c;
+  color: #0c0c0f;
   font-size: 10px;
   font-weight: 800;
 }
@@ -2275,7 +2270,7 @@ watch(isModerator, (value) => {
   aspect-ratio: 4 / 4.2;
   border: 0;
   padding: 0;
-  background: rgba(15, 11, 8, 0.55);
+  background: rgba(9,9,11, 0.55);
   overflow: hidden;
 }
 .card-photo {
@@ -2289,8 +2284,8 @@ watch(isModerator, (value) => {
 }
 .card-photo.placeholder {
   background:
-    radial-gradient(280px 180px at 30% 20%, rgba(212, 164, 95, 0.16), transparent 70%),
-    rgba(15, 11, 8, 0.55);
+    radial-gradient(280px 180px at 30% 20%, rgba(255,255,255, 0.16), transparent 70%),
+    rgba(9,9,11, 0.55);
 }
 .compat-badge {
   position: absolute;
@@ -2298,9 +2293,9 @@ watch(isModerator, (value) => {
   left: 8px;
   padding: 3px 8px;
   border-radius: 99px;
-  background: rgba(15, 11, 8, 0.78);
-  border: 1px solid rgba(212, 164, 95, 0.4);
-  color: #f3d59f;
+  background: rgba(9,9,11, 0.78);
+  border: 1px solid rgba(255,255,255, 0.4);
+  color: #f4f4f5;
   font-size: 10.5px;
   font-weight: 700;
 }
@@ -2430,7 +2425,7 @@ watch(isModerator, (value) => {
   padding: 0 6px;
   border-radius: 99px;
   background: var(--accent-grad);
-  color: #1a120c;
+  color: #0c0c0f;
   font-size: 11px;
   font-weight: 800;
   display: inline-flex;
@@ -2493,7 +2488,7 @@ watch(isModerator, (value) => {
 }
 .conversation-list {
   border-right: 1px solid var(--border);
-  background: rgba(15, 11, 8, 0.28);
+  background: rgba(9,9,11, 0.28);
   padding: 12px;
   display: flex;
   flex-direction: column;
@@ -2526,15 +2521,15 @@ watch(isModerator, (value) => {
   background: rgba(255, 255, 255, 0.04);
 }
 .conversation-item.active {
-  background: rgba(212, 164, 95, 0.14);
-  border-color: rgba(212, 164, 95, 0.34);
+  background: rgba(255,255,255, 0.14);
+  border-color: rgba(255,255,255, 0.34);
 }
 .conversation-avatar {
   width: 38px;
   height: 38px;
   border-radius: 50%;
   overflow: hidden;
-  background: rgba(212, 164, 95, 0.14);
+  background: rgba(255,255,255, 0.14);
   border: 1px solid var(--border);
   display: inline-flex;
   align-items: center;
@@ -2603,8 +2598,8 @@ watch(isModerator, (value) => {
   align-items: flex-start;
   padding: 9px 14px;
   background: var(--red-soft);
-  border-bottom: 1px solid rgba(217, 122, 108, 0.3);
-  color: #f0c6bf;
+  border-bottom: 1px solid rgba(248,113,113, 0.3);
+  color: #fca5a5;
   font-size: 12.5px;
 }
 .chat-messages {
@@ -2614,7 +2609,7 @@ watch(isModerator, (value) => {
   display: flex;
   flex-direction: column;
   gap: 8px;
-  background: rgba(15, 11, 8, 0.26);
+  background: rgba(9,9,11, 0.26);
   min-height: 260px;
 }
 .chat-empty {
@@ -2647,8 +2642,8 @@ watch(isModerator, (value) => {
 }
 .chat-message.mine .chat-bubble {
   border-radius: 14px 14px 4px 14px;
-  background: rgba(212, 164, 95, 0.16);
-  border-color: rgba(212, 164, 95, 0.32);
+  background: rgba(255,255,255, 0.16);
+  border-color: rgba(255,255,255, 0.32);
 }
 .chat-bubble p {
   font-size: 13.5px;
@@ -2696,7 +2691,7 @@ watch(isModerator, (value) => {
   align-items: flex-end;
   padding: 10px 12px;
   border-top: 1px solid var(--border);
-  background: rgba(23, 18, 15, 0.55);
+  background: rgba(9,9,11, 0.55);
 }
 .chat-input {
   flex: 1;
@@ -2881,8 +2876,8 @@ watch(isModerator, (value) => {
   gap: 10px;
   padding: 13px;
   border-radius: 12px;
-  border: 1px solid rgba(212, 164, 95, 0.35);
-  background: rgba(212, 164, 95, 0.07);
+  border: 1px solid rgba(255,255,255, 0.35);
+  background: rgba(255,255,255, 0.07);
 }
 .appeal-evidence-row {
   display: flex;
@@ -2917,7 +2912,7 @@ watch(isModerator, (value) => {
   right: 2px;
   width: 20px;
   height: 20px;
-  background: rgba(15, 11, 8, 0.8);
+  background: rgba(9,9,11, 0.8);
 }
 .trust-grid {
   display: grid;
@@ -2948,7 +2943,7 @@ watch(isModerator, (value) => {
   border-radius: 14px;
   overflow: hidden;
   border: 1px solid var(--border);
-  background: rgba(15, 11, 8, 0.5);
+  background: rgba(9,9,11, 0.5);
 }
 .detail-main-photo img {
   width: 100%;
@@ -2984,7 +2979,7 @@ watch(isModerator, (value) => {
 }
 .detail-thumb.active {
   border-color: var(--accent);
-  box-shadow: 0 0 0 2px rgba(212, 164, 95, 0.25);
+  box-shadow: 0 0 0 2px rgba(255,255,255, 0.25);
 }
 .detail-thumb img {
   width: 100%;
@@ -3033,7 +3028,7 @@ watch(isModerator, (value) => {
 .compat-score {
   font-size: 18px;
   font-weight: 800;
-  color: #f3d59f;
+  color: #f4f4f5;
 }
 .compat-bar {
   height: 7px;
@@ -3068,9 +3063,9 @@ watch(isModerator, (value) => {
   align-items: flex-start;
   padding: 10px 12px;
   border-radius: 10px;
-  border: 1px solid rgba(127, 168, 160, 0.28);
-  background: rgba(127, 168, 160, 0.08);
-  color: #cfe1dd;
+  border: 1px solid rgba(103,232,249, 0.28);
+  background: rgba(103,232,249, 0.08);
+  color: #cffafe;
   font-size: 12px;
   line-height: 1.5;
 }

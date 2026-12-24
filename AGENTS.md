@@ -64,18 +64,17 @@ Rules:
 - Every stable GitHub Release MUST attach both the versioned APK (`NostrHall-vX.Y.Z.apk`) and the latest
   alias (`NostrHall-latest.apk`), plus `NostrHall-web-vX.Y.Z.zip` and `SHA256SUMS.txt`.
 - Public/portfolio download links MUST target the latest alias via
-  `https://github.com/hdlopesrocha/nostr-webrtc/releases/latest/download/NostrHall-latest.apk` so they
+  `https://github.com/hdlopesrocha/nostr-pub/releases/latest/download/NostrHall-latest.apk` so they
   always resolve to the newest stable release. New version-pinned links MUST use
-  `https://github.com/hdlopesrocha/nostr-webrtc/releases/download/vX.Y.Z/NostrHall-vX.Y.Z.apk`.
+  `https://github.com/hdlopesrocha/nostr-pub/releases/download/vX.Y.Z/NostrHall-vX.Y.Z.apk`.
 - `release/NostrHall-android.apk` is only the local staging input for the Release workflow. The workflow
-  publishes it under the standard names above. The existing `src/lib/appLinks.ts` URL still references
-  `NostrHall-android.apk`; migrate it to `NostrHall-vX.Y.Z.apk` when safe. Releases keep
-  `NostrHall-android.apk` as a legacy compatibility asset alongside the standard names, but it is not
-  the canonical download for new links.
+  publishes it under the standard names above and keeps `NostrHall-android.apk` as a legacy
+  compatibility asset for older clients. The in-app `src/lib/appLinks.ts` links use the versioned
+  `NostrHall-vX.Y.Z.apk` asset; new links must not use the legacy filename.
 - Never publish debug or unsigned APKs; never move, delete or reuse a published tag — bump the version
   instead. Keep `.github/workflows/release.yml`, `docs/RELEASE_PROTOCOL.md` and release notes aligned
   with these asset names.
 - For this repository `<App>` is `NostrHall`, for example:
   - `NostrHall-v1.1.3.apk`
   - `NostrHall-latest.apk`
-  - latest URL: `https://github.com/hdlopesrocha/nostr-webrtc/releases/latest/download/NostrHall-latest.apk`
+  - latest URL: `https://github.com/hdlopesrocha/nostr-pub/releases/latest/download/NostrHall-latest.apk`

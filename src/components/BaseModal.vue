@@ -101,7 +101,7 @@ onBeforeUnmount(() => {
   justify-content: center;
   padding: 5vh 16px 32px;
   overflow-y: auto;
-  background: rgba(10, 7, 5, 0.78);
+  background: rgba(9,9,11, 0.78);
   backdrop-filter: blur(8px);
   animation: backdropIn 0.18s ease both;
 }
@@ -114,8 +114,8 @@ onBeforeUnmount(() => {
   max-width: 560px;
   border-radius: 22px;
   background:
-    linear-gradient(180deg, #261d17 0%, #1b1511 100%);
-  border: 1px solid rgba(235, 213, 186, 0.22);
+    linear-gradient(180deg, #141417 0%, #0c0c0f 100%);
+  border: 1px solid rgba(255,255,255, 0.22);
   box-shadow: var(--shadow-lg);
   animation: modalIn 0.22s cubic-bezier(0.2, 0.9, 0.3, 1.05) both;
   margin: auto 0;

@@ -159,7 +159,14 @@ export class NostrService {
     const relays = normalizeRelays(loadStored(LS_KEYS.relays, DEFAULT_RELAYS))
     this.relays.value = relays.length ? relays : [...DEFAULT_RELAYS]
     const tag = loadStored<string>(LS_KEYS.hashtag, DEFAULT_HASHTAG)
-    this.hashtag.value = normalizeHashtag(typeof tag === 'string' ? tag : DEFAULT_HASHTAG)
+    const normalizedTag = normalizeHashtag(typeof tag === 'string' ? tag : DEFAULT_HASHTAG)
+    if (normalizedTag === 'nostr-webrtc') {
+      // Previous built-in default hashtag: migrate persisted config to the current default.
+      this.hashtag.value = DEFAULT_HASHTAG
+      store(LS_KEYS.hashtag, DEFAULT_HASHTAG)
+    } else {
+      this.hashtag.value = normalizedTag
+    }
     const ice = normalizeIceServers(loadStored(LS_KEYS.iceServers, DEFAULT_ICE_SERVERS))
     this.iceServers.value = ice
 

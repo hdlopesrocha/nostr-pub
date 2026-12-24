@@ -626,44 +626,44 @@ const futureList = [
               <title>Nostr Pub audio architecture</title>
               <defs>
                 <marker id="dev-arrow" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
-                  <path d="M 0 0 L 10 5 L 0 10 z" fill="#d4a45f" />
+                  <path d="M 0 0 L 10 5 L 0 10 z" fill="#e4e4e7" />
                 </marker>
               </defs>
-              <rect x="20" y="115" width="150" height="82" rx="14" fill="#231a14" stroke="#5f4733" />
-              <text x="95" y="145" text-anchor="middle" fill="#f4ead9" font-size="14" font-weight="700">Kind 1 post</text>
-              <text x="95" y="166" text-anchor="middle" fill="#ac9a84" font-size="11">Discussion surface</text>
-              <text x="95" y="182" text-anchor="middle" fill="#ac9a84" font-size="11">postEventId link</text>
+              <rect x="20" y="115" width="150" height="82" rx="14" fill="#111114" stroke="#27272a" />
+              <text x="95" y="145" text-anchor="middle" fill="#fafafa" font-size="14" font-weight="700">Kind 1 post</text>
+              <text x="95" y="166" text-anchor="middle" fill="#a1a1aa" font-size="11">Discussion surface</text>
+              <text x="95" y="182" text-anchor="middle" fill="#a1a1aa" font-size="11">postEventId link</text>
 
-              <line x1="170" y1="156" x2="218" y2="156" stroke="#d4a45f" stroke-width="2" marker-end="url(#dev-arrow)" />
+              <line x1="170" y1="156" x2="218" y2="156" stroke="#e4e4e7" stroke-width="2" marker-end="url(#dev-arrow)" />
 
-              <rect x="222" y="88" width="180" height="136" rx="14" fill="#2a1f18" stroke="#d4a45f" stroke-width="1.5" />
-              <text x="312" y="116" text-anchor="middle" fill="#f6ead8" font-size="14" font-weight="700">Kind 30079 room</text>
-              <text x="312" y="138" text-anchor="middle" fill="#d8c9b8" font-size="11">policy · authVersion</text>
-              <text x="312" y="156" text-anchor="middle" fill="#d8c9b8" font-size="11">moderators · recordingPolicy</text>
-              <text x="312" y="174" text-anchor="middle" fill="#d8c9b8" font-size="11">PBKDF2 verifier public key</text>
-              <text x="312" y="196" text-anchor="middle" fill="#7fa8a0" font-size="11">signed by host pubkey</text>
+              <rect x="222" y="88" width="180" height="136" rx="14" fill="#18181b" stroke="#e4e4e7" stroke-width="1.5" />
+              <text x="312" y="116" text-anchor="middle" fill="#fafafa" font-size="14" font-weight="700">Kind 30079 room</text>
+              <text x="312" y="138" text-anchor="middle" fill="#d4d4d8" font-size="11">policy · authVersion</text>
+              <text x="312" y="156" text-anchor="middle" fill="#d4d4d8" font-size="11">moderators · recordingPolicy</text>
+              <text x="312" y="174" text-anchor="middle" fill="#d4d4d8" font-size="11">PBKDF2 verifier public key</text>
+              <text x="312" y="196" text-anchor="middle" fill="#67e8f9" font-size="11">signed by host pubkey</text>
 
-              <line x1="402" y1="140" x2="448" y2="112" stroke="#d4a45f" stroke-width="2" marker-end="url(#dev-arrow)" />
-              <line x1="402" y1="156" x2="448" y2="156" stroke="#d4a45f" stroke-width="2" marker-end="url(#dev-arrow)" />
-              <line x1="402" y1="172" x2="448" y2="200" stroke="#d4a45f" stroke-width="2" marker-end="url(#dev-arrow)" />
+              <line x1="402" y1="140" x2="448" y2="112" stroke="#e4e4e7" stroke-width="2" marker-end="url(#dev-arrow)" />
+              <line x1="402" y1="156" x2="448" y2="156" stroke="#e4e4e7" stroke-width="2" marker-end="url(#dev-arrow)" />
+              <line x1="402" y1="172" x2="448" y2="200" stroke="#e4e4e7" stroke-width="2" marker-end="url(#dev-arrow)" />
 
-              <rect x="452" y="66" width="186" height="180" rx="14" fill="#1b1511" stroke="#5f4733" />
-              <text x="545" y="94" text-anchor="middle" fill="#f4ead9" font-size="14" font-weight="700">Nostr relays</text>
-              <text x="545" y="122" text-anchor="middle" fill="#e0b36d" font-size="11">Kind 1075 control</text>
-              <text x="545" y="146" text-anchor="middle" fill="#8fb88a" font-size="11">Kind 20070 presence</text>
-              <text x="545" y="170" text-anchor="middle" fill="#7fa8a0" font-size="11">Kind 20069 NIP-04 signal</text>
-              <text x="545" y="196" text-anchor="middle" fill="#ac9a84" font-size="11">metadata only</text>
-              <text x="545" y="216" text-anchor="middle" fill="#f0a8a0" font-size="11">no live audio</text>
+              <rect x="452" y="66" width="186" height="180" rx="14" fill="#0c0c0f" stroke="#27272a" />
+              <text x="545" y="94" text-anchor="middle" fill="#fafafa" font-size="14" font-weight="700">Nostr relays</text>
+              <text x="545" y="122" text-anchor="middle" fill="#f4f4f5" font-size="11">Kind 1075 control</text>
+              <text x="545" y="146" text-anchor="middle" fill="#86efac" font-size="11">Kind 20070 presence</text>
+              <text x="545" y="170" text-anchor="middle" fill="#67e8f9" font-size="11">Kind 20069 NIP-04 signal</text>
+              <text x="545" y="196" text-anchor="middle" fill="#a1a1aa" font-size="11">metadata only</text>
+              <text x="545" y="216" text-anchor="middle" fill="#fca5a5" font-size="11">no live audio</text>
 
-              <line x1="638" y1="156" x2="684" y2="156" stroke="#d4a45f" stroke-width="2" marker-end="url(#dev-arrow)" />
+              <line x1="638" y1="156" x2="684" y2="156" stroke="#e4e4e7" stroke-width="2" marker-end="url(#dev-arrow)" />
 
-              <rect x="688" y="66" width="192" height="180" rx="14" fill="#2a1f18" stroke="#7fa8a0" stroke-width="1.5" />
-              <text x="784" y="94" text-anchor="middle" fill="#f6ead8" font-size="14" font-weight="700">AudioRoomSession</text>
-              <text x="784" y="122" text-anchor="middle" fill="#d8c9b8" font-size="11">WebRTC relay tree</text>
-              <text x="784" y="146" text-anchor="middle" fill="#d8c9b8" font-size="11">AES-256-GCM PCM packets</text>
-              <text x="784" y="170" text-anchor="middle" fill="#d8c9b8" font-size="11">16 kHz mono · 20 ms frames</text>
-              <text x="784" y="194" text-anchor="middle" fill="#e0b36d" font-size="11">VAD · active speakers</text>
-              <text x="784" y="218" text-anchor="middle" fill="#ac9a84" font-size="11">optional local MP4 recorder</text>
+              <rect x="688" y="66" width="192" height="180" rx="14" fill="#18181b" stroke="#67e8f9" stroke-width="1.5" />
+              <text x="784" y="94" text-anchor="middle" fill="#fafafa" font-size="14" font-weight="700">AudioRoomSession</text>
+              <text x="784" y="122" text-anchor="middle" fill="#d4d4d8" font-size="11">WebRTC relay tree</text>
+              <text x="784" y="146" text-anchor="middle" fill="#d4d4d8" font-size="11">AES-256-GCM PCM packets</text>
+              <text x="784" y="170" text-anchor="middle" fill="#d4d4d8" font-size="11">16 kHz mono · 20 ms frames</text>
+              <text x="784" y="194" text-anchor="middle" fill="#f4f4f5" font-size="11">VAD · active speakers</text>
+              <text x="784" y="218" text-anchor="middle" fill="#a1a1aa" font-size="11">optional local MP4 recorder</text>
             </svg>
           </div>
           <div class="module-grid">
@@ -704,7 +704,7 @@ const futureList = [
           </div>
           <p>
             Every event is signed and filtered with <code class="inline-code">["t", hashtag]</code> (default
-            <code class="inline-code">nostr-webrtc</code>). Audio conversations use four kinds:
+            <code class="inline-code">nostr-pub</code>). Audio conversations use four kinds:
           </p>
           <div class="table-wrap">
             <table class="dev-table">
@@ -840,39 +840,39 @@ const futureList = [
               <title>Deterministic P2P audio relay tree</title>
               <defs>
                 <marker id="dev-arrow-2" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
-                  <path d="M 0 0 L 10 5 L 0 10 z" fill="#7fa8a0" />
+                  <path d="M 0 0 L 10 5 L 0 10 z" fill="#67e8f9" />
                 </marker>
               </defs>
-              <rect x="340" y="20" width="220" height="66" rx="14" fill="#2a1f18" stroke="#d4a45f" stroke-width="1.5" />
-              <text x="450" y="47" text-anchor="middle" fill="#f6ead8" font-size="14" font-weight="700">Root · Host / Creator</text>
-              <text x="450" y="67" text-anchor="middle" fill="#ac9a84" font-size="11">depth 0 · root if online, else healthiest peer</text>
+              <rect x="340" y="20" width="220" height="66" rx="14" fill="#18181b" stroke="#e4e4e7" stroke-width="1.5" />
+              <text x="450" y="47" text-anchor="middle" fill="#fafafa" font-size="14" font-weight="700">Root · Host / Creator</text>
+              <text x="450" y="67" text-anchor="middle" fill="#a1a1aa" font-size="11">depth 0 · root if online, else healthiest peer</text>
 
-              <line x1="450" y1="86" x2="250" y2="150" stroke="#7fa8a0" stroke-width="2" marker-end="url(#dev-arrow-2)" />
-              <line x1="450" y1="86" x2="650" y2="150" stroke="#7fa8a0" stroke-width="2" marker-end="url(#dev-arrow-2)" />
-              <text x="310" y="114" text-anchor="middle" fill="#8fb88a" font-size="10.5">DTLS + AES-GCM packets</text>
-              <text x="590" y="114" text-anchor="middle" fill="#8fb88a" font-size="10.5">unreliable npub-audio</text>
+              <line x1="450" y1="86" x2="250" y2="150" stroke="#67e8f9" stroke-width="2" marker-end="url(#dev-arrow-2)" />
+              <line x1="450" y1="86" x2="650" y2="150" stroke="#67e8f9" stroke-width="2" marker-end="url(#dev-arrow-2)" />
+              <text x="310" y="114" text-anchor="middle" fill="#86efac" font-size="10.5">DTLS + AES-GCM packets</text>
+              <text x="590" y="114" text-anchor="middle" fill="#86efac" font-size="10.5">unreliable npub-audio</text>
 
-              <rect x="140" y="154" width="220" height="66" rx="14" fill="#231a14" stroke="#5f4733" />
-              <text x="250" y="181" text-anchor="middle" fill="#f4ead9" font-size="13" font-weight="700">Relay peer · depth 1</text>
-              <text x="250" y="200" text-anchor="middle" fill="#ac9a84" font-size="11">forwards ciphertext · TTL−1 · dedupe</text>
+              <rect x="140" y="154" width="220" height="66" rx="14" fill="#111114" stroke="#27272a" />
+              <text x="250" y="181" text-anchor="middle" fill="#fafafa" font-size="13" font-weight="700">Relay peer · depth 1</text>
+              <text x="250" y="200" text-anchor="middle" fill="#a1a1aa" font-size="11">forwards ciphertext · TTL−1 · dedupe</text>
 
-              <rect x="540" y="154" width="220" height="66" rx="14" fill="#231a14" stroke="#5f4733" />
-              <text x="650" y="181" text-anchor="middle" fill="#f4ead9" font-size="13" font-weight="700">Relay peer · depth 1</text>
-              <text x="650" y="200" text-anchor="middle" fill="#ac9a84" font-size="11">capacity shrinks with load / low health</text>
+              <rect x="540" y="154" width="220" height="66" rx="14" fill="#111114" stroke="#27272a" />
+              <text x="650" y="181" text-anchor="middle" fill="#fafafa" font-size="13" font-weight="700">Relay peer · depth 1</text>
+              <text x="650" y="200" text-anchor="middle" fill="#a1a1aa" font-size="11">capacity shrinks with load / low health</text>
 
-              <line x1="250" y1="220" x2="170" y2="256" stroke="#7fa8a0" stroke-width="2" marker-end="url(#dev-arrow-2)" />
-              <line x1="250" y1="220" x2="330" y2="256" stroke="#7fa8a0" stroke-width="2" marker-end="url(#dev-arrow-2)" />
-              <line x1="650" y1="220" x2="570" y2="256" stroke="#7fa8a0" stroke-width="2" marker-end="url(#dev-arrow-2)" />
-              <rect x="104" y="252" width="128" height="32" rx="9" fill="#1b1511" stroke="#5f4733" />
-              <text x="168" y="272" text-anchor="middle" fill="#d8c9b8" font-size="11">Leaf listener</text>
-              <rect x="270" y="252" width="128" height="32" rx="9" fill="#1b1511" stroke="#5f4733" />
-              <text x="334" y="272" text-anchor="middle" fill="#d8c9b8" font-size="11">Leaf speaker</text>
-              <rect x="506" y="252" width="128" height="32" rx="9" fill="#1b1511" stroke="#5f4733" />
-              <text x="570" y="272" text-anchor="middle" fill="#d8c9b8" font-size="11">Leaf listener</text>
-              <text x="25" y="230" fill="#7fa8a0" font-size="11">No central SFU</text>
-              <text x="740" y="50" fill="#ac9a84" font-size="11">• lower pubkey offers</text>
-              <text x="740" y="70" fill="#ac9a84" font-size="11">• failover re-plans tree</text>
-              <text x="740" y="90" fill="#ac9a84" font-size="11">• depth max 8 by default</text>
+              <line x1="250" y1="220" x2="170" y2="256" stroke="#67e8f9" stroke-width="2" marker-end="url(#dev-arrow-2)" />
+              <line x1="250" y1="220" x2="330" y2="256" stroke="#67e8f9" stroke-width="2" marker-end="url(#dev-arrow-2)" />
+              <line x1="650" y1="220" x2="570" y2="256" stroke="#67e8f9" stroke-width="2" marker-end="url(#dev-arrow-2)" />
+              <rect x="104" y="252" width="128" height="32" rx="9" fill="#0c0c0f" stroke="#27272a" />
+              <text x="168" y="272" text-anchor="middle" fill="#d4d4d8" font-size="11">Leaf listener</text>
+              <rect x="270" y="252" width="128" height="32" rx="9" fill="#0c0c0f" stroke="#27272a" />
+              <text x="334" y="272" text-anchor="middle" fill="#d4d4d8" font-size="11">Leaf speaker</text>
+              <rect x="506" y="252" width="128" height="32" rx="9" fill="#0c0c0f" stroke="#27272a" />
+              <text x="570" y="272" text-anchor="middle" fill="#d4d4d8" font-size="11">Leaf listener</text>
+              <text x="25" y="230" fill="#67e8f9" font-size="11">No central SFU</text>
+              <text x="740" y="50" fill="#a1a1aa" font-size="11">• lower pubkey offers</text>
+              <text x="740" y="70" fill="#a1a1aa" font-size="11">• failover re-plans tree</text>
+              <text x="740" y="90" fill="#a1a1aa" font-size="11">• depth max 8 by default</text>
             </svg>
           </div>
           <ul class="doc-list">
@@ -1093,36 +1093,36 @@ const futureList = [
               <title>Optional recording pipeline</title>
               <defs>
                 <marker id="dev-arrow-3" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
-                  <path d="M 0 0 L 10 5 L 0 10 z" fill="#d4a45f" />
+                  <path d="M 0 0 L 10 5 L 0 10 z" fill="#e4e4e7" />
                 </marker>
               </defs>
-              <rect x="20" y="30" width="170" height="58" rx="12" fill="#231a14" stroke="#5f4733" />
-              <text x="105" y="54" text-anchor="middle" fill="#f4ead9" font-size="12.5" font-weight="700">Local mic frames</text>
-              <text x="105" y="72" text-anchor="middle" fill="#ac9a84" font-size="10.5">session capture tap</text>
-              <rect x="20" y="130" width="170" height="58" rx="12" fill="#231a14" stroke="#5f4733" />
-              <text x="105" y="154" text-anchor="middle" fill="#f4ead9" font-size="12.5" font-weight="700">Remote decrypted PCM</text>
-              <text x="105" y="172" text-anchor="middle" fill="#ac9a84" font-size="10.5">deduped per stream</text>
-              <line x1="190" y1="59" x2="234" y2="95" stroke="#d4a45f" stroke-width="2" marker-end="url(#dev-arrow-3)" />
-              <line x1="190" y1="159" x2="234" y2="123" stroke="#d4a45f" stroke-width="2" marker-end="url(#dev-arrow-3)" />
-              <rect x="238" y="64" width="190" height="90" rx="12" fill="#2a1f18" stroke="#d4a45f" stroke-width="1.5" />
-              <text x="333" y="90" text-anchor="middle" fill="#f6ead8" font-size="12.5" font-weight="700">Recording-only mix graph</text>
-              <text x="333" y="110" text-anchor="middle" fill="#d8c9b8" font-size="10.5">gain 0.62/stream · 0.85 mix</text>
-              <text x="333" y="127" text-anchor="middle" fill="#d8c9b8" font-size="10.5">compressor → limiter</text>
-              <text x="333" y="144" text-anchor="middle" fill="#7fa8a0" font-size="10.5">no live feedback path</text>
-              <line x1="428" y1="109" x2="472" y2="109" stroke="#d4a45f" stroke-width="2" marker-end="url(#dev-arrow-3)" />
-              <rect x="476" y="64" width="190" height="90" rx="12" fill="#231a14" stroke="#5f4733" />
-              <text x="571" y="90" text-anchor="middle" fill="#f4ead9" font-size="12.5" font-weight="700">MediaRecorder (MP4)</text>
-              <text x="571" y="110" text-anchor="middle" fill="#d8c9b8" font-size="10.5">video/mp4;codecs=avc1…,opus</text>
-              <text x="571" y="127" text-anchor="middle" fill="#d8c9b8" font-size="10.5">+ canvas 1280×720 @ 15 fps</text>
-              <text x="571" y="144" text-anchor="middle" fill="#8fb88a" font-size="10.5">verify ISO-BMFF ftyp</text>
-              <line x1="666" y1="109" x2="710" y2="109" stroke="#d4a45f" stroke-width="2" marker-end="url(#dev-arrow-3)" />
-              <rect x="714" y="42" width="166" height="58" rx="12" fill="#231a14" stroke="#5f4733" />
-              <text x="797" y="65" text-anchor="middle" fill="#f4ead9" font-size="12" font-weight="700">Preview · Download · Share</text>
-              <text x="797" y="83" text-anchor="middle" fill="#ac9a84" font-size="10.5">real .mp4 blob</text>
-              <rect x="714" y="120" width="166" height="66" rx="12" fill="#231a14" stroke="#5f4733" />
-              <text x="797" y="145" text-anchor="middle" fill="#f4ead9" font-size="12" font-weight="700">IndexedDB history</text>
-              <text x="797" y="163" text-anchor="middle" fill="#ac9a84" font-size="10.5">blob + metadata · max 12</text>
-              <text x="797" y="178" text-anchor="middle" fill="#7fa8a0" font-size="10.5">delete removes record</text>
+              <rect x="20" y="30" width="170" height="58" rx="12" fill="#111114" stroke="#27272a" />
+              <text x="105" y="54" text-anchor="middle" fill="#fafafa" font-size="12.5" font-weight="700">Local mic frames</text>
+              <text x="105" y="72" text-anchor="middle" fill="#a1a1aa" font-size="10.5">session capture tap</text>
+              <rect x="20" y="130" width="170" height="58" rx="12" fill="#111114" stroke="#27272a" />
+              <text x="105" y="154" text-anchor="middle" fill="#fafafa" font-size="12.5" font-weight="700">Remote decrypted PCM</text>
+              <text x="105" y="172" text-anchor="middle" fill="#a1a1aa" font-size="10.5">deduped per stream</text>
+              <line x1="190" y1="59" x2="234" y2="95" stroke="#e4e4e7" stroke-width="2" marker-end="url(#dev-arrow-3)" />
+              <line x1="190" y1="159" x2="234" y2="123" stroke="#e4e4e7" stroke-width="2" marker-end="url(#dev-arrow-3)" />
+              <rect x="238" y="64" width="190" height="90" rx="12" fill="#18181b" stroke="#e4e4e7" stroke-width="1.5" />
+              <text x="333" y="90" text-anchor="middle" fill="#fafafa" font-size="12.5" font-weight="700">Recording-only mix graph</text>
+              <text x="333" y="110" text-anchor="middle" fill="#d4d4d8" font-size="10.5">gain 0.62/stream · 0.85 mix</text>
+              <text x="333" y="127" text-anchor="middle" fill="#d4d4d8" font-size="10.5">compressor → limiter</text>
+              <text x="333" y="144" text-anchor="middle" fill="#67e8f9" font-size="10.5">no live feedback path</text>
+              <line x1="428" y1="109" x2="472" y2="109" stroke="#e4e4e7" stroke-width="2" marker-end="url(#dev-arrow-3)" />
+              <rect x="476" y="64" width="190" height="90" rx="12" fill="#111114" stroke="#27272a" />
+              <text x="571" y="90" text-anchor="middle" fill="#fafafa" font-size="12.5" font-weight="700">MediaRecorder (MP4)</text>
+              <text x="571" y="110" text-anchor="middle" fill="#d4d4d8" font-size="10.5">video/mp4;codecs=avc1…,opus</text>
+              <text x="571" y="127" text-anchor="middle" fill="#d4d4d8" font-size="10.5">+ canvas 1280×720 @ 15 fps</text>
+              <text x="571" y="144" text-anchor="middle" fill="#86efac" font-size="10.5">verify ISO-BMFF ftyp</text>
+              <line x1="666" y1="109" x2="710" y2="109" stroke="#e4e4e7" stroke-width="2" marker-end="url(#dev-arrow-3)" />
+              <rect x="714" y="42" width="166" height="58" rx="12" fill="#111114" stroke="#27272a" />
+              <text x="797" y="65" text-anchor="middle" fill="#fafafa" font-size="12" font-weight="700">Preview · Download · Share</text>
+              <text x="797" y="83" text-anchor="middle" fill="#a1a1aa" font-size="10.5">real .mp4 blob</text>
+              <rect x="714" y="120" width="166" height="66" rx="12" fill="#111114" stroke="#27272a" />
+              <text x="797" y="145" text-anchor="middle" fill="#fafafa" font-size="12" font-weight="700">IndexedDB history</text>
+              <text x="797" y="163" text-anchor="middle" fill="#a1a1aa" font-size="10.5">blob + metadata · max 12</text>
+              <text x="797" y="178" text-anchor="middle" fill="#67e8f9" font-size="10.5">delete removes record</text>
             </svg>
           </div>
           <ul class="doc-list">
@@ -1419,26 +1419,26 @@ const futureList = [
 .dev-hero { padding: 22px 0 8px; display: flex; flex-direction: column; gap: 10px; }
 .eyebrow { display: inline-flex; align-items: center; gap: 6px; font-size: 11px; font-weight: 700; letter-spacing: 0.06em; text-transform: uppercase; color: var(--amber); }
 .dev-hero h1 { font-size: clamp(24px, 3.6vw, 38px); line-height: 1.12; font-weight: 800; letter-spacing: -0.02em; }
-.grad-text { background: linear-gradient(100deg, #f6d9a5, #d4a45f 55%, #7fa8a0); -webkit-background-clip: text; background-clip: text; color: transparent; }
+.grad-text { color: var(--text); }
 .dev-hero > p { max-width: 880px; color: var(--text-soft); font-size: 13.8px; line-height: 1.65; }
 .status-pill { display: inline-flex; align-items: center; gap: 4px; padding: 2px 7px; border-radius: 99px; font-size: 10px; font-weight: 700; letter-spacing: 0.02em; border: 1px solid var(--border); white-space: nowrap; }
-.status-implemented { color: #a9d3a1; border-color: rgba(143, 184, 138, 0.4); background: rgba(143, 184, 138, 0.1); }
-.status-optional { color: #e6c086; border-color: rgba(224, 179, 109, 0.4); background: rgba(224, 179, 109, 0.1); }
-.status-proposed { color: #e8b3ec; border-color: rgba(190, 140, 200, 0.42); background: rgba(190, 140, 200, 0.1); }
+.status-implemented { color: #86efac; border-color: rgba(134,239,172, 0.4); background: rgba(134,239,172, 0.1); }
+.status-optional { color: #e4e4e7; border-color: rgba(255,255,255, 0.4); background: rgba(255,255,255, 0.1); }
+.status-proposed { color: #e9d5ff; border-color: rgba(192,132,252, 0.42); background: rgba(192,132,252, 0.1); }
 .dev-hero-row { display: flex; align-items: flex-start; gap: 8px; flex-wrap: wrap; }
 .dev-search-wrap { position: relative; flex: 1 1 240px; min-width: 0; max-width: 720px; }
 .dev-search-icon { position: absolute; left: 11px; top: 50%; transform: translateY(-50%); color: var(--faint); pointer-events: none; }
 .dev-search { width: 100%; padding-left: 34px; height: 38px; }
 .dev-search-results { position: absolute; top: calc(100% + 5px); left: 0; right: 0; z-index: 20; display: flex; flex-direction: column; gap: 2px; padding: 5px; border-radius: 12px; border: 1px solid var(--border); background: var(--panel-strong); box-shadow: 0 14px 40px rgba(0, 0, 0, 0.45); max-height: 330px; overflow-y: auto; }
 .dev-search-result { display: flex; flex-direction: column; gap: 2px; text-align: left; padding: 7px 8px; border-radius: 8px; border: 1px solid transparent; background: transparent; color: var(--text); cursor: pointer; }
-.dev-search-result:hover, .dev-search-result:focus-visible { background: var(--amber-soft); border-color: rgba(212, 164, 95, 0.3); }
+.dev-search-result:hover, .dev-search-result:focus-visible { background: var(--amber-soft); border-color: rgba(255,255,255, 0.3); }
 .dev-search-result strong { font-size: 12.5px; }
 .dev-search-result span { font-size: 11.5px; color: var(--muted); line-height: 1.45; }
 .dev-search-empty { padding: 10px; font-size: 12px; color: var(--faint); }
 .dev-toc-toggle { display: none; }
 .hero-pills { display: flex; gap: 6px; flex-wrap: wrap; margin-top: 2px; }
 .pill { display: inline-flex; align-items: center; gap: 5px; padding: 5px 10px; border-radius: 99px; border: 1px solid var(--border); background: rgba(255, 255, 255, 0.03); color: var(--text-soft); font-size: 11.5px; font-weight: 600; text-decoration: none; }
-.pill:hover { border-color: rgba(212, 164, 95, 0.45); color: var(--text); }
+.pill:hover { border-color: rgba(255,255,255, 0.45); color: var(--text); }
 .dev-layout { display: grid; grid-template-columns: 236px minmax(0, 1fr); gap: 22px; align-items: start; margin-top: 14px; }
 .dev-toc { position: sticky; top: 78px; display: flex; flex-direction: column; gap: 8px; max-height: calc(100vh - 100px); overflow-y: auto; padding: 11px 10px; border-radius: 14px; border: 1px solid var(--border); background: rgba(255, 255, 255, 0.025); }
 .dev-toc-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 2px 4px 6px; border-bottom: 1px solid var(--border); }
@@ -1464,24 +1464,24 @@ const futureList = [
 .doc-list li::marker { color: var(--amber); font-weight: 700; }
 .doc-list.compact { font-size: 12.3px; gap: 5px; }
 .doc-list.compact li::marker { color: var(--accent-2); }
-.inline-code { font-family: var(--font-mono); font-size: 11.8px; padding: 1px 5px; border-radius: 5px; border: 1px solid var(--border); background: rgba(20, 15, 12, 0.65); color: #e6c086; overflow-wrap: anywhere; }
+.inline-code { font-family: var(--font-mono); font-size: 11.8px; padding: 1px 5px; border-radius: 5px; border: 1px solid var(--border); background: rgba(9,9,11, 0.65); color: #e4e4e7; overflow-wrap: anywhere; }
 .table-wrap { overflow-x: auto; border-radius: 12px; border: 1px solid var(--border); }
 .dev-table { width: 100%; border-collapse: collapse; font-size: 12.2px; line-height: 1.5; }
-.dev-table th { text-align: left; padding: 8px 10px; background: rgba(235, 213, 186, 0.05); color: var(--muted); font-size: 10.5px; text-transform: uppercase; letter-spacing: 0.05em; white-space: nowrap; border-bottom: 1px solid var(--border); }
-.dev-table td { padding: 8px 10px; vertical-align: top; color: var(--text-soft); border-bottom: 1px solid rgba(235, 213, 186, 0.07); }
+.dev-table th { text-align: left; padding: 8px 10px; background: rgba(255,255,255, 0.05); color: var(--muted); font-size: 10.5px; text-transform: uppercase; letter-spacing: 0.05em; white-space: nowrap; border-bottom: 1px solid var(--border); }
+.dev-table td { padding: 8px 10px; vertical-align: top; color: var(--text-soft); border-bottom: 1px solid rgba(255,255,255, 0.07); }
 .dev-table tr:last-child td { border-bottom: 0; }
-.dev-table code { font-family: var(--font-mono); font-size: 11.2px; color: #e6c086; }
-.diagram-card { padding: 10px; border-radius: 13px; border: 1px solid var(--border); background: rgba(16, 12, 10, 0.72); overflow-x: auto; min-width: 0; max-width: 100%; }
+.dev-table code { font-family: var(--font-mono); font-size: 11.2px; color: #e4e4e7; }
+.diagram-card { padding: 10px; border-radius: 13px; border: 1px solid var(--border); background: rgba(9,9,11, 0.72); overflow-x: auto; min-width: 0; max-width: 100%; }
 .diagram-card svg { display: block; width: 100%; min-width: 620px; height: auto; }
 .module-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
 .module-card { display: flex; flex-direction: column; gap: 3px; padding: 9px 10px; border-radius: 10px; border: 1px solid var(--border); background: rgba(255, 255, 255, 0.022); }
-.module-card strong { font-size: 11.5px; font-family: var(--font-mono); color: #e6c086; }
+.module-card strong { font-size: 11.5px; font-family: var(--font-mono); color: #e4e4e7; }
 .module-card span { font-size: 11.5px; color: var(--muted); line-height: 1.5; }
 .status-callout { display: flex; align-items: flex-start; gap: 8px; padding: 10px 11px; border-radius: 11px; border: 1px solid var(--border); font-size: 12.3px; line-height: 1.55; color: var(--text-soft); }
 .status-callout svg { flex: none; margin-top: 1px; }
-.status-callout.proposed { border-color: rgba(190, 140, 200, 0.3); background: rgba(190, 140, 200, 0.06); }
-.status-callout.proposed svg { color: #dba7e2; }
-.status-callout.warn { border-color: rgba(224, 179, 109, 0.32); background: rgba(224, 179, 109, 0.06); }
+.status-callout.proposed { border-color: rgba(192,132,252, 0.3); background: rgba(192,132,252, 0.06); }
+.status-callout.proposed svg { color: #d8b4fe; }
+.status-callout.warn { border-color: rgba(255,255,255, 0.32); background: rgba(255,255,255, 0.06); }
 .status-callout.warn svg { color: var(--amber); }
 .hint-row { display: block; color: var(--muted) !important; font-size: 12px !important; }
 .hint-row svg { display: inline-block; vertical-align: -2px; margin-right: 5px; color: var(--accent-2); }
@@ -1489,7 +1489,7 @@ const futureList = [
 .doc-section :not(pre) > code { overflow-wrap: anywhere; word-break: break-word; }
 .signal-grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; }
 .signal-card { display: flex; flex-direction: column; gap: 4px; padding: 9px; border-radius: 10px; border: 1px solid var(--border); background: rgba(255, 255, 255, 0.022); }
-.signal-card strong { font-family: var(--font-mono); font-size: 11.5px; color: #e6c086; }
+.signal-card strong { font-family: var(--font-mono); font-size: 11.5px; color: #e4e4e7; }
 .signal-card span { font-size: 11.3px; color: var(--muted); line-height: 1.5; }
 .two-col { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; align-items: start; min-width: 0; max-width: 100%; }
 .info-card { display: flex; flex-direction: column; gap: 7px; padding: 11px; border-radius: 12px; border: 1px solid var(--border); background: rgba(255, 255, 255, 0.022); min-width: 0; }
@@ -1498,23 +1498,23 @@ const futureList = [
 .mix-flow { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; padding: 10px; border-radius: 12px; border: 1px solid var(--border); background: rgba(255, 255, 255, 0.022); }
 .mix-flow svg { color: var(--faint); flex: none; }
 .mix-node { padding: 4px 8px; border-radius: 8px; border: 1px solid var(--border); background: rgba(255, 255, 255, 0.03); font-size: 11px; color: var(--text-soft); }
-.mix-node.accent { border-color: rgba(212, 164, 95, 0.45); background: var(--amber-soft); color: var(--text); }
+.mix-node.accent { border-color: rgba(255,255,255, 0.45); background: var(--amber-soft); color: var(--text); }
 .lifecycle-row { display: flex; align-items: center; gap: 5px; flex-wrap: wrap; padding: 9px 10px; border-radius: 12px; border: 1px solid var(--border); background: rgba(255, 255, 255, 0.022); }
 .lifecycle-row svg { color: var(--faint); flex: none; }
 .life-step { padding: 3px 7px; border-radius: 7px; border: 1px solid var(--border); font-family: var(--font-mono); font-size: 10.5px; color: var(--muted); }
-.life-step.active { border-color: rgba(217, 122, 108, 0.5); color: #f0c6bf; background: rgba(217, 122, 108, 0.1); }
-.life-step.done { border-color: rgba(143, 184, 138, 0.45); color: #a9d3a1; background: rgba(143, 184, 138, 0.08); }
+.life-step.active { border-color: rgba(248,113,113, 0.5); color: #fca5a5; background: rgba(248,113,113, 0.1); }
+.life-step.done { border-color: rgba(134,239,172, 0.45); color: #86efac; background: rgba(134,239,172, 0.08); }
 .api-list { display: flex; flex-direction: column; gap: 5px; padding: 10px; border-radius: 12px; border: 1px solid var(--border); background: rgba(255, 255, 255, 0.022); }
 .api-list span { font-size: 12px; color: var(--text-soft); line-height: 1.55; }
-.api-list code { font-family: var(--font-mono); font-size: 11.2px; color: #e6c086; }
+.api-list code { font-family: var(--font-mono); font-size: 11.2px; color: #e4e4e7; }
 .step-list { margin: 0; padding-left: 21px; display: flex; flex-direction: column; gap: 7px; color: var(--text-soft); font-size: 13.1px; line-height: 1.62; }
 .step-list li::marker { color: var(--amber); font-weight: 700; }
 .future-list { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px; }
-.future-list li { display: flex; align-items: flex-start; gap: 6px; padding: 7px 9px; border-radius: 9px; border: 1px solid rgba(190, 140, 200, 0.22); background: rgba(190, 140, 200, 0.045); color: var(--text-soft); font-size: 12px; line-height: 1.5; }
-.future-list svg { flex: none; margin-top: 2px; color: #dba7e2; }
+.future-list li { display: flex; align-items: flex-start; gap: 6px; padding: 7px 9px; border-radius: 9px; border: 1px solid rgba(192,132,252, 0.22); background: rgba(192,132,252, 0.045); color: var(--text-soft); font-size: 12px; line-height: 1.5; }
+.future-list svg { flex: none; margin-top: 2px; color: #d8b4fe; }
 .related-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
 .related-card { display: flex; flex-direction: column; gap: 4px; padding: 11px; border-radius: 12px; border: 1px solid var(--border); background: rgba(255, 255, 255, 0.022); color: var(--text); text-decoration: none; transition: border-color .14s ease, background .14s ease, transform .12s ease; }
-.related-card:hover { border-color: rgba(212, 164, 95, 0.45); background: var(--amber-soft); transform: translateY(-1px); }
+.related-card:hover { border-color: rgba(255,255,255, 0.45); background: var(--amber-soft); transform: translateY(-1px); }
 .related-card strong { display: inline-flex; align-items: center; gap: 6px; font-size: 12.5px; }
 .related-card strong svg { color: var(--amber); flex: none; }
 .related-card span { font-size: 11.5px; color: var(--muted); line-height: 1.5; flex: 1; }

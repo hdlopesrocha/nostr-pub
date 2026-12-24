@@ -1406,11 +1406,11 @@ onBeforeUnmount(() => {
 .audio-block-head strong { display: inline-flex; align-items: center; gap: 6px; font-size: 13.5px; }
 .audio-participants { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px; }
 .audio-participant { display: flex; align-items: center; gap: 8px; padding: 7px 8px; border-radius: 10px; border: 1px solid transparent; }
-.audio-participant.speaking { border-color: rgba(212, 164, 95, 0.4); background: var(--amber-soft); }
+.audio-participant.speaking { border-color: rgba(255,255,255, 0.4); background: var(--amber-soft); }
 .audio-participant.self { background: rgba(255,255,255,0.025); }
 .ap-info { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
 .ap-info strong { font-size: 12.5px; display: inline-flex; align-items: center; gap: 5px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.you-tag { font-size: 9.5px; text-transform: uppercase; color: var(--amber); border: 1px solid rgba(212,164,95,0.35); border-radius: 99px; padding: 0 4px; }
+.you-tag { font-size: 9.5px; text-transform: uppercase; color: var(--amber); border: 1px solid rgba(255,255,255,0.35); border-radius: 99px; padding: 0 4px; }
 .ap-meta { display: flex; gap: 5px; align-items: center; flex-wrap: wrap; }
 .ap-actions { display: flex; gap: 4px; flex-wrap: wrap; justify-content: flex-end; }
 .speaking-indicator { display: inline-flex; align-items: center; gap: 3px; color: var(--amber); font-size: 10.5px; font-weight: 700; }
@@ -1428,11 +1428,11 @@ onBeforeUnmount(() => {
 .mic-controls-main { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
 .audio-mode-tabs { display: inline-flex; gap: 4px; padding: 3px; border-radius: 10px; border: 1px solid var(--border); background: var(--panel-soft); }
 .mode-tab { border: 0; background: transparent; color: var(--muted); padding: 6px 9px; border-radius: 7px; font-size: 11.5px; font-weight: 650; display: inline-flex; align-items: center; gap: 4px; }
-.mode-tab.active { background: var(--amber-soft); color: var(--text); box-shadow: inset 0 0 0 1px rgba(212,164,95,0.35); }
+.mode-tab.active { background: var(--amber-soft); color: var(--text); box-shadow: inset 0 0 0 1px rgba(255,255,255,0.35); }
 .ptt-row { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }
-.ptt-btn { touch-action: none; user-select: none; display: inline-flex; align-items: center; justify-content: center; gap: 7px; min-height: 48px; padding: 0 18px; border-radius: 14px; border: 1px solid rgba(212,164,95,0.45); background: var(--panel-strong); color: var(--text); font-weight: 750; font-size: 13.5px; transition: background .12s ease, transform .08s ease; }
-.ptt-btn:not(:disabled):hover { background: rgba(212,164,95,0.12); }
-.ptt-btn.active, .ptt-btn.transmitting { background: var(--amber); color: #1a120c; transform: scale(0.985); }
+.ptt-btn { touch-action: none; user-select: none; display: inline-flex; align-items: center; justify-content: center; gap: 7px; min-height: 48px; padding: 0 18px; border-radius: 14px; border: 1px solid rgba(255,255,255,0.45); background: var(--panel-strong); color: var(--text); font-weight: 750; font-size: 13.5px; transition: background .12s ease, transform .08s ease; }
+.ptt-btn:not(:disabled):hover { background: rgba(255,255,255,0.12); }
+.ptt-btn.active, .ptt-btn.transmitting { background: var(--amber); color: #0c0c0f; transform: scale(0.985); }
 .ptt-btn:disabled { opacity: 0.45; cursor: not-allowed; }
 .ptt-btn:focus-visible { outline: 2px solid var(--amber); outline-offset: 2px; }
 .mic-indicators { display: flex; gap: 8px; flex-wrap: wrap; }
@@ -1441,7 +1441,7 @@ onBeforeUnmount(() => {
 .indicator.on { color: var(--text-soft); }
 .indicator.on .dot { background: var(--amber); }
 .indicator.tx.on { color: var(--amber); font-weight: 700; }
-.indicator.tx.on .dot { background: var(--amber); box-shadow: 0 0 0 3px rgba(212,164,95,0.18); }
+.indicator.tx.on .dot { background: var(--amber); box-shadow: 0 0 0 3px rgba(255,255,255,0.18); }
 .mic-status-badge { font-size: 11.5px; color: var(--muted); font-weight: 600; }
 .mic-status-badge.mic-live { color: var(--amber); }
 .mic-status-badge.mic-voice { color: var(--accent-2); }
@@ -1465,17 +1465,17 @@ onBeforeUnmount(() => {
 .video-block .spin { animation: spin 1s linear infinite; }
 @keyframes spin { to { transform: rotate(360deg); } }
 .recording-block { gap: 9px; }
-.recording-indicator { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; padding: 9px 10px; border-radius: 11px; border: 1px solid rgba(217,122,108,0.45); background: rgba(217,122,108,0.09); }
-.rec-dot { width: 9px; height: 9px; border-radius: 50%; background: var(--red); flex: none; box-shadow: 0 0 0 4px rgba(217,122,108,0.16); animation: rec-pulse 1.2s ease-in-out infinite; }
+.recording-indicator { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; padding: 9px 10px; border-radius: 11px; border: 1px solid rgba(248,113,113,0.45); background: rgba(248,113,113,0.09); }
+.rec-dot { width: 9px; height: 9px; border-radius: 50%; background: var(--red); flex: none; box-shadow: 0 0 0 4px rgba(248,113,113,0.16); animation: rec-pulse 1.2s ease-in-out infinite; }
 @keyframes rec-pulse { 0%, 100% { opacity: 0.5; } 50% { opacity: 1; } }
-.rec-label { font-size: 12.5px; color: #f0c6bf; font-variant-numeric: tabular-nums; }
+.rec-label { font-size: 12.5px; color: #fca5a5; font-variant-numeric: tabular-nums; }
 .rec-note { flex: 1 1 190px; font-size: 11px; color: var(--muted); line-height: 1.45; }
 .recording-actions { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
 .recording-result { display: flex; flex-direction: column; gap: 8px; padding: 10px; border-radius: 12px; border: 1px solid var(--border); background: var(--panel-soft); }
 .recording-result-head { display: flex; justify-content: space-between; align-items: flex-start; gap: 8px; flex-wrap: wrap; }
 .recording-result-title { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
 .recording-result-title strong { font-size: 12.5px; overflow-wrap: anywhere; }
-.recording-video { width: 100%; max-height: 240px; aspect-ratio: 16 / 9; border-radius: 10px; background: #120e0b; border: 1px solid var(--border); }
+.recording-video { width: 100%; max-height: 240px; aspect-ratio: 16 / 9; border-radius: 10px; background: #09090b; border: 1px solid var(--border); }
 .recording-result-actions { display: flex; gap: 6px; flex-wrap: wrap; }
 .recording-history { display: flex; flex-direction: column; gap: 6px; padding-top: 8px; border-top: 1px solid var(--border); }
 .recording-history .field-label { display: inline-flex; align-items: center; gap: 4px; }

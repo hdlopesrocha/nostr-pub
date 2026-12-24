@@ -128,7 +128,7 @@ const highlighted = computed(() => highlight(props.code, props.language))
   min-width: 0;
   max-width: 100%;
   border: 1px solid var(--border);
-  background: rgba(20, 15, 12, 0.82);
+  background: rgba(9,9,11, 0.82);
   box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.03);
 }
 .code-head {
@@ -138,7 +138,7 @@ const highlighted = computed(() => highlight(props.code, props.language))
   gap: 12px;
   padding: 7px 8px 7px 13px;
   border-bottom: 1px solid var(--border);
-  background: rgba(235, 213, 186, 0.05);
+  background: rgba(255,255,255, 0.05);
 }
 .code-title {
   display: inline-flex;
@@ -162,16 +162,16 @@ const highlighted = computed(() => highlight(props.code, props.language))
   width: 7px;
   height: 7px;
   border-radius: 50%;
-  background: rgba(235, 213, 186, 0.28);
+  background: rgba(255,255,255, 0.28);
 }
 .code-dots i:nth-child(1) {
-  background: rgba(217, 122, 108, 0.6);
+  background: rgba(248,113,113, 0.6);
 }
 .code-dots i:nth-child(2) {
-  background: rgba(224, 179, 109, 0.6);
+  background: rgba(255,255,255, 0.6);
 }
 .code-dots i:nth-child(3) {
-  background: rgba(143, 184, 138, 0.6);
+  background: rgba(134,239,172, 0.6);
 }
 .code-copy {
   display: inline-flex;
@@ -198,7 +198,7 @@ const highlighted = computed(() => highlight(props.code, props.language))
   font-family: var(--font-mono);
   font-size: 12.5px;
   line-height: 1.65;
-  color: #cbd7ee;
+  color: #dbeafe;
   tab-size: 2;
 }
 .code-body code {
@@ -206,25 +206,25 @@ const highlighted = computed(() => highlight(props.code, props.language))
   white-space: pre;
 }
 .code-body :deep(.tok-comment) {
-  color: #7f8ea8;
+  color: #94a3b8;
   font-style: italic;
 }
 .code-body :deep(.tok-key) {
-  color: #e6c086;
+  color: #e4e4e7;
 }
 .code-body :deep(.tok-string) {
-  color: #a8cf9c;
+  color: #86efac;
 }
 .code-body :deep(.tok-number) {
-  color: #e79c7f;
+  color: #fca5a5;
 }
 .code-body :deep(.tok-keyword) {
-  color: #c8b3f5;
+  color: #c4b5fd;
 }
 .code-body :deep(.tok-literal) {
-  color: #f0a8a0;
+  color: #fca5a5;
 }
 .code-body :deep(.tok-var) {
-  color: #8fc4c9;
+  color: #67e8f9;
 }
 </style>

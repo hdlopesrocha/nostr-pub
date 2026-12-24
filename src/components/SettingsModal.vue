@@ -345,7 +345,7 @@ function saveIce(): void {
               class="input mono"
               maxlength="48"
               :disabled="locked"
-              placeholder="nostr-webrtc"
+              placeholder="nostr-pub"
               @keydown.enter="saveHashtag"
             />
           </div>
@@ -459,7 +459,7 @@ function saveIce(): void {
   padding: 10px 12px;
   border-radius: 12px;
   border: 1px solid var(--border);
-  background: rgba(23, 18, 15, 0.5);
+  background: rgba(9,9,11, 0.5);
 }
 .key-label {
   display: flex;
@@ -503,7 +503,7 @@ function saveIce(): void {
   line-height: 1.5;
 }
 .key-text.secret {
-  color: #f4e2c2;
+  color: #e4e4e7;
 }
 .key-hex {
   font-size: 10.5px;
@@ -561,8 +561,8 @@ function saveIce(): void {
 .mini-code {
   font-family: var(--font-mono);
   font-size: 11px;
-  color: #f4e2c2;
-  background: rgba(212, 164, 95, 0.12);
+  color: #e4e4e7;
+  background: rgba(255,255,255, 0.12);
   padding: 1px 5px;
   border-radius: 5px;
 }

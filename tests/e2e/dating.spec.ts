@@ -119,7 +119,7 @@ test.describe('Dating: profiles, encrypted discovery, likes/matches, E2E messagi
     const profileEvent = (await relayEvents(request, 30090)).find((ev) => ev.pubkey === alicePk)
     expect(profileEvent).toBeTruthy()
     expect(profileEvent!.tags).toContainEqual(['d', alicePk])
-    expect(profileEvent!.tags).toContainEqual(['t', 'nostr-webrtc'])
+    expect(profileEvent!.tags).toContainEqual(['t', 'nostr-pub'])
     expect(profileEvent!.content).not.toContain('Alice')
     expect(profileEvent!.content).not.toContain('Berlin')
     expect(profileEvent!.content).not.toContain('music')

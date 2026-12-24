@@ -56,7 +56,7 @@ const projects = [
     name: 'Nostr Pub',
     tag: 'Nostr · WebRTC',
     description: 'Serverless P2P WebRTC rooms, encrypted messenger, self-custodial marketplace and live audio/video conversations on Nostr.',
-    url: 'https://hdlopesrocha.github.io/nostr-webrtc/',
+    url: 'https://hdlopesrocha.github.io/nostr-pub/',
   },
   {
     name: 'Vulkan Engine',
@@ -167,7 +167,7 @@ async function generate(): Promise<void> {
       await QRCode.toCanvas(qrCanvas.value, result.invoice, {
         width: 320,
         margin: 1,
-        color: { dark: '#17120f', light: '#ffffff' },
+        color: { dark: '#09090b', light: '#ffffff' },
       })
     } catch {
       qrError.value = 'QR rendering is unavailable — copy the invoice below into your Lightning wallet.'
@@ -483,13 +483,13 @@ onMounted(async () => {
 .donate-hero-copy { display: flex; flex-direction: column; gap: 11px; }
 .eyebrow { display: inline-flex; align-items: center; gap: 6px; font-size: 11px; font-weight: 800; letter-spacing: 0.07em; text-transform: uppercase; color: var(--amber); }
 .donate-hero h1 { font-size: clamp(28px, 4.8vw, 46px); line-height: 1.08; font-weight: 800; letter-spacing: -0.025em; }
-.grad-text { background: linear-gradient(100deg, #f6d9a5, #d4a45f 55%, #e69a5f); -webkit-background-clip: text; background-clip: text; color: transparent; }
+.grad-text { color: var(--text); }
 .page-lead { color: var(--text-soft); font-size: 14.2px; line-height: 1.7; max-width: 760px; }
 .hero-actions { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 6px; }
 .donate-pills { display: flex; gap: 6px; flex-wrap: wrap; margin-top: 4px; }
 .pill { display: inline-flex; align-items: center; gap: 5px; padding: 4px 9px; border-radius: 99px; border: 1px solid var(--border); background: rgba(255,255,255,0.03); color: var(--text-soft); font-size: 11.5px; font-weight: 600; }
-.donate-mug { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 6px; padding: 24px; border-radius: 22px; border: 1px solid rgba(224,179,109,0.35); background: radial-gradient(circle at 50% 20%, rgba(224,179,109,0.18), transparent 62%), rgba(255,255,255,0.025); text-align: center; position: relative; overflow: hidden; min-height: 230px; }
-.beer-glow { position: absolute; width: 220px; height: 220px; border-radius: 50%; background: radial-gradient(circle, rgba(224,179,109,0.24), transparent 68%); filter: blur(4px); pointer-events: none; }
+.donate-mug { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 6px; padding: 24px; border-radius: 22px; border: 1px solid rgba(255,255,255,0.35); background: radial-gradient(circle at 50% 20%, rgba(255,255,255,0.18), transparent 62%), rgba(255,255,255,0.025); text-align: center; position: relative; overflow: hidden; min-height: 230px; }
+.beer-glow { position: absolute; width: 220px; height: 220px; border-radius: 50%; background: radial-gradient(circle, rgba(255,255,255,0.24), transparent 68%); filter: blur(4px); pointer-events: none; }
 .beer-mug { font-size: 74px; line-height: 1; filter: drop-shadow(0 8px 18px rgba(0,0,0,0.35)); }
 .donate-mug strong { font-size: 17px; color: var(--text); }
 .donate-mug span { font-size: 12px; color: var(--muted); max-width: 220px; line-height: 1.5; }
@@ -507,7 +507,7 @@ onMounted(async () => {
 .why-card p { color: var(--muted); font-size: 12.3px; line-height: 1.6; }
 .project-grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; margin-top: 10px; }
 .project-card { display: flex; flex-direction: column; gap: 4px; padding: 11px; border-radius: 12px; border: 1px solid var(--border); background: rgba(255,255,255,0.022); color: var(--text); text-decoration: none; transition: border-color .14s ease, background .14s ease, transform .12s ease; }
-.project-card:hover { border-color: rgba(212,164,95,0.48); background: var(--amber-soft); transform: translateY(-1px); }
+.project-card:hover { border-color: rgba(255,255,255,0.48); background: var(--amber-soft); transform: translateY(-1px); }
 .project-tag { font-family: var(--font-mono); font-size: 9.5px; font-weight: 700; letter-spacing: 0.04em; text-transform: uppercase; color: var(--amber); }
 .project-card strong { display: inline-flex; align-items: center; gap: 4px; font-size: 13px; }
 .project-card strong svg { color: var(--faint); flex: none; }
@@ -517,26 +517,26 @@ onMounted(async () => {
 .donate-card { display: flex; flex-direction: column; gap: 11px; }
 .card-head h2 { font-size: 19px; font-weight: 780; margin: 4px 0 5px; }
 .addr-row { display: flex; align-items: center; gap: 7px; flex-wrap: wrap; }
-.addr { flex: 1; min-width: 180px; padding: 8px 10px; border-radius: 9px; border: 1px solid var(--border); background: rgba(16,12,10,0.65); color: #e6c086; font-family: var(--font-mono); font-size: 12px; overflow-wrap: anywhere; user-select: all; }
+.addr { flex: 1; min-width: 180px; padding: 8px 10px; border-radius: 9px; border: 1px solid var(--border); background: rgba(9,9,11,0.65); color: #e4e4e7; font-family: var(--font-mono); font-size: 12px; overflow-wrap: anywhere; user-select: all; }
 .btc-addr { font-size: 10.8px; line-height: 1.5; }
 .amounts { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
 .chip { padding: 6px 12px; border-radius: 99px; border: 1px solid var(--border); background: transparent; color: var(--muted); font-size: 12px; font-weight: 650; cursor: pointer; transition: border-color .12s ease, background .12s ease, color .12s ease; }
-.chip:hover { color: var(--text); border-color: rgba(212,164,95,0.5); }
-.chip.active { background: var(--amber-soft); border-color: rgba(224,179,109,0.6); color: var(--text); }
+.chip:hover { color: var(--text); border-color: rgba(255,255,255,0.5); }
+.chip.active { background: var(--amber-soft); border-color: rgba(255,255,255,0.6); color: var(--text); }
 .custom { display: inline-flex; align-items: center; gap: 5px; color: var(--muted); font-size: 11.5px; }
-.custom input { width: 96px; height: 34px; padding: 0 10px; border-radius: 99px; border: 1px solid var(--border); background: rgba(16,12,10,0.65); color: var(--text); font-family: inherit; }
+.custom input { width: 96px; height: 34px; padding: 0 10px; border-radius: 99px; border: 1px solid var(--border); background: rgba(9,9,11,0.65); color: var(--text); font-family: inherit; }
 .field { display: flex; flex-direction: column; gap: 5px; }
 .field-label { font-size: 12px; font-weight: 650; color: var(--text-soft); }
 .input { width: 100%; }
 .generate-row { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
 .status-line { font-size: 11.8px; line-height: 1.5; color: var(--muted); }
-.status-line.ok { color: #a9d3a1; }
-.status-line.err { color: #f0a8a0; }
+.status-line.ok { color: #86efac; }
+.status-line.err { color: #fca5a5; }
 .invoice-panel { display: grid; grid-template-columns: 200px minmax(0, 1fr); gap: 12px; align-items: start; padding: 11px; border-radius: 13px; border: 1px solid var(--border); background: var(--panel-soft); }
 .invoice-qr-wrap { display: flex; justify-content: center; }
 .invoice-qr { width: 100%; max-width: 200px; height: auto; border-radius: 12px; background: #fff; padding: 4px; }
 .invoice-details { display: flex; flex-direction: column; gap: 8px; min-width: 0; }
-.bolt11 { display: block; padding: 8px; border-radius: 9px; border: 1px solid var(--border); background: rgba(16,12,10,0.65); color: #e6c086; font-family: var(--font-mono); font-size: 10.5px; line-height: 1.5; overflow-wrap: anywhere; max-height: 110px; overflow-y: auto; user-select: all; }
+.bolt11 { display: block; padding: 8px; border-radius: 9px; border: 1px solid var(--border); background: rgba(9,9,11,0.65); color: #e4e4e7; font-family: var(--font-mono); font-size: 10.5px; line-height: 1.5; overflow-wrap: anywhere; max-height: 110px; overflow-y: auto; user-select: all; }
 .invoice-actions { display: flex; gap: 6px; flex-wrap: wrap; }
 .bitcoin-qr { display: flex; flex-direction: column; align-items: center; gap: 6px; margin: 2px 0 0; }
 .bitcoin-qr img { width: min(280px, 100%); height: auto; aspect-ratio: 1; display: block; border-radius: 16px; }
@@ -550,7 +550,7 @@ onMounted(async () => {
 .muted { color: var(--faint); }
 .small { font-size: 11px; }
 .banner { display: flex; align-items: center; gap: 6px; padding: 8px 10px; border-radius: 10px; font-size: 11.5px; }
-.banner-amber { border: 1px solid rgba(224,179,109,0.35); background: rgba(224,179,109,0.08); color: var(--text-soft); }
+.banner-amber { border: 1px solid rgba(255,255,255,0.35); background: rgba(255,255,255,0.08); color: var(--text-soft); }
 @media (max-width: 1050px) {
   .project-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .donation-options { grid-template-columns: 1fr; }

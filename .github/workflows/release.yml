@@ -160,7 +160,7 @@ jobs:
           cmp release/NostrHall-android.apk "/tmp/released-apk/$VERSIONED"
           cmp release/NostrHall-android.apk "/tmp/released-apk/$LATEST"
           cmp release/NostrHall-android.apk /tmp/released-apk/NostrHall-android.apk
-          echo "Verified https://github.com/hdlopesrocha/nostr-webrtc/releases/download/${TAG}/${VERSIONED} (+ ${LATEST})"
+          echo "Verified https://github.com/hdlopesrocha/nostr-pub/releases/download/${TAG}/${VERSIONED} (+ ${LATEST})"
 
       - name: Deploy web app only to GitHub Pages
         uses: peaceiris/actions-gh-pages@v4

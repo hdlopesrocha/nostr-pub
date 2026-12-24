@@ -150,7 +150,7 @@ async function submit(): Promise<void> {
   width: 36px;
   height: 36px;
   border-radius: 10px;
-  background: rgba(217, 122, 108, 0.14);
+  background: rgba(248,113,113, 0.14);
   color: var(--red);
   flex: none;
 }
@@ -207,9 +207,9 @@ async function submit(): Promise<void> {
   background: rgba(255, 255, 255, 0.05);
 }
 .report-category-btn.active {
-  border-color: rgba(217, 122, 108, 0.55);
-  background: rgba(217, 122, 108, 0.11);
-  color: #fff1f2;
+  border-color: rgba(248,113,113, 0.55);
+  background: rgba(248,113,113, 0.11);
+  color: #fef2f2;
 }
 .report-category-btn strong {
   font-size: 12.5px;

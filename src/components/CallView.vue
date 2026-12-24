@@ -319,8 +319,8 @@ function dismiss(): void {
   padding: 34px 28px 30px !important;
   border-radius: 24px;
   background:
-    radial-gradient(120% 90% at 50% 0%, rgba(212, 164, 95, 0.16), transparent 55%),
-    radial-gradient(100% 80% at 50% 100%, rgba(127, 168, 160, 0.08), transparent 60%),
+    radial-gradient(120% 90% at 50% 0%, rgba(255,255,255, 0.16), transparent 55%),
+    radial-gradient(100% 80% at 50% 100%, rgba(103,232,249, 0.08), transparent 60%),
     var(--panel-strong);
   box-shadow: var(--shadow-lg);
 }
@@ -340,7 +340,7 @@ function dismiss(): void {
   position: absolute;
   inset: 0;
   border-radius: 50%;
-  border: 1px solid rgba(212, 164, 95, 0.5);
+  border: 1px solid rgba(255,255,255, 0.5);
   animation: callPulse 2s ease-out infinite;
 }
 .avatar-ring::after {
@@ -348,7 +348,7 @@ function dismiss(): void {
 }
 .outgoing-ring::before,
 .outgoing-ring::after {
-  border-color: rgba(127, 168, 160, 0.45);
+  border-color: rgba(103,232,249, 0.45);
 }
 @keyframes callPulse {
   0% {
@@ -367,11 +367,11 @@ function dismiss(): void {
   width: 86px;
   height: 86px;
   border-radius: 50%;
-  background: linear-gradient(135deg, #e0b36d, #c98f52 55%, #7fa8a0);
-  color: #1a120c;
+  background: linear-gradient(135deg, #f4f4f5, #a1a1aa 55%, #67e8f9);
+  color: #0c0c0f;
   font-size: 34px;
   font-weight: 850;
-  box-shadow: 0 12px 34px rgba(169, 123, 74, 0.35);
+  box-shadow: 0 12px 34px rgba(212,212,216, 0.35);
   position: relative;
   z-index: 1;
 }
@@ -510,8 +510,8 @@ function dismiss(): void {
   width: 58px;
   height: 58px;
   border-radius: 18px;
-  background: rgba(212, 164, 95, 0.14);
-  color: #f4e2c2;
+  background: rgba(255,255,255, 0.14);
+  color: #e4e4e7;
 }
 .call-stage-empty h3 {
   font-size: 16px;
@@ -543,9 +543,9 @@ function dismiss(): void {
   border-color: var(--border-strong);
 }
 .call-control-btn.is-on {
-  background: rgba(212, 164, 95, 0.18);
-  border-color: rgba(212, 164, 95, 0.55);
-  color: #f6ead8;
+  background: rgba(255,255,255, 0.18);
+  border-color: rgba(255,255,255, 0.55);
+  color: #fafafa;
 }
 .call-hangup-btn {
   min-width: 130px;

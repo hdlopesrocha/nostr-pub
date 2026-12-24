@@ -126,35 +126,35 @@ function openJoin(room: RoomGroup): void {
             <svg viewBox="0 0 108 108" width="36" height="36" fill="none">
               <defs>
                 <linearGradient id="np-bg" x1="0" y1="0" x2="108" y2="108" gradientUnits="userSpaceOnUse">
-                  <stop stop-color="#2a1f18" />
-                  <stop offset="1" stop-color="#17120f" />
+                  <stop stop-color="#18181b" />
+                  <stop offset="1" stop-color="#09090b" />
                 </linearGradient>
                 <linearGradient id="np-amber" x1="34" y1="46" x2="72" y2="78" gradientUnits="userSpaceOnUse">
-                  <stop stop-color="#f3d59f" />
-                  <stop offset="1" stop-color="#f59e0b" />
+                  <stop stop-color="#f4f4f5" />
+                  <stop offset="1" stop-color="#facc15" />
                 </linearGradient>
                 <linearGradient id="np-coin" x1="70" y1="66" x2="88" y2="86" gradientUnits="userSpaceOnUse">
-                  <stop stop-color="#f3d59f" />
+                  <stop stop-color="#f4f4f5" />
                   <stop offset="1" stop-color="#d97706" />
                 </linearGradient>
               </defs>
               <rect width="108" height="108" rx="24" fill="url(#np-bg)" />
               <!-- Nostr broadcast arcs + beacon -->
-              <path d="M40 24 Q54 16 68 24" stroke="#7fa8a0" stroke-width="4" stroke-linecap="round" opacity="0.55" />
-              <path d="M46 29 Q54 24 62 29" stroke="#7fa8a0" stroke-width="4" stroke-linecap="round" opacity="0.9" />
-              <circle cx="54" cy="33" r="2.6" fill="#e0b36d" />
+              <path d="M40 24 Q54 16 68 24" stroke="#67e8f9" stroke-width="4" stroke-linecap="round" opacity="0.55" />
+              <path d="M46 29 Q54 24 62 29" stroke="#67e8f9" stroke-width="4" stroke-linecap="round" opacity="0.9" />
+              <circle cx="54" cy="33" r="2.6" fill="#f4f4f5" />
               <!-- Foamy beer mug: the pub / meet-up -->
-              <path d="M34 44 Q32 36 40 37 Q42 30 50 32 Q58 28 63 34 Q72 33 70 42 Q75 46 69 50 H36 Q30 49 34 44 Z" fill="#fff7ed" />
-              <circle cx="43" cy="39" r="2" fill="#f3d59f" />
-              <circle cx="57" cy="37" r="1.6" fill="#f3d59f" />
-              <rect x="34" y="48" width="38" height="30" rx="7" fill="url(#np-amber)" stroke="#fff7ed" stroke-width="2.4" />
-              <path d="M72 54 h4 a8 8 0 0 1 0 16 h-4" stroke="#f59e0b" stroke-width="5" stroke-linecap="round" stroke-linejoin="round" />
-              <circle cx="44" cy="63" r="2.4" fill="#1a1208" />
-              <circle cx="53" cy="63" r="2.4" fill="#1a1208" />
-              <circle cx="62" cy="63" r="2.4" fill="#1a1208" />
+              <path d="M34 44 Q32 36 40 37 Q42 30 50 32 Q58 28 63 34 Q72 33 70 42 Q75 46 69 50 H36 Q30 49 34 44 Z" fill="#ffffff" />
+              <circle cx="43" cy="39" r="2" fill="#f4f4f5" />
+              <circle cx="57" cy="37" r="1.6" fill="#f4f4f5" />
+              <rect x="34" y="48" width="38" height="30" rx="7" fill="url(#np-amber)" stroke="#ffffff" stroke-width="2.4" />
+              <path d="M72 54 h4 a8 8 0 0 1 0 16 h-4" stroke="#facc15" stroke-width="5" stroke-linecap="round" stroke-linejoin="round" />
+              <circle cx="44" cy="63" r="2.4" fill="#09090b" />
+              <circle cx="53" cy="63" r="2.4" fill="#09090b" />
+              <circle cx="62" cy="63" r="2.4" fill="#09090b" />
               <!-- Subtle Bitcoin coin -->
-              <circle cx="79" cy="77" r="10" fill="url(#np-coin)" stroke="#17120f" stroke-width="2" />
-              <path d="M75.8 71.2 v11.6 M75.8 71.2 h4 a2.5 2.5 0 0 1 0 5 h-4 M75.8 76.2 h4.6 a2.65 2.65 0 0 1 0 5.3 h-4.6 M77.9 69.2 v2 M77.9 81.6 v2.2" stroke="#1a1208" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" />
+              <circle cx="79" cy="77" r="10" fill="url(#np-coin)" stroke="#09090b" stroke-width="2" />
+              <path d="M75.8 71.2 v11.6 M75.8 71.2 h4 a2.5 2.5 0 0 1 0 5 h-4 M75.8 76.2 h4.6 a2.65 2.65 0 0 1 0 5.3 h-4.6 M77.9 69.2 v2 M77.9 81.6 v2.2" stroke="#09090b" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" />
             </svg>
           </span>
           <span class="brand-text">
@@ -164,53 +164,65 @@ function openJoin(room: RoomGroup): void {
         </a>
 
         <nav class="nav" aria-label="Primary">
-          <a class="nav-tab" :class="{ active: route === 'home' }" href="#/">
-            <House :size="15" /> Home
+          <a class="nav-tab" :class="{ active: route === 'home' }" href="#/" title="Home" aria-label="Home">
+            <House :size="19" aria-hidden="true" />
+            <span class="sr-only">Home</span>
           </a>
-          <a class="nav-tab" :class="{ active: route === 'p2p' }" href="#/p2p">
-            <Antenna :size="15" /> P2P
+          <a class="nav-tab" :class="{ active: route === 'p2p' }" href="#/p2p" title="P2P" aria-label="P2P">
+            <Antenna :size="19" aria-hidden="true" />
+            <span class="sr-only">P2P</span>
           </a>
-          <a class="nav-tab" :class="{ active: route === 'social' }" href="#/social">
-            <Newspaper :size="15" /> Social
+          <a class="nav-tab" :class="{ active: route === 'social' }" href="#/social" title="Social" aria-label="Social">
+            <Newspaper :size="19" aria-hidden="true" />
+            <span class="sr-only">Social</span>
           </a>
-          <a class="nav-tab" :class="{ active: route === 'dating' }" href="#/dating" data-testid="nav-dating">
-            <Heart :size="15" /> Dating
+          <a class="nav-tab" :class="{ active: route === 'dating' }" href="#/dating" data-testid="nav-dating" title="Dating" aria-label="Dating">
+            <Heart :size="19" aria-hidden="true" />
+            <span class="sr-only">Dating</span>
           </a>
-          <a class="nav-tab" :class="{ active: route === 'stores' }" href="#/stores">
-            <Store :size="15" /> Stores
+          <a class="nav-tab" :class="{ active: route === 'stores' }" href="#/stores" title="Stores" aria-label="Stores">
+            <Store :size="19" aria-hidden="true" />
+            <span class="sr-only">Stores</span>
           </a>
-          <a class="nav-tab" :class="{ active: route === 'products' }" href="#/products">
-            <Package :size="15" /> Products
+          <a class="nav-tab" :class="{ active: route === 'products' }" href="#/products" title="Products" aria-label="Products">
+            <Package :size="19" aria-hidden="true" />
+            <span class="sr-only">Products</span>
           </a>
-          <a class="nav-tab" :class="{ active: route === 'messenger' }" href="#/messenger">
-            <MessagesSquare :size="15" /> Messenger
+          <a class="nav-tab" :class="{ active: route === 'messenger' }" href="#/messenger" title="Messenger" aria-label="Messenger">
+            <MessagesSquare :size="19" aria-hidden="true" />
+            <span class="sr-only">Messenger</span>
             <span v-if="unreadCount > 0" class="nav-badge">{{ unreadCount }}</span>
           </a>
-          <a class="nav-tab" :class="{ active: route === 'cart' }" href="#/cart">
-            <ShoppingCart :size="15" /> Cart
+          <a class="nav-tab" :class="{ active: route === 'cart' }" href="#/cart" title="Cart" aria-label="Cart">
+            <ShoppingCart :size="19" aria-hidden="true" />
+            <span class="sr-only">Cart</span>
             <span v-if="cartCount > 0" class="nav-badge">{{ cartCount }}</span>
           </a>
-          <a class="nav-tab" :class="{ active: route === 'orders' }" href="#/orders">
-            <Package :size="15" /> Orders
+          <a class="nav-tab" :class="{ active: route === 'orders' }" href="#/orders" title="Orders" aria-label="Orders">
+            <Package :size="19" aria-hidden="true" />
+            <span class="sr-only">Orders</span>
           </a>
-          <a class="nav-tab" :class="{ active: route === 'disputes' }" href="#/disputes">
-            <Scale :size="15" /> Disputes
+          <a class="nav-tab" :class="{ active: route === 'disputes' }" href="#/disputes" title="Disputes" aria-label="Disputes">
+            <Scale :size="19" aria-hidden="true" />
+            <span class="sr-only">Disputes</span>
           </a>
-          <a class="nav-tab" :class="{ active: route === 'moderation' }" href="#/moderation" data-testid="nav-moderation">
-            <ShieldCheck :size="15" /> Moderation
+          <a class="nav-tab" :class="{ active: route === 'moderation' }" href="#/moderation" data-testid="nav-moderation" title="Moderation" aria-label="Moderation">
+            <ShieldCheck :size="19" aria-hidden="true" />
+            <span class="sr-only">Moderation</span>
           </a>
-          <a class="nav-tab" :class="{ active: route === 'developers' }" href="#/developers" data-testid="nav-developers">
-            <Code :size="15" /> Developers
+          <a class="nav-tab" :class="{ active: route === 'developers' }" href="#/developers" data-testid="nav-developers" title="Developers" aria-label="Developers">
+            <Code :size="19" aria-hidden="true" />
+            <span class="sr-only">Developers</span>
           </a>
-          <a class="nav-tab" :class="{ active: route === 'api' }" href="#/api">
-            <BookOpen :size="15" /> API &amp; Protocol
+          <a class="nav-tab" :class="{ active: route === 'api' }" href="#/api" title="API &amp; Protocol" aria-label="API & Protocol">
+            <BookOpen :size="19" aria-hidden="true" />
+            <span class="sr-only">API &amp; Protocol</span>
           </a>
         </nav>
 
         <div class="topbar-right">
-          <a class="beer-btn" href="#/donate" data-testid="buy-me-beer-btn" title="Buy me a beer — support free open-source development">
-            <Beer :size="15" />
-            <span class="beer-btn-label">Buy me a beer</span>
+          <a class="beer-btn" href="#/donate" data-testid="buy-me-beer-btn" title="Buy me a beer — support free open-source development" aria-label="Buy me a beer">
+            <Beer :size="17" aria-hidden="true" />
           </a>
           <a
             v-if="showAndroidApkDownload"
@@ -222,8 +234,7 @@ function openJoin(room: RoomGroup): void {
             :title="`Download the Nostr Pub Android app · v${androidApkDownloadVersion} · ${ANDROID_APK_SIZE}`"
             aria-label="Download Nostr Pub for Android (APK)"
           >
-            <Download :size="15" />
-            <span class="apk-btn-label">APK</span>
+            <Download :size="17" aria-hidden="true" />
           </a>
           <a v-if="showLivePill" class="live-pill" href="#/p2p" :title="`Return to your ${activeRoom ? 'room' : 'session'}`">
             <span class="live-pill-dot" :class="{ on: livePillActive }"></span>
@@ -236,13 +247,13 @@ function openJoin(room: RoomGroup): void {
             data-testid="notifications-btn"
             @click="showNotifications = true"
           >
-            <Bell :size="17" />
+            <Bell :size="18" />
             <span v-if="unreadNotifications" class="notif-badge">{{ unreadNotifications }}</span>
           </button>
-          <button type="button" class="identity-btn" title="Identity & settings" @click="showSettings = true">
+          <button type="button" class="identity-btn" title="Identity & settings" aria-label="Identity & settings" @click="showSettings = true">
             <span class="identity-dot"></span>
             <span class="identity-npub mono">{{ npubShort }}</span>
-            <Settings :size="15" class="identity-gear" />
+            <Settings :size="16" class="identity-gear" />
           </button>
         </div>
       </div>
@@ -325,33 +336,37 @@ function openJoin(room: RoomGroup): void {
   top: 0;
   z-index: 50;
   border-bottom: 1px solid var(--border);
-  background: rgba(23, 18, 15, 0.94);
-  backdrop-filter: blur(10px);
+  background: rgba(9, 9, 11, 0.92);
+  backdrop-filter: blur(12px);
 }
 .topbar-inner {
-  display: flex;
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
   align-items: center;
-  gap: 14px;
-  height: 64px;
+  gap: 12px;
+  min-height: 56px;
+  padding-top: 8px;
+  padding-bottom: 8px;
   min-width: 0;
 }
 .brand {
   display: inline-flex;
   align-items: center;
-  gap: 10px;
+  gap: 9px;
   flex: none;
+  min-width: 0;
 }
 .brand-mark {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  width: 36px;
-  height: 36px;
+  width: 32px;
+  height: 32px;
   flex: none;
-  border-radius: 11px;
+  border-radius: 8px;
   overflow: hidden;
-  background: #1a120c;
-  box-shadow: 0 8px 22px rgba(169, 123, 74, 0.3), inset 0 0 0 1px rgba(167, 139, 250, 0.3);
+  background: #111113;
+  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.1);
 }
 .brand-mark svg {
   display: block;
@@ -361,122 +376,113 @@ function openJoin(room: RoomGroup): void {
 .brand-text {
   display: flex;
   flex-direction: column;
-  line-height: 1.15;
+  line-height: 1.1;
 }
 .brand-text strong {
-  font-size: 15.5px;
-  font-weight: 760;
+  font-size: 14px;
+  font-weight: 650;
   letter-spacing: -0.02em;
+  white-space: nowrap;
 }
 .brand-text small {
-  font-size: 10.5px;
-  color: var(--muted);
-  letter-spacing: 0.01em;
+  display: none;
 }
 .nav {
   display: flex;
   align-items: center;
-  gap: 4px;
-  margin-left: 10px;
-  flex: 1 1 0;
-  padding: 4px;
-  border-radius: 12px;
-  border: 1px solid var(--border);
-  background: rgba(235, 213, 186, 0.045);
+  justify-content: center;
+  gap: 2px;
   min-width: 0;
-  overflow-x: auto;
-  scrollbar-width: none;
-}
-.nav::-webkit-scrollbar {
-  display: none;
+  margin-left: 4px;
 }
 .nav-tab {
+  position: relative;
   display: inline-flex;
   align-items: center;
-  gap: 6px;
-  height: 32px;
-  padding: 0 10px;
-  border-radius: 8px;
-  color: var(--muted);
-  font-size: 13px;
-  font-weight: 600;
-  white-space: nowrap;
+  justify-content: center;
+  width: 36px;
+  height: 36px;
+  border-radius: 9px;
+  color: var(--text-soft);
+  flex: none;
   transition:
     background 0.15s ease,
     color 0.15s ease;
 }
 .nav-tab:hover {
   color: var(--text);
-  background: rgba(255, 255, 255, 0.05);
+  background: rgba(255, 255, 255, 0.06);
 }
 .nav-tab.active {
-  background: rgba(212, 164, 95, 0.17);
-  color: #f6ead8;
-  box-shadow: inset 0 0 0 1px rgba(212, 164, 95, 0.28);
+  background: var(--text);
+  color: var(--bg);
 }
 .nav-badge {
+  position: absolute;
+  top: 1px;
+  right: 1px;
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  min-width: 17px;
-  height: 17px;
-  padding: 0 5px;
+  min-width: 15px;
+  height: 15px;
+  padding: 0 4px;
   border-radius: 99px;
-  background: var(--accent-grad);
-  color: #1a120c;
-  font-size: 10px;
-  font-weight: 800;
+  background: var(--text);
+  color: var(--bg);
+  font-size: 9px;
+  font-weight: 700;
   line-height: 1;
+  box-shadow: 0 0 0 2px var(--bg);
+}
+.nav-tab.active .nav-badge {
+  background: var(--bg);
+  color: var(--text);
+  box-shadow: 0 0 0 2px var(--text);
 }
 .topbar-right {
   margin-left: auto;
   display: flex;
   align-items: center;
-  gap: 10px;
+  gap: 4px;
   min-width: 0;
   flex: none;
 }
-.beer-btn {
+.beer-btn,
+.apk-download {
   display: inline-flex;
   align-items: center;
-  gap: 6px;
-  height: 34px;
-  padding: 0 11px;
-  border-radius: 10px;
-  border: 1px solid rgba(224, 179, 109, 0.42);
-  background: linear-gradient(180deg, rgba(224, 179, 109, 0.18), rgba(224, 179, 109, 0.08));
-  color: #f3d59f;
-  font-size: 12px;
-  font-weight: 700;
-  white-space: nowrap;
+  justify-content: center;
+  width: 36px;
+  height: 36px;
+  padding: 0;
+  border-radius: 9px;
+  border: 0;
+  background: transparent;
+  color: var(--muted);
   flex: none;
-  transition: background .14s ease, border-color .14s ease, transform .12s ease;
+  transition:
+    background 0.15s ease,
+    color 0.15s ease;
 }
-.beer-btn:hover {
-  border-color: rgba(224, 179, 109, 0.75);
-  background: linear-gradient(180deg, rgba(224, 179, 109, 0.28), rgba(224, 179, 109, 0.12));
-  color: #fff3d6;
-}
-.beer-btn:active {
-  transform: translateY(1px);
+.beer-btn:hover,
+.apk-download:hover {
+  color: var(--text);
+  background: rgba(255, 255, 255, 0.06);
 }
 .live-pill {
   display: inline-flex;
   align-items: center;
   gap: 7px;
-  height: 34px;
-  padding: 0 12px;
+  height: 32px;
+  padding: 0 10px;
   border-radius: 99px;
-  border: 1px solid rgba(212, 164, 95, 0.36);
-  background: rgba(212, 164, 95, 0.12);
-  color: #f6ead8;
+  border: 1px solid var(--border);
+  background: rgba(255, 255, 255, 0.03);
+  color: var(--text-soft);
   font-size: 12px;
-  font-weight: 600;
+  font-weight: 550;
   white-space: nowrap;
-  transition: background 0.15s ease;
-}
-.live-pill:hover {
-  background: rgba(212, 164, 95, 0.22);
 }
 .live-pill-dot {
   width: 7px;
@@ -486,88 +492,60 @@ function openJoin(room: RoomGroup): void {
 }
 .live-pill-dot.on {
   background: var(--green);
-  box-shadow: 0 0 0 3px rgba(143, 184, 138, 0.18);
-  animation: pulse 1.8s ease-in-out infinite;
-}
-@keyframes pulse {
-  50% {
-    box-shadow: 0 0 0 5px rgba(143, 184, 138, 0.06);
-  }
-}
-.apk-download {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  height: 34px;
-  padding: 0 10px;
-  border-radius: 10px;
-  border: 1px solid rgba(143, 184, 138, 0.34);
-  background: rgba(143, 184, 138, 0.09);
-  color: #d6e8d2;
-  font-size: 11.5px;
-  font-weight: 700;
-  white-space: nowrap;
-  transition: background 0.15s ease, border-color 0.15s ease, color 0.15s ease;
-}
-.apk-download:hover {
-  background: rgba(143, 184, 138, 0.17);
-  border-color: rgba(143, 184, 138, 0.55);
-  color: #e0eddf;
 }
 .notif-bell {
   position: relative;
-  border-color: var(--border);
-  background: rgba(255, 255, 255, 0.03);
+  width: 36px;
+  height: 36px;
 }
 .notif-badge {
   position: absolute;
-  top: -4px;
-  right: -4px;
-  min-width: 16px;
-  height: 16px;
-  padding: 0 4px;
-  border-radius: 99px;
-  background: var(--amber);
-  color: #1a120c;
-  font-size: 9.5px;
-  font-weight: 800;
+  top: 1px;
+  right: 1px;
   display: inline-flex;
   align-items: center;
   justify-content: center;
+  min-width: 15px;
+  height: 15px;
+  padding: 0 4px;
+  border-radius: 99px;
+  background: var(--text);
+  color: var(--bg);
+  font-size: 9.5px;
+  font-weight: 700;
   line-height: 1;
 }
 .identity-btn {
   display: inline-flex;
   align-items: center;
-  gap: 8px;
-  height: 38px;
-  padding: 0 11px;
-  border-radius: 11px;
+  gap: 7px;
+  height: 36px;
+  padding: 0 9px;
+  border-radius: 9px;
   border: 1px solid var(--border);
-  background: rgba(255, 255, 255, 0.035);
+  background: transparent;
   color: var(--text-soft);
-  font-size: 12.5px;
+  font-size: 12px;
   transition:
     background 0.15s ease,
     border-color 0.15s ease,
     color 0.15s ease;
 }
 .identity-btn:hover {
-  background: rgba(255, 255, 255, 0.07);
+  background: rgba(255, 255, 255, 0.06);
   border-color: var(--border-strong);
   color: var(--text);
 }
 .identity-dot {
-  width: 8px;
-  height: 8px;
+  width: 7px;
+  height: 7px;
   border-radius: 50%;
   background: var(--green);
-  box-shadow: 0 0 0 3px rgba(143, 184, 138, 0.16);
   flex: none;
 }
 .identity-npub {
-  font-size: 12px;
-  color: var(--text-soft);
+  font-size: 11.5px;
+  color: var(--muted);
 }
 .identity-gear {
   color: var(--muted);
@@ -579,9 +557,9 @@ function openJoin(room: RoomGroup): void {
 }
 .site-foot {
   border-top: 1px solid var(--border);
-  background: rgba(20, 15, 12, 0.55);
-  padding: 16px 0;
-  margin-top: 20px;
+  background: transparent;
+  padding: 18px 0;
+  margin-top: 24px;
 }
 .site-foot-inner {
   display: flex;
@@ -616,7 +594,7 @@ function openJoin(room: RoomGroup): void {
 .foot-link-btn {
   color: var(--muted);
   font-size: 12px;
-  font-weight: 500;
+  font-weight: 450;
   background: transparent;
   border: 0;
   padding: 0;
@@ -625,43 +603,62 @@ function openJoin(room: RoomGroup): void {
 .foot-link-btn:hover {
   color: var(--text);
 }
-@media (max-width: 860px) {
-  .brand-text small {
-    display: none;
-  }
-  .beer-btn {
-    padding: 0 9px;
-  }
-  .beer-btn-label {
-    display: none;
-  }
-  .nav {
-    margin-left: 0;
-  }
+@media (max-width: 1180px) {
   .identity-npub {
     display: none;
-  }
-  .apk-btn-label {
-    display: none;
-  }
-  .topbar-apk-btn {
-    padding: 0 8px;
   }
   .identity-btn {
     padding: 0 9px;
   }
 }
-@media (max-width: 560px) {
+@media (max-width: 980px) {
   .topbar-inner {
-    gap: 8px;
-    height: 58px;
+    grid-template-columns: minmax(0, 1fr) auto;
+    grid-template-areas:
+      'brand right'
+      'nav nav';
+    row-gap: 8px;
   }
-  .brand-text {
-    display: none;
+  .brand {
+    grid-area: brand;
+  }
+  .topbar-right {
+    grid-area: right;
+  }
+  .nav {
+    grid-area: nav;
+    justify-content: flex-start;
+    flex-wrap: wrap;
+    gap: 4px;
+    margin-left: 0;
+  }
+}
+@media (max-width: 640px) {
+  .topbar-inner {
+    padding-top: 8px;
+    padding-bottom: 10px;
+  }
+  .nav {
+    display: grid;
+    grid-template-columns: repeat(7, minmax(0, 1fr));
+    gap: 4px;
+    width: 100%;
   }
   .nav-tab {
-    padding: 0 9px;
-    font-size: 12.5px;
+    width: 100%;
+    height: 38px;
+  }
+  .topbar-right {
+    gap: 2px;
+  }
+  .topbar .icon-btn,
+  .beer-btn,
+  .apk-download {
+    width: 36px;
+    height: 36px;
+  }
+  .brand-text strong {
+    font-size: 13.5px;
   }
   .live-pill-text {
     max-width: 92px;
@@ -674,6 +671,11 @@ function openJoin(room: RoomGroup): void {
   }
   .foot-right {
     gap: 7px 11px;
+  }
+}
+@media (max-width: 400px) {
+  .brand-text {
+    display: none;
   }
 }
 </style>
