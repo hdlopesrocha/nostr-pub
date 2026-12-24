@@ -31,7 +31,7 @@ Nostr Pub was previously named Nostr WebRTC and Nostr Hall: the main page (`#/`)
 is now **P2P**, and `window.NostrPub` is the canonical API with `window.NostrHall` and `window.NostrWebRTC` kept as
 backwards-compatible aliases pointing to the exact same object.
 
-**Live demo:** <https://hdlopesrocha.github.io/nostr-webrtc/> (built to the `gh-pages` branch).
+**Live demo:** <https://hdlopesrocha.github.io/nostr-pub/> (built to the `gh-pages` branch; the legacy `/nostr-webrtc/` URL also remains served for compatibility).
 
 The app includes a complete **API & Protocol** page (`#/api`) that documents every event kind, tag, payload, encryption
 envelope, flow and the `window.NostrPub` (`window.NostrHall` / `window.NostrWebRTC`) JavaScript API, plus a live console that evaluates real

@@ -5,9 +5,10 @@ import vue from '@vitejs/plugin-vue'
 const pkg = JSON.parse(fs.readFileSync(new URL('./package.json', import.meta.url), 'utf8')) as { version?: string }
 
 export default defineConfig(({ command }) => ({
-  // Project site on GitHub Pages: https://<user>.github.io/nostr-webrtc/
-  // Keep dev/test at the root, build for the repository subpath.
-  base: command === 'build' ? '/nostr-webrtc/' : '/',
+  // Keep dev/test at the root. The default build path matches the Android
+  // WebView shell and legacy Pages URL; VITE_BASE_PATH overrides it for other
+  // project-site deployments (for example /nostr-pub/).
+  base: command === 'build' ? (process.env.VITE_BASE_PATH || '/nostr-webrtc/') : '/',
   define: { __APP_VERSION__: JSON.stringify(pkg.version || '0.0.0') },
   plugins: [vue()],
   server: {

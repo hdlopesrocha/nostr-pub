@@ -112,8 +112,10 @@ versions (including the APK release URL) derive automatically from
    - verifies `NostrHall-vX.Y.Z.apk`, `NostrHall-latest.apk` and legacy
      `NostrHall-android.apk` download from the GitHub Release and match the
      staged APK byte-for-byte;
-   - then deploys **only the web build** (`dist/`) to the `gh-pages` branch,
-     updating https://hdlopesrocha.github.io/nostr-webrtc/. The standard latest
+   - then deploys **only the web build** (`dist/`, built with `VITE_BASE_PATH=/nostr-pub/` for the
+     current repository Pages path; Android builds keep the default `/nostr-webrtc/` inline path)
+     to the `gh-pages` branch, updating https://hdlopesrocha.github.io/nostr-pub/ (the legacy
+     `/nostr-webrtc/` Pages deployment remains served separately). The standard latest
      download URL is
      https://github.com/hdlopesrocha/nostr-webrtc/releases/latest/download/NostrHall-latest.apk.
 

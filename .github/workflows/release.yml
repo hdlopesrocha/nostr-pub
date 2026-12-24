@@ -64,6 +64,8 @@ jobs:
         run: npm test
 
       - name: Build web app
+        env:
+          VITE_BASE_PATH: /nostr-pub/
         run: npm run build
 
 
@@ -88,8 +90,10 @@ jobs:
           keyPassword=${ANDROID_KEY_PASSWORD}
           PROPS
             mkdir -p release
+            VITE_BASE_PATH=/nostr-webrtc/ npm run build
             bash scripts/android-gradle.sh assembleRelease -PskipWebBuild
             cp android/app/build/outputs/apk/release/app-release.apk "$APK"
+            VITE_BASE_PATH=/nostr-pub/ npm run build
           else
             echo "No ANDROID_KEYSTORE_BASE64 secret configured — verifying the committed signed APK."
             test -f "$APK"
