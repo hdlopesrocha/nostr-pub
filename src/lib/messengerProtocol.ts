@@ -8,6 +8,13 @@ import { nip19 } from 'nostr-tools'
 import { CLIENT_TAG, KINDS, ProtocolError, cleanText, normalizeHashtag, nowSec, tagValues } from './protocol'
 import { normalizeEscrowRequestPayload, type EscrowRequestPayload } from './escrowProtocol'
 import { normalizeGeoPoint } from './geo'
+import {
+  normalizeOrderSnapshot,
+  isPaymentState,
+  type OrderSnapshot,
+  type OrderState,
+} from './orderProtocol'
+import { normalizeDisputeMessage, type DisputeMessage } from './disputeProtocol'
 
 export const MESSENGER_MARKERS = {
   DM: 'nostr-dm',
@@ -68,12 +75,92 @@ export interface LiveLocationShare {
   updatedAt: number
 }
 
+/** Encrypted immutable order snapshot sent from buyer to seller (and echoed for confirmation). */
+export interface OrderSnapshotMessage {
+  v: 1
+  type: 'order-snapshot'
+  order: OrderSnapshot
+  at: number
+}
+
+/** Encrypted order lifecycle update (coordination only — chain state is authoritative for payments). */
+export interface OrderUpdateMessage {
+  v: 1
+  type: 'order-update'
+  orderId: string
+  status: OrderState
+  actorPubkey: string
+  at: number
+  note?: string
+  shipping?: {
+    carrier?: string
+    trackingNumber?: string
+    shippedAt?: number
+  }
+  txid?: string
+}
+
+export function normalizeOrderSnapshotMessage(input: unknown): OrderSnapshotMessage {
+  const rec = input && typeof input === 'object' && !Array.isArray(input) ? (input as Record<string, unknown>) : null
+  if (!rec) throw new ProtocolError('Invalid order snapshot message')
+  if (rec.v !== 1 || rec.type !== 'order-snapshot') throw new ProtocolError('Not a v1 order-snapshot message')
+  return {
+    v: 1,
+    type: 'order-snapshot',
+    order: normalizeOrderSnapshot(rec.order),
+    at: typeof rec.at === 'number' && Number.isFinite(rec.at) ? Math.floor(rec.at) : Date.now(),
+  }
+}
+
+export function normalizeOrderUpdateMessage(input: unknown): OrderUpdateMessage {
+  const rec = input && typeof input === 'object' && !Array.isArray(input) ? (input as Record<string, unknown>) : null
+  if (!rec) throw new ProtocolError('Invalid order update message')
+  if (rec.v !== 1 || rec.type !== 'order-update') throw new ProtocolError('Not a v1 order-update message')
+  const orderId = typeof rec.orderId === 'string' && /^ord_[A-Za-z0-9_-]{6,64}$/.test(rec.orderId) ? rec.orderId : null
+  if (!orderId) throw new ProtocolError('Invalid order update order id')
+  if (!isPaymentState(rec.status) && rec.status !== 'CANCELLED') {
+    throw new ProtocolError('Invalid order update state')
+  }
+  const actorPubkey = typeof rec.actorPubkey === 'string' ? rec.actorPubkey.toLowerCase() : ''
+  if (!/^[0-9a-f]{64}$/.test(actorPubkey)) throw new ProtocolError('Invalid order update actor')
+  const message: OrderUpdateMessage = {
+    v: 1,
+    type: 'order-update',
+    orderId,
+    status: rec.status as OrderState,
+    actorPubkey,
+    at: typeof rec.at === 'number' && Number.isFinite(rec.at) ? Math.floor(rec.at) : Date.now(),
+  }
+  if (typeof rec.note === 'string' && rec.note.trim()) message.note = rec.note.trim().slice(0, 400)
+  if (typeof rec.txid === 'string' && /^[0-9a-f]{64}$/i.test(rec.txid)) message.txid = rec.txid.toLowerCase()
+  if (rec.shipping && typeof rec.shipping === 'object' && !Array.isArray(rec.shipping)) {
+    const s = rec.shipping as Record<string, unknown>
+    const shipping: NonNullable<OrderUpdateMessage['shipping']> = {}
+    if (typeof s.carrier === 'string' && s.carrier.trim()) shipping.carrier = s.carrier.trim().slice(0, 80)
+    if (typeof s.trackingNumber === 'string' && s.trackingNumber.trim()) shipping.trackingNumber = s.trackingNumber.trim().slice(0, 120)
+    if (typeof s.shippedAt === 'number' && Number.isFinite(s.shippedAt)) shipping.shippedAt = Math.floor(s.shippedAt)
+    if (Object.keys(shipping).length) message.shipping = shipping
+  }
+  return message
+}
+
+export function serializeOrderSnapshotMessage(message: OrderSnapshotMessage): string {
+  return JSON.stringify(normalizeOrderSnapshotMessage(message))
+}
+
+export function serializeOrderUpdateMessage(message: OrderUpdateMessage): string {
+  return JSON.stringify(normalizeOrderUpdateMessage(message))
+}
+
 export type MessengerContent =
   | { kind: 'text'; text: string }
   | { kind: 'invite'; invite: RoomInvite }
   | { kind: 'call-signal'; signal: CallSignal }
   | { kind: 'escrow-request'; request: EscrowRequestPayload }
   | { kind: 'location'; location: LiveLocationShare }
+  | { kind: 'order-snapshot'; message: OrderSnapshotMessage }
+  | { kind: 'order-update'; message: OrderUpdateMessage }
+  | { kind: 'dispute-message'; message: DisputeMessage }
 
 export interface ContactInput {
   pubkey: string
@@ -284,7 +371,7 @@ export function normalizeRoomInvite(input: unknown): RoomInvite {
     roomId: rec.roomId,
     hostPubkey,
     hostName: cleanText(rec.hostName, MESSENGER_LIMITS.maxNameLength) || 'Host',
-    title: cleanText(rec.title, 80) || 'Private room',
+    title: cleanText(rec.title, 80) || 'Private Pub',
     password,
     createdAt:
       typeof rec.createdAt === 'number' && Number.isFinite(rec.createdAt) ? rec.createdAt : Date.now(),
@@ -314,7 +401,7 @@ export function buildRoomInvite(input: BuildRoomInviteInput): RoomInvite {
     roomId: input.roomId,
     hostPubkey: input.hostPubkey,
     hostName: input.hostName ?? 'Host',
-    title: input.title ?? 'Private room',
+    title: input.title ?? 'Private Pub',
     password: input.password,
     createdAt: input.createdAt ?? Date.now(),
     ...(input.purpose === 'call' ? { purpose: 'call', media: input.media === 'audio' ? 'audio' : 'video' } : {}),
@@ -453,6 +540,15 @@ export function parseDmContent(plaintext: string): MessengerContent {
       }
       if (parsed && parsed.v === 1 && parsed.type === 'live-location') {
         return { kind: 'location', location: normalizeLiveLocationShare(parsed) }
+      }
+      if (parsed && parsed.v === 1 && parsed.type === 'order-snapshot') {
+        return { kind: 'order-snapshot', message: normalizeOrderSnapshotMessage(parsed) }
+      }
+      if (parsed && parsed.v === 1 && parsed.type === 'order-update') {
+        return { kind: 'order-update', message: normalizeOrderUpdateMessage(parsed) }
+      }
+      if (parsed && parsed.v === 1 && parsed.type === 'dispute-message') {
+        return { kind: 'dispute-message', message: normalizeDisputeMessage(parsed) }
       }
     } catch {
       /* ordinary text that starts with a brace */

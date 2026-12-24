@@ -1,46 +1,160 @@
-# Nostr Hall
+# Nostr Pub 🍻
 
-Nostr Hall is a serverless P2P WebRTC, marketplace and encrypted messenger app — built with **Vue 3 + Vite +
+**Your place to meet, hang out and talk. Powered by Nostr.**
+
+Nostr Pub is a relaxed, welcoming virtual pub for the Nostr community — a serverless P2P WebRTC, marketplace and encrypted messenger app — built with **Vue 3 + Vite +
 TypeScript** and [`nostr-tools`](https://github.com/nbd-wtf/nostr-tools). No signaling server, no accounts, no payment
-processor: the client that creates a P2P room **becomes the room's server**, stores and orders live on Nostr relays,
-buyers search every store's products by category or distance, lock products in a cart and settle payment directly in
-BTC with the seller, a complete self-custodial 2-of-2 Bitcoin escrow payment system coordinates checkout/release/refund
-over Nostr, private room invitations travel as NIP-04 encrypted direct messages, a 1:1 call mode rings an online Nostr
-contact with a dedicated call screen, and both Messenger peers can share their current location in real time in chat.
-The app was renamed from Nostr WebRTC: the main page (`#/`) links every tab, the old Offers tab is now **P2P**, and
-`window.NostrHall` is an alias of the backwards-compatible `window.NostrWebRTC` API.
+processor: the client that opens a P2P Pub **becomes the Pub's server**, stores and orders live on Nostr relays,
+buyers browse a hierarchical category catalogue, use a persistent multi-seller cart and a step-by-step checkout that
+creates immutable encrypted order snapshots, and protect payments with a **non-custodial 2-of-3 Bitcoin on-chain P2WSH
+multisig escrow** (buyer + seller + independent arbitrator) with real-time blockchain payment tracking, encrypted
+dispute evidence and arbitration. The app also includes a complete Nostr social feed (kind-1 posts/replies, chunked
+image/music uploads), post-linked private P2P discussion groups with a random password accessible only from the post,
+and microphone-streamed Radio Station / Podcast broadcast Pubs. Private Pub invitations travel as NIP-04 encrypted
+direct messages, a 1:1 call mode rings an online Nostr mate with a dedicated call screen, and both Messenger peers
+can share their current location in real time in chat. The redesigned pub now also includes post-integrated Bitcoin
+donations verified on-chain, post audio/video conversations with listeners/speakers and encrypted camera & screen
+sharing, password/moderator speaking permission policies, a dedicated live participant view with audio-activity
+active-speaker detection, push-to-talk and local Voice Activity Detection, a decentralized encrypted P2P media relay
+tree, optional conversation recording to real MP4 video with local history, and a **Buy me a beer** donation page
+supporting free open-source development via the same Lightning LNURL-pay + Bitcoin Silent Payments flow as
+[hdlopesrocha.github.io](https://hdlopesrocha.github.io/). Marketplace architecture, recovery matrix, event formats, provider/trust assumptions and
+security limitations are in [`docs/MARKETPLACE.md`](docs/MARKETPLACE.md); the audio relay network is documented in
+[`docs/AUDIO_NETWORK.md`](docs/AUDIO_NETWORK.md); the independent implementation reference (implemented vs optional vs
+proposed behavior) is [`docs/DEVELOPER_PROTOCOL_MANUAL.md`](docs/DEVELOPER_PROTOCOL_MANUAL.md), and redesign/architecture
+notes in [`docs/REDESIGN.md`](docs/REDESIGN.md). The decentralized Dating platform's protocol,
+privacy, age-verification trust model and moderation/governance design are documented in
+[`docs/DATING.md`](docs/DATING.md).
+Nostr Pub was previously named Nostr WebRTC and Nostr Hall: the main page (`#/`) links every tab, the old Offers tab
+is now **P2P**, and `window.NostrPub` is the canonical API with `window.NostrHall` and `window.NostrWebRTC` kept as
+backwards-compatible aliases pointing to the exact same object.
 
 **Live demo:** <https://hdlopesrocha.github.io/nostr-webrtc/> (built to the `gh-pages` branch).
 
 The app includes a complete **API & Protocol** page (`#/api`) that documents every event kind, tag, payload, encryption
-envelope, flow and the `window.NostrHall` (`window.NostrWebRTC`) JavaScript API, plus a live console that evaluates real
-API calls.
+envelope, flow and the `window.NostrPub` (`window.NostrHall` / `window.NostrWebRTC`) JavaScript API, plus a live console that evaluates real
+API calls. A dedicated **Developer Documentation** page (`#/developers`, linked from the top nav, footer, API page and
+Settings/About) provides the searchable [Developer Protocol Manual](docs/DEVELOPER_PROTOCOL_MANUAL.md) with sidebar
+navigation, syntax-highlighted copyable code samples, architecture/topology/recording diagrams, related links and
+responsive/mobile layout.
 
-| P2P rooms feed | Guest workspace with shared files |
+| Pubs Open Now feed | Guest workspace with shared files |
 | --- | --- |
-| ![P2P rooms feed](docs/screenshot-offers.png) | ![Guest workspace](docs/screenshot-guest-room.png) |
-| **Host workspace** | **File manager (localStorage folder explorer)** |
-| ![Host workspace](docs/screenshot-room.png) | ![File manager](docs/screenshot-files.png) |
-| **API & Protocol page** | **Create room** |
-| ![Protocol docs](docs/screenshot-protocol.png) | ![Create room](docs/screenshot-create.png) |
+| ![Pubs Open Now feed](docs/screenshot-offers.png) | ![Guest workspace](docs/screenshot-guest-room.png) |
+| **Pub Host workspace** | **File manager (localStorage folder explorer)** |
+| ![Pub Host workspace](docs/screenshot-room.png) | ![File manager](docs/screenshot-files.png) |
+| **API & Protocol page** | **Open a Pub** |
+| ![Protocol docs](docs/screenshot-protocol.png) | ![Open a Pub](docs/screenshot-create.png) |
 
 ## Features
 
 - **Native Android app (APK download)** — a signed Android 8.0+ app wraps the complete web app in a
   hardware-accelerated Chromium WebView served from a secure local origin, with native camera/microphone/geolocation
   permission bridges, Android document picker for uploads, chunked Downloads saving for guest file transfers, external
-  link handling, back navigation, and a descriptive adaptive launcher icon + splash screen (hall under P2P/Nostr
-  broadcast arcs with a chat bubble and a Bitcoin coin). The web app uses the same emblem as its favicon and top-bar
+  link handling, back navigation, and a descriptive adaptive launcher icon + splash screen (a foamy beer mug with
+  conversation dots, under Nostr broadcast arcs with a subtle Bitcoin coin). The web app uses the same emblem as its favicon and top-bar
   brand mark. The main page has a **Download Android
   APK** button, the top bar has an **APK** button and the footer links to the APK. APKs are downloaded only from
   GitHub Release assets in the repository (never GitHub Pages): the buttons point to the version-pinned
   `https://github.com/hdlopesrocha/nostr-webrtc/releases/download/vX.Y.Z/NostrHall-android.apk`
   (`npm run android:apk` builds, signs and stages `release/NostrHall-android.apk` for the release workflow).
-- **Nostr Hall main page & P2P rename** — the root route (`#/`) is a dashboard with cards linking every tab
-  (**P2P**, **Stores**, **Products**, **Messenger**, **Cart**, **API & Protocol**), live counts (open P2P rooms,
-  stores, products, unread messages, cart items) and previews of recent products, live P2P rooms and stores. The old
-  **Offers** tab is named **P2P** throughout the UI; the application is branded **Nostr Hall** (protocol identifier
-  remains `nostr-webrtc/1` for wire compatibility, and `window.NostrHall` aliases `window.NostrWebRTC`).
+- **Nostr Pub main page & P2P Pubs** — the root route (`#/`) welcomes you to **Nostr Pub 🍻** with the tagline
+  *Your place to meet, hang out and talk. Powered by Nostr.* and cards linking the core tabs (**P2P**, **Stores**,
+  **Products**, **Messenger**, **Cart**, **API & Protocol**); **Developers** is linked from the top nav, footer, API page and Settings/About, live counts (Pubs Open Now, stores, products, unread
+  messages, cart items) and previews of recent products, open Pubs and stores. The old **Offers** tab is named **P2P**
+  throughout the UI; the protocol identifier remains `nostr-webrtc/1` for wire compatibility and `window.NostrPub` is
+  canonical with `window.NostrHall` / `window.NostrWebRTC` aliases.
+- **Warm modern-pub design system** — charcoal/warm-brown surfaces, dark-wood subtle textures, amber/brass accents,
+  cream typography, serif display headings, restrained borders/shadows, consistent iconography, reduced gradients and
+  motion, responsive desktop/tablet/mobile layouts, touch-friendly controls and accessible focus/reduced-motion rules.
+- **Social-first home & notifications** — the homepage surfaces recent posts, active discussions, live audio tables,
+  people in the Pub, confirmed community Bitcoin support and shop previews without overloading technical stats. A
+  bell notification center records new replies/posts, speaking requests/approvals/revocations, confirmed donations and
+  shop order updates locally and unobtrusively.
+- **Buy me a beer developer donation page (`#/donate`)** — an amber **Buy me a beer** button in the top bar plus CTAs
+  on the home hero and footer open a dedicated page explaining that I'm a passionate developer who builds Nostr Pub and
+  many other projects for free (no ads, subscriptions, paywalls or tracking), highlighting other projects (Vulkan Engine,
+  SDF Compression, Infinity Edge Web, OpenSky VR, Web Gource, PDF Reader, Road Copilot, …) with links to
+  [hdlopesrocha.github.io](https://hdlopesrocha.github.io/), and motivating optional support. Donations use the **same
+  system as the portfolio**: a Lightning Address (`hdlrocha@walletofsatoshi.com`) LNURL-pay flow that fetches wallet
+  params and generates a live invoice with presets/custom sats, optional comment, QR code, copy/open-in-wallet actions,
+  and a reusable Bitcoin Silent Payments (BIP-352) address with copy button and styled QR. Supports `?sats=`/`?comment=`
+  deep links, shows honest messages when the wallet is unreachable, and adds no backend/account.
+- **Privacy-first Dating (`#/dating`)** — a complete decentralized dating platform integrated into the existing Nostr
+  identity/relay/messenger layer with no separate account and no backend server. Profiles use private self-encrypted
+  state (NIP-44 kind-30091) with private date of birth, visibility controls (discoverable/hidden/matches/unavailable/
+  inactive), per-field privacy switches, up to 6 encrypted photos (canvas re-encode strips metadata, AES-256-GCM
+  encrypted chunks, public/matches/private visibility), and an 18+ **zero-knowledge secp256k1 range proof**
+  (Pedersen commitment + bitwise Chaum-Pedersen OR proof, no trusted setup) with honest self-attested labeling or
+  optional trusted-issuer credentials bound to pubkey/proof. Discovery decrypts directory-encrypted cards, searches
+  and filters by age, location, coarse geo distance (~11 km), languages, interests/hobbies/lifestyle with any/all/
+  at-least interest modes, and shows an explainable shared-trait compatibility score. Likes are NIP-44 encrypted;
+  mutual likes create deterministic matches with matches-only profile cards; double-encrypted match messaging
+  (derived per-match AES-256-GCM key + key epochs/rotation inside NIP-44 DMs) supports text and re-encoded image
+  attachments; unmatch/block/report are included. Reporting offers categories, description, selected messages and
+  re-encoded screenshot evidence sealed only to active moderators/governance roots (180-day retention, rate limits,
+  duplicate checks, no auto-removal). The protected moderator dashboard covers filters, sealed evidence viewer,
+  internal sealed notes, assignments, warnings, expiring temporary suspensions, permanent removal, repeat-offender
+  restriction, reopen, appeals (upheld/overturned/modified with different-reviewer rule when another moderator
+  exists), signed append-only audit actions (kind 1076), and root-signed kind-30095 governance where adding/removing
+  moderators takes effect immediately. Notifications, inbox privacy, deletion/tombstone best effort (tombstone + NIP-09 photo chunk deletion request), API
+  (`window.NostrPub.dating`) and detailed security/trust limitations are documented in [`docs/DATING.md`](docs/DATING.md);
+  its real ZK/age-issuer trust model is honest about what a self-attested proof can and cannot prove.
+- **Integrated post discussions & Bitcoin donations** — every post has an inline discussion timeline combining kind-1
+  replies and distinct Bitcoin donation system events. Authors enable donations with an embedded or signed kind-30080
+  config; donors create signed donation requests (kind 30080) with a unique id, amount in integer sats, address and
+  network, then attach a payment txid after sending. Donation state is derived from chain verification of the txid's
+  output script/amount/confirmations: `pending`, `detected`, `confirming`, `confirmed`, `failed` or `expired`. Only
+  `confirmed` donations appear in totals; summaries show confirmed sats/count/recent activity, discussion filters can
+  show donations only, and events never claim payment success on their own.
+- **Live audio conversations attached to posts** — the post creator can open a live audio table. Listeners join
+  without a microphone or password and hear the conversation; listeners can request to speak, with explicit
+  **pending / approved / rejected / cancelled / revoked** lifecycle. The creator chooses policy: `open`,
+  `password`, `moderator` approval or `password+moderator`. Creators/moderators get a real-time moderation panel to
+  approve/reject requests, revoke speakers, manage moderators and remove disruptive participants. Microphones always
+  start disabled; **Enable microphone** captures locally without transmitting until **Push-to-talk** (hold, release or
+  focus loss stops immediately) or optional **Automatic voice detection** (adaptive noise floor + attack/hangover
+  hysteresis). UI clearly distinguishes disabled/local-active/voice-detected/transmitting/permission-unavailable and
+  handles denied/unavailable microphone permissions with recovery guidance.
+- **Camera & screen sharing in post conversations** — authorized speakers can turn on their camera or share a screen/
+  window from the same post conversation panel. Camera frames (`getUserMedia`, 480×270, ~3 fps) and screen frames
+  (`getDisplayMedia`, 640×360 letterboxed, ~2 fps) are encoded as compact JPEG chunks (≤6 KB) and encrypted with the
+  same AES-256-GCM conversation media key, then sent as version-2 packets over the existing P2P relay tree/data channel.
+  Relays decrement TTL and forward ciphertext without the key; recipients with the key reassemble/decode frames for a
+  live video stage with local self-preview (`<video>`, mirrored camera) and remote decrypted tiles. Listeners can watch
+  but need speaking permission to share; revoking/removing a participant stops capture immediately and clears tiles;
+  presence advertises optional `cameraEnabled`/`screenSharing`; participant cards show Camera/Screen badges; recording
+  composition draws the latest decoded camera/screen snapshots into participant cards. Older v1 clients ignore version-2
+  video packets (audio still works), and browsers/WebViews without `getDisplayMedia` show a clear error.
+- **Live participant view & active-speaker detection** — a dedicated responsive `ParticipantView` grid shows each
+  participant's avatar/name, distinct role badge (Creator, Moderator, Speaker, Listener), microphone state, connection
+  state (this device / direct P2P link / relay tree), level meter and active-speaker ring/equalizer. Active speakers are
+  detected from actual PCM audio energy (RMS dBFS with smoothing, attack 80 ms, release 450 ms and dual thresholds), never
+  from microphone activation alone; multiple simultaneous speakers work independently. Large rooms paginate (12 cards
+  per page), and existing `.audio-participant[data-pubkey][data-role][data-speaking]` hooks remain intact alongside
+  `data-mic`/`data-connection`.
+- **Optional conversation recording → real MP4** — creator/moderators (per room `recordingPolicy`: host and moderators,
+  host only, or disabled) can record the whole conversation: local microphone frames plus every decrypted remote PCM
+  stream are mixed locally through an isolated gain/compressor/limiter Web Audio graph (no duplication, feedback loop or
+  clipping; live audio path untouched). The recorder announces `recording-start`/`recording-stop` kind-1075 control
+  events so every participant sees a visible indicator and gets notified; moderators can stop an announced recording.
+  Video is a branded 1280×720 @ 15 fps canvas composition (participant cards, active-speaker highlight, REC timer) encoded
+  with native `MediaRecorder` using an explicitly supported MP4 MIME (`video/mp4;codecs=avc1.42E01E,opus` preferred,
+  H.264 + Opus fallback candidates) — never WebM renamed as `.mp4`. Output is validated for an ISO-BMFF `ftyp` header,
+  verified in e2e with `ffprobe`, previewed in-page and can be downloaded (browser anchor or Android native chunked download
+  bridge), shared via `navigator.share` when supported, deleted, or kept in local IndexedDB history (up to 12 recordings,
+  survives reloads and works offline). Unsupported browsers show honest errors and a disabled Record button.
+- **Password-protected speaking security** — speaking passwords are never stored or published. A fresh 16-byte salt
+  and PBKDF2-SHA-256 (default 210,000 iterations) derive a secp256k1 key; only the salt/iterations/compressed public
+  key are published in kind-30079 audio metadata. A listener's request carries a canonical signature over
+  conversation/request/requester/timestamp verified with the public key; changing policy/password increments
+  `authVersion`, invalidating old grants, and signed kind-1075 control events enforce role/replay/revocation rules.
+- **Decentralized encrypted P2P audio relay tree** — instead of a full mesh or central SFU, participants form a
+  dynamically balanced multi-hop tree from ephemeral presence/health/load metrics. Peers forward encrypted audio only
+  to parent/children neighbors, detect duplicates/loops with stream ids + sequence replay windows and TTL, rebalance
+  overloaded/unhealthy nodes, and automatically re-root/reparent/reconnect when a relay disappears. Audio frames are
+  16 kHz mono PCM encrypted AES-256-GCM end-to-end using a conversation key exchanged only in NIP-04 encrypted
+  ephemeral kind-20069 signals; relay peers forward ciphertext without being able to decrypt it.
 - **Product catalog across all stores** — a dedicated **Products** tab aggregates every product from every public
   store and every private store unlocked in this browser. Full-text search covers product names/descriptions,
   categories, store names/npubs and location labels; category chips group results; sorting switches between **Most
@@ -50,23 +164,37 @@ API calls.
   Each product card has **View store** and **More details** buttons; the details modal shows the full image gallery,
   description, fiat/BTC/sats pricing, store info and an **Add to cart** action (plus report and view-store shortcuts).
   The JS API exposes `stores.products(options)` and `stores.categories(query?)`.
-- **Categories & OpenStreetMap store locations** — every product has a `category` (free-form, suggestions like
-  Electronics / Clothing & Apparel / Home & Garden / Books & Media / Other) and `createdAt`. Stores can publish an
+- **Hierarchical, extensible categories** — 15 top-level categories (Food & Beverages, Electronics, Clothing &
+  Fashion, Home & Garden, Health & Beauty, Vehicles & Transport, Books & Education, Entertainment, Sports & Outdoors,
+  Services, Digital Products, Software, Art & Collectibles, Industrial & Business, Other) with nested subcategories,
+  stable IDs independent of labels, translations, descriptions/icons and unlimited practical nesting (depth-bounded).
+  Categories are managed without code changes via signed kind-30074 events; products carry a primary category plus
+  optional additional categories (`categoryIds`) and category tags, unknown categories from other clients are
+  preserved safely, and category browsing/filtering is hierarchy-aware (parent filter includes descendants).
+- **Product versioning, deprecation & moderation** — products carry schema v2 version metadata
+  (`schemaVersion`, monotonic `productVersion`, `status`, `updatedAt/deprecatedAt`). Deprecated products are filtered
+  out of catalogue/storefront/cart/checkout; removing or replacing products publishes NIP-09 deletion requests for
+  superseded store events (best-effort). The store editor supports deprecating/restoring products and a single
+  “Remove old products & request Nostr deletion” action. A multilingual European banned-word list (crime, drugs,
+  weapons, prostitution, contraband) blocks publication of matching products: the store is signed and saved only in
+  local shadow storage on the seller's device while the UI reports a normal save; nothing reaches Nostr relays,
+  other clients, catalogue or checkout.
+- **OpenStreetMap store locations** — Stores can publish an
   optional arbitrary GPS `location { lat, lng, label }`, set in the store editor on an interactive **OpenStreetMap**
   (Leaflet) map: click the map or drag the marker, search a place/address via Nominatim, use browser geolocation, or
   type coordinates manually. Store detail renders the saved point on an OSM map with an “Open in OSM” link, and store
   cards show the location label/coordinates. Public store locations are public relay data; private stores encrypt them
   with the catalog.
 - **Live location sharing in chat (both peers)** — in any Messenger thread, either peer (or both simultaneously) can
-  click **Share live location**. The browser watches geolocation and streams encrypted NIP-04 `live-location` DMs
+  click **Share Your Location**. The browser watches geolocation and streams encrypted NIP-04 `live-location` DMs
   (`{ lat, lng, accuracy, label, active, updatedAt, sessionId }`); the chat shows one updating OpenStreetMap card per
   sender/session, with coordinates, accuracy, timestamp and a **Stop sharing** control. Updates are throttled by
   distance/time (`?locMs=`, default 5 s) plus a heartbeat, and stopping sends `active: false`. Programmatic
   `location.start/stop/sharing` and `messenger.sendLocation/stopLocation` APIs are available. The same real-time map
-  cards also work in **P2P room chat** for host and guests via `chat-location` WebRTC data-channel frames (no Nostr
+  cards also work in **Pub Chat** for the Pub Host and guests via `chat-location` WebRTC data-channel frames (no Nostr
   events or relay metadata; host relays guest updates to others in duplex/relay modes) with the **Share location**
-  button in Chat and `room.sendLocation` / `session.sendLocation` handles.
-- **Create P2P WebRTC offers** for **data / video / audio** with freely combinable capabilities: video, audio and
+  button in Pub Chat and `room.sendLocation` / `session.sendLocation` handles.
+- **Open a Pub (create P2P WebRTC offers)** for **data / video / audio** with freely combinable capabilities: video, audio and
   **data (chat + file sharing)** can each be toggled independently (data-only, audio-only, audio + video + data, …, at
   least one capability is required).
 - **Nostr store (marketplace)** — each client/identity can publish a store (`kind 30070`, addressable) from the
@@ -87,7 +215,7 @@ API calls.
   `?staleDays=`) is hidden by one `seller_inactive` report. Hidden stores/products disappear from the Stores
   directory/detail, Products catalog, recent products, counts and APIs, with moderation counts shown in the UI.
   Owners cannot report their own listings and only authors can delete their own Nostr events (NIP-09); reports are
-  client-side hides by all Nostr Hall clients. API: `reports.list / categories / config / submit / isStoreHidden /
+  client-side hides by all Nostr Pub clients. API: `reports.list / categories / config / submit / isStoreHidden /
   isProductHidden / hiddenStores / reportCount`.
 - **Owner store & product editing** — a store can contain multiple products. The creator identity sees
   **Edit my store / Edit store**, per-product **Edit product** and **Add product** controls; the editor preloads
@@ -95,25 +223,43 @@ API calls.
   images, add or remove products, and saves by republishing the same addressable `kind 30070` event with a newer
   `created_at` (deleted images use kind-5 deletion). Editing from a browser without a local draft re-fetches the
   published images before saving. Non-owners only see **Add to cart** and cannot edit or replace the store.
-- **Cart & product locks** — clicking **Add to cart** publishes a buyer-authored addressable order (`kind 30072`,
-  status `locked`); the product appears in the **Cart** tab (with seller, price, BTC/sats approximation and BTC payment
-  details), and in the seller's store view under buyer orders. Buyers mark items **paid** after sending BTC (republishing
-  the order with status `paid`), can cancel locks / remove paid items (NIP-09 deletion), and **Message seller**;
-  sellers can **Message buyer**. Locking reserves a product — no payment happens in-app; locked Cart orders can also
-  start the integrated **Pay with self escrow** workflow or settle directly and be marked paid.
-- **Complete self-custodial escrow payment system** — integrated into the Cart (buyer) and the seller's store Buyer
-  orders panel. Paying with self escrow creates a real native SegWit **2-of-2 P2WSH multisig Bitcoin address** from
-  per-order keys derived independently by buyer and seller (`OP_2 <buyer> <seller> OP_2 OP_CHECKMULTISIG`); there is no
-  platform custodian or third-party escrow agent — BTC moves only when **both** parties co-sign. The buyer sends an
-  encrypted `escrow-request` NIP-04 DM (buyer Bitcoin key + refund address); the seller publishes a kind-30073
-  `EscrowContract` with both keys, escrow address/script, payout/refund addresses, fiat + sats amount and fixed fee; the
-  buyer co-signs identical contract terms, sends BTC to the escrow address, and verifies the deposit through an
-  Esplora-compatible chain API (`?btcApi=` / localStorage override, default mempool.space) to publish a `funded` action.
-  The seller marks `delivered`; the buyer signs a `release-psbt`; the seller validates destination/amount/fee, co-signs,
-  finalizes, broadcasts and publishes `released` (the buyer's Cart order automatically becomes `paid` with the tx proof).
-  A symmetrical `refund-psbt` → `refunded` flow returns BTC to the buyer only after both co-sign; unfunded escrows can be
-  cancelled and funded ones flagged `disputed`. All coordination uses Nostr encrypted DMs + public contracts/actions
-  (kinds 30073 and 1074), validated by a deterministic state fold with strict actor/role rules.
+- **Persistent multi-seller shopping cart** — product cards/store pages/detail modal have **Add to cart** with clear
+  feedback. The cart supports product images/names/sellers, variants, quantities (validated 1–999 and against stock),
+  integer-based subtotals/shipping/totals, remove/clear, continue shopping and a cart count badge. It persists locally
+  per identity and syncs across devices via a self-addressed NIP-04-encrypted kind-30078 event. Checkout validates live
+  prices/availability/currency; items are grouped into independent seller orders (never one shared escrow). The legacy
+  `kind 30072` cart lock API remains available for backward compatibility.
+- **Checkout & immutable orders** — a 4-step checkout (Review → Delivery → Bitcoin escrow & arbitrator → Confirm)
+  collects encrypted shipping details, selects a verified independent arbitrator (signed kind-30075 profiles), shows
+  disclosed arbitrator fees and creates one immutable SHA-256-hashed order snapshot per seller/currency, sent to the
+  seller as an encrypted NIP-04 DM (`order-snapshot`). Later seller price changes cannot alter an order. Buyer and
+  seller dashboards (`Orders` tab) show order details, fulfilment/shipping updates, disputes and a chronological
+  timeline distinguishing application, Nostr coordination, Bitcoin transactions, blockchain confirmations, user
+  actions and arbitrator decisions.
+- **Non-custodial 2-of-3 Bitcoin on-chain escrow** — marketplace escrow is native SegWit P2WSH multisig
+  `OP_2 <buyer> <seller> <arbitrator> OP_3 OP_CHECKMULTISIG` (`wsh(multi(2,...))`, BIP174 PSBTs, no Lightning escrow,
+  no custodian). Buyer, seller and arbitrator each control their own key (derived locally from their Nostr key or an
+  external payout/refund address); any two can release/refund, no single participant or operator can spend. Seller and
+  arbitrator co-sign the kind-30073 v2 contract; buyer funds the escrow address; funding is only published after the
+  chain client verifies output script, amount and required confirmations; release/refund PSBTs are validated by every
+  co-signer for exact UTXO, script, outputs, miner fee and disclosed arbitrator fee output before signing/finalizing/
+  broadcasting (broadcast verifies the returned txid). Legacy 2-of-2 v1 contracts remain readable. The recovery matrix
+  is explicit: buyer/seller+arbitrator resolve when one party disappears; buyer+seller cooperate if the arbitrator
+  disappears; if two participants disappear funds remain unspent (no unilateral timelock recovery is claimed).
+- **Real-time payment tracking & decentralised arbitration** — `PaymentTrackingCard` shows amount/BTC/fiat, deposit
+  address, txid + explorer link, confirmations/required threshold, all 20 payment states, release/refund txids, network,
+  providers, consistency/staleness and last update time. Tracking polls independent Esplora providers (mempool.space +
+  Blockstream by default, custom `?btcApi=`), cross-checks tx data, handles failover, retries/backoff, browser
+  online/visibility recovery, duplicate/out-of-order updates, reorgs, stale data and outages; Nostr claims never mark
+  payments funded/released. Disputes share evidence only inside encrypted NIP-04 DMs (hashed attachments, no public
+  evidence); arbitrators accept disputes and publish minimal kind-1074 decisions executed by 2-of-3 on-chain signatures.
+  Arbitrator profiles (kind 30075) and signed reviews (kind 30076) form a permissionless directory with transparent
+  flat/percentage fees.
+- **Nostr social feed, media, discussion groups & radio** — `Social` tab publishes kind-1 posts and NIP-10 threaded
+  replies with image uploads and music/podcast attachments chunked into hash-verified kind-30077 events; playback
+  reconstructs and SHA-256-verifies media. A post author can create a private P2P discussion room whose random
+  password is embedded only in the post-linked announcement, and can go live with microphone streaming as a WebRTC
+  broadcast Radio Station / Podcast announced in the feed.
 - **Nostr Messenger tab** — a complete messenger UI on standard Nostr: NIP-02 kind-3 **contacts** (add by npub/hex,
   optional name, synced via kind-3 and cached locally) and NIP-04 **kind-4 encrypted DMs** (conversations, threads,
   unread badges, sent/sending/failed status, plus live-location map cards). Messages are encrypted between the two
@@ -135,27 +281,27 @@ API calls.
   actions are delivered straight into the call flow. A persistent foreground **CallListenerService** (ongoing
   notification, `START_STICKY`, boot receiver) keeps a hidden lightweight `?callListener=1` web listener subscribed to
   encrypted NIP-04 call invites even when the app is backgrounded or closed.
-- **Private WebRTC room invitations with generated strong passwords** — in any Messenger thread, **Invite to WebRTC
-  room** creates a password-protected room (or reuses the private room you are already hosting) with a generated
+- **Private Pub invitations with generated strong passwords** — in any Messenger thread, **Invite to the Pub**
+  creates a password-protected Private Pub (or reuses the Private Pub you are already hosting) with a generated
   24-character strong password (`crypto.getRandomValues`, 64-char unambiguous alphabet) and sends the invite as
   structured JSON inside a NIP-04 encrypted DM. The buyer clicks **Join private room** in the invitation card; their
   browser decrypts the host's private offer with the invite password and joins. The password never appears in plaintext
-  on relays. **Private rooms are invite-only and never shown in WebRTC rooms** — the P2P feed, `offers.list()` and
-  `offers.rooms()` expose public rooms only (hidden private rooms remain resolvable by their invitation room key).
-- **Public seller rooms under the store name** — sellers can publish a public room linked to their store from the store
-  page (`storeId` + `store-room` tags on the public kind-30069 offers, host name = store name). The room is listed in
-  the P2P feed and pinned on the store detail with a **Join public room** button, even for password-encrypted stores
-  (store ids are derived from pubkeys). Viewers join like any public room — no password.
-- **Public or private rooms** — private rooms encrypt offers, answers and renegotiation signals with
-  **AES-256-GCM** using a key derived from the room password via **PBKDF2-SHA-256** (210,000 iterations).
-  Private offers leak no title, mode, capabilities, host name or guest name, and private rooms are **not listed in
-  WebRTC rooms** (invite-only through Messenger or a known room key + password).
+  on relays. **Private Pubs are invite-only and never shown in Pubs Open Now** — the P2P feed, `offers.list()` and
+  `offers.rooms()` expose Public Pubs only (hidden Private Pubs remain resolvable by their invitation room key).
+- **Public seller Pubs under the store name** — sellers can open a Public Pub linked to their store from the store
+  page (`storeId` + `store-room` tags on the public kind-30069 offers, Pub Host name = store name). The Pub is listed in
+  Pubs Open Now and pinned on the store detail with an **Enter the Pub** button, even for password-encrypted stores
+  (store ids are derived from pubkeys). Viewers enter like any Public Pub — no password.
+- **Public Pubs or Private Pubs** — Private Pubs encrypt offers, answers and renegotiation signals with
+  **AES-256-GCM** using a key derived from the Pub password via **PBKDF2-SHA-256** (210,000 iterations).
+  Private offers leak no title, mode, capabilities, Pub Host name or guest name, and Private Pubs are **not listed in
+  Pubs Open Now** (invite-only through Messenger or a known room key + password).
 - **Nostr-native signaling** — every post is tagged with the app hashtag (default `#nostr-webrtc`, configurable) and a
   protocol marker, so all traffic is filtered through standard Nostr `#t` filters.
-- **Live "Open P2P rooms" feed** — public WebRTC rooms only (private rooms are hidden/invite-only): one card per public
-  room, grouping all of its open single-use offer slots (slot count, media/mode badges, expiry countdown, search and
-  filters). Joining a card picks an open slot and automatically retries another slot if someone else takes it first.
-  Public seller rooms appear here under the seller/store name; private seller/invite rooms never appear.
+- **Live "Pubs Open Now" feed** — public WebRTC Pubs only (Private Pubs are hidden/invite-only): one card per public
+  Pub, grouping all of its open single-use offer slots (slot count, media/mode badges, expiry countdown, search and
+  filters). Entering a Pub picks an open slot and automatically retries another slot if someone else takes it first.
+  Public seller Pubs appear here under the seller/store name; private seller/invite Pubs never appear.
 - **Share camera, microphone, screen — or just chat.** Remote audio, video and screen tiles, local previews and a
   chat panel that works across all peers.
 - **File sharing over the data channel** (`caps.data`):
@@ -181,7 +327,7 @@ API calls.
     short collision grace period (`collisionMs=400`) while rejecting the other with an ephemeral `answer-rejected`
     signal (repeated once), and the rejected guest immediately closes its losing peer connection, deletes its rejected
     answer, waits for the replacement offer and retries another open slot automatically.
-- **Three room modes**:
+- **Three Pub modes**:
   - **Send & receive (`duplex`)** — everyone shares; the host relays guest streams so all guests see/hear each other.
   - **Send only (`broadcast`)** — only the host sends media/chat; guests are receive-only.
   - **Receive & redistribute (`relay`)** — the host receives guest media and forwards it to the other guests; it can
@@ -196,7 +342,7 @@ API calls.
   - offers and answers carry **NIP-40 expirations** (150 s / 120 s by default) as a backstop if a tab disappears.
 - **Per-client Nostr identity** — each client generates its own nsec on first launch, stores it in `localStorage` and
   reuses it; importing an existing `nsec1…` (or 64-char hex) key is supported in Settings and via the API.
-- **`window.NostrWebRTC` API** — the UI is only a client of the same API: create rooms, join offers, share tracks,
+- **`window.NostrPub` API** — the UI is only a client of the same API (with `window.NostrHall` and `window.NostrWebRTC` aliases): open Pubs, enter offers, share tracks,
   chat, subscribe to events, import keys, change config.
 
 ## Quick start
@@ -228,15 +374,26 @@ work on `http://localhost` / `https://` (WebCrypto and media devices require a s
 |---------|--------|----------------|--------|-----------|
 | `30069` | Offer  | Parameterized replaceable (addressable), `d = offerId` | Host | Renewed every 45 s, deleted by host when consumed / on room close, NIP-40 expiry 150 s |
 | `1069`  | Answer | Regular, stored | Guest | Deleted by guest once connected / on leave or failure, NIP-40 expiry 120 s |
-| `20069` | Signal | Ephemeral (20000–29999), forwarded not stored | Host / Guest | Renegotiation offers and answers, idempotent via `renegId`, retried with fresh event ids |
+| `20069` | Signal | Ephemeral (20000–29999), forwarded not stored | Host / Guest / audio peers | P2P renegotiation offers/answers and (marker `nostr-audio-signal`, NIP-04 encrypted) audio WebRTC offer/answer + encrypted media-key exchange |
+| `30079` | Audio room metadata | Parameterized replaceable (addressable), `d = conversationId` | Post creator / host | Post link, title, speaking policy, moderator list, `authVersion`, optional PBKDF2-derived password public-key verifier, donation config, live flag; never contains a password |
+| `1075` | Audio control | Regular, stored | Listener / creator / moderators | Signed speak-request/cancel/grant/reject/revoke, moderator add/remove and participant-remove events; validated by role/reducer with replay and auth-version checks |
+| `20070` | Audio presence | Ephemeral (20000–29999), forwarded not stored | Audio participants | Ephemeral join/leave heartbeat + coarse health/load/max-children metrics for P2P audio tree assignment/failover |
+| `30080` | Donation config / request | Parameterized replaceable (addressable), `d = cfg_<postId>` or `donationId` | Post author / donor | Public post-linked Bitcoin donation configuration or request (`address`, `network`, integer `amountSats`, optional `txid` proof); confirmation status is derived only from chain verification |
 | `5`     | Delete | NIP-09 deletion request (author-signed only) | Author | `e` / `a` / `k` tags + `t <hashtag>` so feed subscriptions see removals |
 | `30070` | Store  | Parameterized replaceable (addressable), `d = storeId` (`store-<pubkey16>`) | Seller | Store payload (products with `category` + `createdAt`, fiat prices, BTC payment LNURL/address, optional GPS `location {lat,lng,label?}`). Plaintext JSON for public stores or AES-256-GCM envelope for private stores; replaced on save, deleted via kind 5 |
 | `30071` | Store image | Parameterized replaceable (addressable), `d = imageId` | Seller | One compressed image data URL per event (`{v,type,imageId,mime,dataUrl}`), encrypted when the store is private; fetched on demand by author + `#d`; unreferenced images deleted |
-| `30072` | Order / lock | Parameterized replaceable (addressable), `d = orderId` | Buyer | Buyer-authored order `{orderId, storeId, storePubkey, productId, status: 'locked'|'paid', buyerName, timestamps}` with `p storePubkey` and `a 30070:...`; buyer replaces to mark paid, deletes to cancel/remove |
+| `30072` | Order | Parameterized replaceable (addressable), `d = orderId` | Buyer | Buyer-authored order `{orderId, storeId, storePubkey, productId, status: 'locked'|'paid', buyerName, timestamps}` with `p storePubkey` and `a 30070:...`; status `locked` means in-cart (no exclusive reservation), buyer replaces to mark paid, deletes to remove |
 | `3`     | Contacts | Replaceable (NIP-02), one per author | Identity owner | Contact list `p` tags (optional petname in 4th element) tagged with the app hashtag; synced on startup and cached locally |
 | `4`     | Direct message | Regular, stored (NIP-04) | Sender | `p` recipient + app hashtag + `nostr-dm`; content is NIP-04 AES-256-CBC ciphertext (`?iv=`) decrypting to text, a `RoomInvite` JSON object (optionally `purpose: 'call'` + `media: 'audio'|'video'`), a `call-signal` (`declined`/`busy`/`cancelled`/`ended`) JSON object, an `escrow-request` JSON object, or a `live-location` update (`{sessionId,lat,lng,accuracy?,label?,active,updatedAt}`) |
-| `30073` | Escrow contract | Parameterized replaceable (addressable), `d = orderId` | Buyer & seller | Both parties publish the identical 2-of-2 P2WSH multisig terms under their own pubkey; active only when both signed events match exactly. Contains both Bitcoin escrow keys, escrow address/witness script, refund/payout addresses, fiat + sats amount, fee and network; newer replaces that author's proposal |
-| `1074` | Escrow action | Regular, stored (immutable) | Buyer or seller | Signed JSON transition: `funded`, `delivered`, `release-psbt`, `released`, `refund-psbt`, `refunded`, `cancelled`, `disputed`. Tags `nostr-escrow` + `nostr-escrow-action`, `order <orderId>`, `p` buyer/seller; clients fold validated actions over the co-signed contract |
+| `30073` | Escrow contract | Parameterized replaceable (addressable), `d = orderId` | Buyer, seller & arbitrator | v2 marketplace contract: identical 2-of-3 P2WSH multisig terms (`OP_2 <buyer> <seller> <arbitrator> OP_3 OP_CHECKMULTISIG`) signed by buyer, seller and independent arbitrator; includes keys, escrow address/witness script, payout/refund/arbitrator addresses, fiat + sats amount, miner fee, disclosed arbitrator fee, confirmation target, order terms hash and network. Active only when all required signed events match exactly. Legacy v1 2-of-2 contracts remain readable |
+| `1074` | Escrow action | Regular, stored (immutable) | Buyer, seller or arbitrator | Signed JSON transition: `funded`, `delivered`, `release-psbt`, `released`, `refund-psbt`, `refunded`, `cancelled`, `disputed`, `arbitration-accepted`, `arbitration-decision`. Tags `nostr-escrow` + `nostr-escrow-action`, `order <orderId>`, `p` participants; clients fold validated actions over the co-signed contract with strict role rules |
+| `30074` | Category | Parameterized replaceable (addressable), `d = categoryId` | Any publisher | Hierarchical category definition `{v:1,type:'market-category',category:{id,parentId,name,translations?,description?,icon?}}`; merged into the client category registry |
+| `30075` | Arbitrator profile | Parameterized replaceable, `d = arbitrator pubkey` | Arbitrator | Self-signed profile with Bitcoin pubkey, payout address, supported networks and transparent flat/percent fee policy |
+| `30076` | Arbitrator review | Regular, stored | Buyer/seller reviewer | Signed rating 1–5 per order with optional outcome/comment; never self-review |
+| `30077` | Social media chunk | Parameterized replaceable, `d = mediaId-pN` | Post author | Chunked image/audio data URL with MIME/size/total/sha256 metadata; reconstructed and hash-verified on fetch |
+| `30078` | Encrypted cart sync | Parameterized replaceable, `d = nostr-hall-cart-v2` | Identity owner | NIP-04 self-encrypted cart state for cross-device sync (relays see only ciphertext) |
+| `1` | Social note | Regular, stored | Any author | NIP-01 posts/replies/discussion/radio announcements; plaintext body compatible with other clients, metadata in tags (`title`, `media`, `music`, `room`, NIP-10 `e`/`p`) |
+| `5` | Delete | NIP-09 deletion request | Author | Also used to request deletion of superseded store versions/images when products are removed, deprecated or replaced |
 | `1984` | Report | Regular, stored (immutable, NIP-56) | Any non-owner reporter | Marketplace moderation report: `t hashtag` + `t nostr-hall-report`, `p seller`, `e storeEventId`, `a 30070:<seller>:<storeId>`, `report spam\|other`, `category spam\|unavailable\|seller_inactive\|other`, optional `product <productId>` and ≤500-char note. Clients aggregate unique reporters and hide reported stores/products; only the author can delete an event from relays |
 
 Every event carries `["t", "<hashtag>"]` and a marker tag (`webrtc-offer`, `webrtc-answer`, `webrtc-signal`,
@@ -279,12 +436,12 @@ Read the full specification with JSON examples in the app at **`#/api`** (source
 [`src/lib/protocol.ts`](src/lib/protocol.ts), [`src/lib/storeProtocol.ts`](src/lib/storeProtocol.ts) and
 [`src/lib/messengerProtocol.ts`](src/lib/messengerProtocol.ts)). The API & Protocol page documents every new kind, tag,
 payload, filter, encryption mode, invitation/public-room flow, fiat→BTC pricing helpers and the extended
-`window.NostrHall` (`window.NostrWebRTC`) methods, and its live console can call `fx.get()`, `stores.list()`,
+`window.NostrPub` (`window.NostrHall` / `window.NostrWebRTC`) methods, and its live console can call `fx.get()`, `stores.list()`,
 `stores.cart()`, `stores.products()`, `location.sharing()`, `escrow.records()` and `messenger` conversations directly.
 
-### Room modes
+### Pub modes
 
-| Mode | Guests can send | Host behavior |
+| Mode | Guests can send | Pub Host behavior |
 |------|-----------------|---------------|
 | `duplex` — Send & receive | Yes (if capabilities allow) | Shares own media, receives guest media and relays each guest's tracks to every other guest |
 | `broadcast` — Send only | No (no guest-send transceivers are offered) | Shares own media and chat; guest chat is ignored |
@@ -310,28 +467,28 @@ payload, filter, encryption mode, invitation/public-room flow, fiat→BTC pricin
   and total size, assembles a `Blob` and triggers the browser save. The host keeps a per-peer outgoing transfer and
   aborts it if the guest cancels, disconnects, or the file stops being effectively shared.
 
-## JavaScript API (`window.NostrHall` / `window.NostrWebRTC`)
+## JavaScript API (`window.NostrPub` / `window.NostrHall` / `window.NostrWebRTC`)
 
 ```js
 // Host
-const room = await NostrWebRTC.room.create({
+const pub = await NostrPub.room.create({
   title: 'Standup', mode: 'duplex', caps: { audio: true, video: true },
   isPrivate: false, poolSize: 3, hostName: 'Alice',
 })
-await room.share('cam')
-room.on('chat', (m) => console.log(m.from, m.text))
+await pub.share('cam')
+pub.on('chat', (m) => console.log(m.from, m.text))
 
 // Host file system (stored in localStorage)
-const docs = room.createFolder(null, 'Documents')
-const { accepted } = await room.addFiles([new File(['hello'], 'notes.txt', { type: 'text/plain' })], docs.id)
-room.renameNode(accepted[0].id, 'notes-v1.txt')
-room.setNodeShared(docs.id, false)          // hide folder + subtree from guests
-room.setNodeShared(docs.id, true)           // share again
+const docs = pub.createFolder(null, 'Documents')
+const { accepted } = await pub.addFiles([new File(['hello'], 'notes.txt', { type: 'text/plain' })], docs.id)
+pub.renameNode(accepted[0].id, 'notes-v1.txt')
+pub.setNodeShared(docs.id, false)          // hide folder + subtree from guests
+pub.setNodeShared(docs.id, true)           // share again
 // room.moveNode / room.deleteNode / room.setAllShared / snapshot().filesystem
 
 // Guest — offers.rooms() groups public rooms (private rooms are invite-only and hidden)
-const room = NostrWebRTC.offers.rooms().find((r) => !r.isMine)
-const session = await NostrWebRTC.joinRoom(room.key, {
+const openPub = NostrPub.offers.rooms().find((r) => !r.isMine)
+const session = await NostrPub.joinRoom(openPub.key, {
   name: 'Bob', tracks: { mic: true, cam: true, screen: false },
 })
 // offers.list() exposes every public slot; join(offerId, options) joins one specific public slot.
@@ -343,9 +500,9 @@ if (file) session.requestFile(file.id)       // host streams it -> browser downl
 // session.cancelDownload()
 
 // Stores, BTC pricing & Cart
-const saved = await NostrWebRTC.stores.save({
+const saved = await NostrPub.stores.save({
   payload: {
-    v: 1, type: 'store', storeId: 'store-' + NostrWebRTC.identity.getPublicKey().slice(0, 16),
+    v: 1, type: 'store', storeId: 'store-' + NostrPub.identity.getPublicKey().slice(0, 16),
     name: 'Alice Gadgets', description: 'Paid in BTC',
     payment: { method: 'lnurl', value: 'alice@wallet.example' }, // or { method: 'btc', value: 'bc1q…' }
     defaultCurrency: 'EUR',
@@ -357,62 +514,97 @@ const saved = await NostrWebRTC.stores.save({
   images: {}, isPrivate: false, password: '', publishedImageIds: [],
 })
 // Product catalog across all stores: search, categories, recent or nearest sorting
-const nearest = NostrWebRTC.stores.products({ query: 'hub', category: 'Electronics', sort: 'distance', lat: 52.52, lng: 13.405 })
-console.log(nearest[0]?.distanceKm, NostrWebRTC.stores.categories())
-const fx = NostrWebRTC.fx.convert(49.9, 'EUR')          // { btc, sats, fiatLabel, btcLabel, satsLabel }
+const nearest = NostrPub.stores.products({ query: 'hub', category: 'Electronics', sort: 'distance', lat: 52.52, lng: 13.405 })
+console.log(nearest[0]?.distanceKm, NostrPub.stores.categories())
+const fx = NostrPub.fx.convert(49.9, 'EUR')          // { btc, sats, fiatLabel, btcLabel, satsLabel }
 
 // Community reports & moderation (NIP-56 kind 1984)
-await NostrWebRTC.reports.submit(saved.address, { category: 'spam', note: 'Duplicate spam store' })
-await NostrWebRTC.reports.submit(saved.address, { productId: 'prd-1', category: 'unavailable', note: 'Sold out' })
-await NostrWebRTC.reports.submit(saved.address, { category: 'seller_inactive', note: 'Seller never updates' })
-console.log(NostrWebRTC.reports.config())               // { reportThreshold: 2, staleDays: 30 }
-console.log(NostrWebRTC.reports.isStoreHidden(saved.address), NostrWebRTC.reports.hiddenStores())
-const order = await NostrWebRTC.stores.lock(saved.address, 'prd-1', 'Bob')  // status 'locked'
-await NostrWebRTC.stores.setOrderStatus(order.orderId, 'paid')              // buyer marks paid after sending BTC
-NostrWebRTC.stores.cart()                                                   // locked + paid items with payment details
-await NostrWebRTC.stores.removeOrder(order.orderId)                         // cancel lock / clear completed order
+await NostrPub.reports.submit(saved.address, { category: 'spam', note: 'Duplicate spam store' })
+await NostrPub.reports.submit(saved.address, { productId: 'prd-1', category: 'unavailable', note: 'Sold out' })
+await NostrPub.reports.submit(saved.address, { category: 'seller_inactive', note: 'Seller never updates' })
+console.log(NostrPub.reports.config())               // { reportThreshold: 2, staleDays: 30 }
+console.log(NostrPub.reports.isStoreHidden(saved.address), NostrPub.reports.hiddenStores())
+const order = await NostrPub.stores.lock(saved.address, 'prd-1', 'Bob')  // status 'locked'
+await NostrPub.stores.setOrderStatus(order.orderId, 'paid')              // buyer marks paid after sending BTC
+NostrPub.stores.cart()                                                   // locked + paid items with payment details
+await NostrPub.stores.removeOrder(order.orderId)                         // cancel lock / clear completed order
 
-// Messenger, contacts & room invitations
-await NostrWebRTC.messenger.addContact('npub1…', 'Bob Buyer')              // kind 3 contact list
-await NostrWebRTC.messenger.sendMessage('npub1…', 'Your order is ready')    // NIP-04 kind 4 DM
-const { invite } = await NostrWebRTC.messenger.inviteToRoom('npub1…', { title: 'Order handoff', poolSize: 2 })
+// Messenger, your mates & Private Pub invitations
+await NostrPub.messenger.addContact('npub1…', 'Bob Buyer')              // kind 3 contact list
+await NostrPub.messenger.sendMessage('npub1…', 'Your order is ready')    // NIP-04 kind 4 DM
+const { invite } = await NostrPub.messenger.inviteToRoom('npub1…', { title: 'Order handoff', poolSize: 2 })
 // invite contains a generated 24-char strong password; sent encrypted inside the DM.
-// Buyer: await NostrWebRTC.messenger.acceptInvite(invite) joins the private room.
+// Mate: await NostrPub.messenger.acceptInvite(invite) enters the Private Pub.
 
 // Live location sharing in Messenger chat (both peers can share at once):
-const loc = await NostrWebRTC.location.start('npub1…', { label: 'Delivery' }) // watchPosition -> encrypted DMs
-await NostrWebRTC.location.stop('npub1…')
-await NostrWebRTC.messenger.sendLocation('npub1…', { sessionId: 'loc-van1234', lat: 52.52, lng: 13.405, accuracy: 12 })
-await NostrWebRTC.messenger.stopLocation('npub1…', 'loc-van1234')
+const loc = await NostrPub.location.start('npub1…', { label: 'Delivery' }) // watchPosition -> encrypted DMs
+await NostrPub.location.stop('npub1…')
+await NostrPub.messenger.sendLocation('npub1…', { sessionId: 'loc-van1234', lat: 52.52, lng: 13.405, accuracy: 12 })
+await NostrPub.messenger.stopLocation('npub1…', 'loc-van1234')
 
 // Call mode: call a Nostr contact with a generated strong password sent via encrypted DM
-const call = await NostrWebRTC.calls.start('npub1…', { media: 'video' })   // 'video' | 'audio'
+const call = await NostrPub.calls.start('npub1…', { media: 'video' })   // 'video' | 'audio'
 // The online contact's incoming call screen opens automatically; on the recipient page:
-//   const callSession = await NostrWebRTC.calls.accept()   // joins the hidden private room
-//   await NostrWebRTC.calls.decline()                      // sends encrypted declined signal
-// Caller/recipient hang up: await NostrWebRTC.calls.hangup()
+//   const callSession = await NostrPub.calls.accept()   // joins the hidden private room
+//   await NostrPub.calls.decline()                      // sends encrypted declined signal
+// Caller/recipient hang up: await NostrPub.calls.hangup()
 console.log(call.phase, call.direction, call.invite?.purpose) // 'outgoing', 'outgoing', 'call'
 
-// Self escrow payments: 2-of-2 Bitcoin multisig coordinated over Nostr
-const orderId = order.orderId
-await NostrWebRTC.escrow.request(orderId, { refundAddress: NostrWebRTC.escrow.wallet().address })
-await NostrWebRTC.escrow.accept(orderId, { payoutAddress: 'bc1q…seller payout…' })  // seller publishes kind 30073
-await NostrWebRTC.escrow.sign(orderId)                                               // buyer co-signs identical terms
-await NostrWebRTC.escrow.confirmFunding(orderId)       // verifies esplora UTXO at escrow address, publishes funded
-await NostrWebRTC.escrow.markDelivered(orderId)         // seller marks delivered
-await NostrWebRTC.escrow.createRelease(orderId)         // buyer signs release PSBT paying seller
-await NostrWebRTC.escrow.finalizeRelease(orderId)       // seller co-signs, broadcasts, publishes released
-// Refund: await NostrWebRTC.escrow.requestRefund(orderId); await NostrWebRTC.escrow.finalizeRefund(orderId)
+// Marketplace 2-of-3 checkout: cart -> immutable per-seller order snapshots
+await NostrPub.cart.add({ storeAddress: saved.address, productId: 'prd-api', quantity: 2 })
+const totals = NostrPub.cart.totals()               // integer minor units + integer sats
+const { orders } = await NostrPub.orders.checkout({
+  buyerName: 'Buyer', shipping: null, arbitrator: profile, network: 'testnet',
+  confirmationTarget: 1, minerFeeSats: 1000,
+})
+const orderId = orders[0].orderId
+// Seller accepts the order -> kind-30073 v2 2-of-3 contract; buyer + arbitrator co-sign:
+await NostrPub.escrow.acceptOrder(orderId, { payoutAddress: 'tb1q…seller payout…' })
+await NostrPub.escrow.sign(orderId)
+await NostrPub.escrow.verifyDeposit(orderId)         // read-only chain verification (confirmations)
+await NostrPub.escrow.confirmFunding(orderId)        // chain-verified, publishes funded
+await NostrPub.escrow.markDelivered(orderId)         // seller marks delivered
+await NostrPub.escrow.createRelease(orderId)         // buyer signs release PSBT
+await NostrPub.escrow.finalizeRelease(orderId)       // second participant co-signs/broadcasts
+// Dispute: await NostrPub.disputes.open(orderId, 'damaged', 'private details')
+// Arbitrator: await NostrPub.disputes.accept(orderId); await NostrPub.disputes.decide(orderId, 'refund')
+console.log(totals.totalSats, orderId)
 
-// Seller public room under the store name (viewers join with stores.joinPublicRoom(address, options))
-const publicRoom = await NostrWebRTC.stores.publishPublicRoom(saved.address, { title: 'Alice Gadgets · Live' })
+// Social: kind-1 post + reply + image/music upload + post-linked discussion/radio
+const post = await NostrPub.social.publish({ title: 'Hello', body: 'Nostr post', images: [] })
+await NostrPub.social.reply(post.eventId, { body: 'A reply' })
+console.log(NostrPub.social.rootPosts().length, NostrPub.social.radioStations())
+
+// Seller Public Pub under the store name (viewers enter with stores.joinPublicRoom(address, options))
+const publicRoom = await NostrPub.stores.publishPublicRoom(saved.address, { title: 'Alice Gadgets · Live' })
 ```
 
 Also available: `identity.getPublicKey() / getNpub() / exportNsec() / importKey(key)`,
 `config.get() / set(patch)`, `offers.list() / rooms() / subscribe(cb) / refresh()`, `joinRoom(roomKey, options)`,
 `join(offerId, options)`, `room.current()`, `session.current()`, `logs.list()`, `fx.get() / refresh() / convert()`,
 `stores.list() / get() / payload() / unlock() / save() / remove() / products(options?) / categories(query?) /
-orders() / cart() / lock() / setOrderStatus() / removeOrder() / publicRoom() / publishPublicRoom() / joinPublicRoom()`,
+categoryTree() / categoryFacets(query?) / deprecatedProducts(address) / legacyProducts(address) / pruneDeprecated(address) /
+setProductStatus(address, productId, status) / orders() / cart() / lock() / setOrderStatus() / removeOrder() / publicRoom() /
+publishPublicRoom() / joinPublicRoom()`,
+`cart.items() / count() / add() / setQuantity() / remove() / clear() / totals() / validate() / syncNow() / loadRemote()`,
+`orders.list() / buyer() / seller() / get() / checkout() / markShipped() / publishUpdate() / buildSnapshot() / normalizeSnapshot()`,
+`payments.list() / get() / refresh() / pollAll() / register()`,
+`arbitrators.list() / get() / refresh() / fetchProfile() / publishProfile() / submitReview() / reputation() / feeFor()`,
+`disputes.list() / get() / forOrder() / open() / evidence() / message() / accept() / decide()`,
+`social.posts() / rootPosts() / replies() / announcements() / radioStations() / discussionFor() / publish() / reply() /
+fetchMedia() / publishDiscussion() / publishRadio() / endRadio() / refresh()`,
+`donations.list() / forPost(postId) / summary(postId) / config(postId) / setConfig(postId, options) / create(input) /
+attachPayment(donationId, txid) / verify(donationId) / recentConfirmed(limit?) / refresh()`,
+`audio.rooms() / liveRooms() / room(id) / roomsForPost(postId, includeEnded?) / createRoom(input) /
+updateRoom(id, patch) / endRoom(id) / join(id, options?) / leave() / current() / requestToSpeak(password?) /
+cancelSpeakRequest() / approveSpeak(requestId) / rejectSpeak(requestId, reason?) / revokeSpeaker(pubkey, reason?) /
+removeParticipant(pubkey, reason?) / addModerator(pubkey) / removeModerator(pubkey) / enableMicrophone() /
+disableMicrophone() / pushToTalkStart() / pushToTalkStop() / enableVoiceDetection() / disableVoiceDetection() /
+enableCamera() / disableCamera() / enableScreenShare() / disableScreenShare()`
+(the audio snapshot includes `recording` active announced state, `canRecord`, `cameraEnabled`/`cameraError`,
+`screenSharing`/`screenError`, and participant `levelDb`/`micEnabled`/`transmitting`/`cameraEnabled`/`screenSharing`/
+`connection`; recording starts/stops through the optional `ConversationRecorder` UI capability),
+`moderation.bannedWords() / bannedWordsByLanguage() / scanText() / scanProduct() / scanProducts()`,
 `messenger.contacts() / addContact() / removeContact() / conversations() / messages() / sendMessage() / sendInvite() /
 inviteToRoom() / acceptInvite() / generatePassword() / sendLocation() / stopLocation()`,
 `location.start(peer, options?) / stop(peer) / sharing()`, `reports.list() / categories() / config() /
@@ -424,8 +616,8 @@ request(orderId, options?) / accept(orderId, options?) / sign(orderId) / confirm
 createRelease(orderId) / finalizeRelease(orderId) / requestRefund(orderId) / finalizeRefund(orderId) /
 cancel(orderId, reason?) / dispute(orderId, reason?)`, and app events via `on(event, cb)` (including `'call'` with a
 call snapshot or null).
-`offers.list()` / `offers.rooms()` list public rooms only;
-private rooms are hidden and joined through an invitation (`acceptInvite`) or `joinRoom(privateRoomKey, { password })`.
+`offers.list()` / `offers.rooms()` list Public Pubs only;
+Private Pubs are hidden and entered through an invitation (`acceptInvite`) or `joinRoom(privateRoomKey, { password })`.
 Room handles expose `addFiles / createFolder / renameNode / moveNode / deleteNode / setNodeShared / setAllShared`;
 session handles expose `requestFile(fileId) / cancelDownload()`. `identity`, `relays` and `hashtag` are locked while
 a room or session is active. See the
@@ -525,11 +717,17 @@ The Android project lives in [`android/`](android/) (pure Android framework Java
   self-custodial escrow — are identical to the web app. Web and Android must always stay in feature parity: after any
   web change, run `npm run android:apk` to rebuild the signed release APK with the updated bundled web app (see
   [`AGENTS.md`](AGENTS.md)).
+- **Update-aware APK download:** in a normal browser the **Download Android APK** / **APK** / footer buttons and docs
+  links always point to the version-pinned release asset. Inside the Android app (detected via
+  `window.NostrHallAndroid`), those download actions stay hidden unless the latest GitHub Release version
+  (`/releases/latest`) is newer than the installed app's `versionName` (`getDeviceInfo().appVersion`); when a newer
+  version exists they link directly to that newest APK asset. Offline or failed update checks keep the buttons hidden
+  inside the Android app.
 - **Native bridges:** runtime permissions for geolocation, camera and microphone (`PermissionRequest` grants only the
   app origin); `onShowFileChooser` for product/host file uploads; `DownloadListener` + `window.NostrHallAndroid`
   chunked download bridge (`beginDownload / appendDownloadChunk / finishDownload / abortDownload / getDeviceInfo`)
   used automatically by `triggerBrowserDownload()` for guest file downloads; external links open in the system
-  browser; hardware Back navigates WebView history; dark system bars, and the adaptive Nostr Hall emblem icon +
+  browser; hardware Back navigates WebView history; dark system bars, and the adaptive Nostr Pub emblem icon +
   branded splash screen (shared with the web favicon and top-bar mark).
 - **Incoming call alerts:** `showIncomingCall(callId, callerName, media)` / `cancelIncomingCall(callId)` bridge calls
   from the call watcher drive a high-importance `nostr_hall_calls` notification with **Decline** / **Accept** action
@@ -544,7 +742,7 @@ The Android project lives in [`android/`](android/) (pure Android framework Java
   call invites to `showIncomingCall`, sends `busy` to a second caller, cancels on caller hangup/timeout, and syncs
   identity/relay/hashtag storage edits. `main.ts` calls `NostrHallAndroid.startCallListenerService()` after app init;
   `BootReceiver` restarts it after reboot when previously enabled. Permissions: `FOREGROUND_SERVICE`,
-  `FOREGROUND_SERVICE_DATA_SYNC`, `RECEIVE_BOOT_COMPLETED`. For aggressive OEM battery savers, exempt Nostr Hall from
+  `FOREGROUND_SERVICE_DATA_SYNC`, `RECEIVE_BOOT_COMPLETED`. For aggressive OEM battery savers, exempt Nostr Pub from
   battery optimization so the service stays alive.
 - **Build & publish:**
   ```bash
@@ -583,6 +781,23 @@ The Android project lives in [`android/`](android/) (pure Android framework Java
   derivation, PSBT creation/tamper rejection/co-signing/finalization for release and refund, Esplora UTXO/broadcast
   adapters, escrow request/contract/action validation, co-sign term matching and the deterministic escrow state reducer
   (accepted → funded → delivered → releasing → released, refunds, cancellation, disputes, invalid actors/transitions).
+  New audio suites (`audio.test.ts`) cover PBKDF2/secp256k1 speaking-password proofs, room/control/presence/signal
+  validation, request-to-speak lifecycle/authorization/revocation/replay/authVersion rotation, recording policy and
+  recording-start/stop authorization/state, balanced multi-hop tree planning/capacity/failover, AES-GCM packet
+  encryption/forwarding/replay-window handling, adaptive VAD hysteresis, and active-speaker RMS smoothing/attack/release/
+  silence/simultaneous speakers plus recording MIME/MP4-ftyp helpers. `video-donation.test.ts` covers encrypted
+  version-2 camera/screen chunk packets (pack/parse/forward/decrypt, wrong key/tamper/chunk bounds), video dedupe windows,
+  camera/screen error mapping, presence camera/screen flags, and the donation LNURL-pay helper (mock invoice/comment/range/
+  unreachable wallet/invalid invoice, deep-link parsing and matching portfolio wallet constants).
+  Dating suites (`dating-zk.test.ts`, `dating.test.ts`) cover the real secp256k1 ZK 18+ range proof generation/tamper/
+  underage checks, issuer credentials/trust/expiry, event templates/parsers/markers, card field/photo visibility,
+  report/appeal/evidence validation, filters/interest modes/geo compatibility, directory/AES-GCM/NIP-44 self-state/
+  match-key isolation/rotation/blob integrity, image magic-byte validation/coarse geo, governance root validation/
+  moderator timestamps/demotion and the moderation reducer (warnings, suspension expiry, restrictions, permanent
+  removal, appeals reviewer/upheld/modified/overturned rules, append-only audit).
+  Donation/profile/notification suites (`donation.test.ts`, `notifications-profile.test.ts`) cover kind-30080 validation,
+  chain-verified pending/detected/confirming/confirmed/failed/expired states, confirmed-only post totals, tampered-event
+  rejection, kind-0 profile sanitization and local notification deduplication/read state.
 - **E2E tests** (`tests/e2e`, Playwright + `/usr/bin/google-chrome` with fake media devices):
   - `smoke.spec.ts` — public duplex room: feed listing, join, two-way media, chat, cleanup, room close.
   - `rooms.spec.ts` — multi-guest redistribution with track toggles and chat forwarding; private room hidden from
@@ -601,7 +816,7 @@ The Android project lives in [`android/`](android/) (pure Android framework Java
     concurrent guests, private data-only room file sharing + chat (guest joins via a Nostr invitation because private
     rooms stay hidden from WebRTC rooms), mid-transfer cancel, and the file-system API.
   - `store.spec.ts` — public store publishing with two products, compressed image upload (`kind 30071`), store/image
-    relay verification, buyer browsing/locking (kind 30072), seller orders view, Cart locked → paid → removed flow with
+    relay verification, buyer browsing/adding to cart (kind 30072), seller orders view, Cart in-cart → paid → removed flow with
     BTC/sats conversion and payment details, message-seller link; password-encrypted store hiding all metadata and
     image data, wrong-password rejection and unlock/decrypt/image/cart flow; and owner editing of store fields plus
     multiple products (`Edit store`, focused `Edit product`, `Add product`, relayed-image hydration after reload)
@@ -618,7 +833,7 @@ The Android project lives in [`android/`](android/) (pure Android framework Java
     (`showIncomingCall` / `cancelIncomingCall` / `__nostrHallNativeCallAction` accept & decline flows), and the
     headless `?callListener=1` background listener mode (rings on incoming invite, cancels on caller hangup, normal app
     calls `startCallListenerService`).
-  - `hall.spec.ts` — Nostr Hall main page cards/links to every tab, brand + P2P rename, store editor OpenStreetMap
+  - `hall.spec.ts` — Nostr Pub main page cards/links to every tab, brand + P2P rename, store editor OpenStreetMap
     map-click picker and GPS location relay/store verification, cross-store product catalog search/categories/recent &
     distance sorting with persisted reference location and store navigation, and live location sharing in Messenger
     both ways in real time (geolocation watcher updates, simultaneous shares, stop cards, encrypted DMs, API location
@@ -632,6 +847,28 @@ The Android project lives in [`android/`](android/) (pure Android framework Java
     seller contract proposal + buyer co-sign of identical kind-30073 terms, UTXO funding verification, seller delivered,
     buyer-signed release PSBT, seller co-sign/finalize/broadcast, encrypted/real action events, automatic Cart Paid move
     with tx proof, and the API refund path (refund PSBT → counterparty-only co-sign/broadcast → refunded UI).
+  - `redesign-social-audio.spec.ts` — redesigned post discussion + on-chain verified Bitcoin donation flow/filter;
+    audio listener join with mic off, encrypted media-key exchange, limited-connection P2P tree, wrong/valid speaking
+    password proof, unauthorized approval rejection, moderator approval, explicit mic capture, push-to-talk transmission
+    across multi-hop relay to all peers, VAD toggle, speaker revocation, policy/password removal + authVersion rotation,
+    clean leave/end; automatic relay-parent failover with resumed encrypted audio forwarding; live participant view
+    role/mic/connection/active-speaker states; recording consent/indicator, real MP4 preview/download/share/delete,
+    local history and `ffprobe` container/codec/resolution/fps/duration/sync verification.
+  - `dating.spec.ts` — Dating UI profile creation + photo upload, encrypted relay payload checks, discovery/search card
+    detail modal, likes from Likes tab, mutual match with deterministic match ID and matches-only encrypted photo
+    decrypt, UI text message + image attachment, key rotation, non-participant denial, unmatch, block, mobile
+    no-overflow; sealed report with selected message + screenshot evidence, moderator dashboard evidence viewer,
+    sealed internal note, temporary suspension with enforcement banner/profile block, UI appeal submitted/sealed,
+    different-moderator appeal overturn preserving original audit, immediate moderator demotion after governance
+    update with API denial, repeat warning/restriction/permanent removal, audit trail and public-vs-sealed checks.
+  - `developers-docs.spec.ts` — Developer Documentation route/nav/footer, Settings/About link, sidebar/TOC navigation,
+    search results, code syntax highlighting/copy, diagrams, all manual sections and responsive mobile layout.
+  - `donation.spec.ts` — Buy me a beer buttons (topbar/home/footer), emotional developer/project story with portfolio
+    links, portfolio Lightning address + Bitcoin Silent Payments QR, mocked LNURL-pay presets/custom amount/comment/
+    invoice QR/copy/open-wallet, deep links, unreachable wallet error and mobile layout.
+  - `video-screenshare.spec.ts` — camera gating for listeners, host local camera preview, encrypted camera frames to
+    guest with decrypted tiles and participant badges, granted speaker camera exchange, host screen share with live
+    frame updates, recording while video is active, camera/screen stop and speaker revocation stopping video.
   - `marketplace-api.spec.ts` — programmatic `window.NostrWebRTC` coverage for `fx`, `stores.save/lock/cart/
     setOrderStatus/removeOrder/remove/unlock`, encrypted store rejection, `messenger.addContact/sendMessage/messages/
     inviteToRoom/acceptInvite/generatePassword`, and cleanup via the API.
@@ -657,9 +894,16 @@ local `npm run dev` server on `5173` or silently reuses another app on the same 
 ```
 src/
   App.vue                    shell: top bar, hash routing (#/, #/p2p, #/stores, #/products, #/messenger, #/cart,
-                             #/api), modals, footer; Nostr Hall branding
+                             #/api), modals, footer; Nostr Pub branding
   components/
     HomeView.vue             main page: cards/links to every tab, live stats, recent products, live P2P rooms, stores
+    DatingView.vue           Dating shell: Discover/Likes/Matches/Messages/My Profile/Settings/Moderation tabs, profile
+                             detail modal, preferences/blocked/reports/appeals/trust config, chat + attachments
+    DatingProfileEditor.vue  private profile form with field visibility, ZK age proof, optional issuer credential,
+                             coarse geolocation, encrypted photo manager (upload/main/reorder/visibility/delete)
+    DatingModerationPanel.vue protected moderator dashboard: case filters/detail, evidence viewer, sealed notes,
+                             decisions (warning/suspend/remove/restrict), appeals claim/review, governance, audit log
+    DatingReportModal.vue    report categories/description/selected messages/screenshot evidence/review/confirm
     ReportModal.vue          report store/product modal: 4 categories, optional note, threshold/stale rules explanation
     ProductsView.vue         cross-store product catalog: search, category chips, recent/distance sort, reference
                              location + geolocation, product cards with distance/OSM location, View store / More
@@ -671,7 +915,7 @@ src/
     StoreEditorModal.vue     publish/edit store: OSM map picker / Nominatim search / geolocation / lat-lng fields,
                              BTC payment method, fiat prices, products with categories, compressed images, store
                              password encryption
-    CartView.vue             locked + paid products, payment details, mark paid, cancel/remove, message seller
+    CartView.vue             in-cart + paid products, payment details, mark paid, remove, message seller
     MessengerView.vue        contacts, conversations, NIP-04 DM threads, live-location map cards + share/stop button
                              (both peers), audio/video call buttons, invite modal (generated strong password),
                              invitation cards with join action
@@ -692,25 +936,64 @@ src/
     CodeBlock.vue, BaseModal.vue, Toasts.vue
   lib/
     protocol.ts              room kinds, templates, parsers, filters, validation (incl. optional offer storeId)
-    storeProtocol.ts         store/image/order kinds 30070/30071/30072 payloads (category, createdAt, location),
-                             templates, parsers, validation
-    storeService.ts          store + order feed, image cache/fetch, drafts, private unlock, catalog(), cart
-                             enrichment
-    catalog.ts               category normalization/suggestions, cross-store catalog build/search/sort/counts
+    storeProtocol.ts         store/image/order kinds 30070/30071/30072 payloads, product versions/variants/availability,
+                             categoryIds, deprecated filtering, templates/parsers/validation
+    storeService.ts          store + order feed, image cache/fetch, drafts, private unlock, product version bump,
+                             deprecation/pruning + NIP-09, local-only moderation shadow stores, catalog(), cart enrichment
+    categories.ts            hierarchical category registry, stable IDs, translations, depth/cycle validation, kind-30074
+    moderation.ts            multilingual banned-word scanner (crime/drugs/weapons/prostitution/contraband)
+    catalog.ts               category-aware cross-store catalog build/search/hierarchy filtering/facets/deprecated filter
+    cart.ts                  pure cart model, integer-safe totals, seller grouping, live validation, buy grouping
+    cartService.ts           persistent local cart + NIP-04 self-encrypted kind-30078 cross-device sync
+    orderProtocol.ts         immutable order snapshot v2, canonical terms hash, payment/order states + timeline events
+    orderService.ts          multi-seller checkout, encrypted order snapshot/update DMs, buyer/seller dashboards
+    bitcoinProvider.ts       modular Esplora providers, multi-provider cross-check, output/tx validation, broadcast failover
+    paymentTracker.ts        real-time payment states, confirmations, reorg/outage/stale handling, persistence
+    arbitratorProtocol.ts    kind-30075 profiles, fee policies/BigInt fee calc, kind-30076 reviews + reputation
+    arbitratorService.ts     arbitrator discovery/profile publication/reviews subscription
+    disputeProtocol.ts       encrypted dispute message/evidence/attachment protocol + actor validation
+    disputeService.ts        dispute lifecycle, encrypted evidence DMs, arbitration accept/decide coordination
+    socialProtocol.ts        kind-1 posts/replies, kind-30077 chunked image/audio, discussion/radio announcements
+    socialService.ts         social feed subscription/signature verification, media upload/fetch + sha256 verify
+    profileService.ts        cached validated kind-0 profile names/avatars with fallback
+    audioProtocol.ts         audio metadata/control/presence/signal validation, PBKDF2 speaking proofs + permission reducer
+    audioTopology.ts         deterministic balanced multi-hop audio tree planner, capacity/failover validation
+    audioPackets.ts          AES-256-GCM PCM packet format, authenticated header, forwarding TTL, replay window
+    videoFrames.ts           v2 encrypted JPEG chunk packet format for camera/screen sharing, TTL forwarding + dedupe
+    videoMedia.ts            camera getUserMedia / screen getDisplayMedia capture → canvas JPEG frame pipeline
+    donate.ts                portfolio-compatible Lightning LNURL-pay helper/constants + Bitcoin SP config
+    audioMedia.ts            AudioWorklet/ScriptProcessor capture pipeline + jitter-buffer playback
+    vad.ts                   adaptive noise-floor voice activity detection with attack/hangover hysteresis
+    audioActivity.ts         RMS/dBFS active-speaker tracker (smoothing, attack/release, simultaneous speakers)
+    audioRoomSession.ts      joined audio session: permissions, moderation, PTT/VAD, P2P tree, encrypted relay, PCM tap
+    audioService.ts          post audio room metadata service + active session lifecycle
+    recording.ts             optional local conversation recorder: PCM mix graph, canvas composition, MP4 export,
+                             ISO-BMFF ftyp validation, IndexedDB local history, preview/download/share/delete helpers
+    donationProtocol.ts      kind-30080 donation config/request builders/parsers/validation
+    donationService.ts       donation feed, immutable request terms, chain verification states/totals
+    notifications.ts / notificationWatchers.ts  in-app notification store + service watchers
     geo.ts                   WGS84 normalization, haversine distance/formatting, coordinates, saved user location
-    fx.ts                    EUR/USD/GBP/CHF → BTC rates (live + fallback), formatting, payment URIs
+    fx.ts                    EUR/USD/GBP/CHF → BTC rates (live + fallback), integer minor/sats helpers, formatting, URIs
     images.ts                client-side image compression for store product photos
-    escrowBitcoin.ts         2-of-2 P2WSH multisig derivation, deterministic escrow keys/wallets, PSBT build/inspect/
-                             co-sign/finalize, Esplora UTXO + broadcast client
-    escrowProtocol.ts        kinds 30073/1074 escrow contract/action payloads, DM escrow-request codec, state reducer
-    escrowService.ts         relay subscription/indexing, request/accept/sign/funding/delivery/release/refund/cancel/
-                             dispute workflows, chain verification/broadcast, automatic order-paid sync
+    escrowBitcoin.ts         2-of-3 (and legacy 2-of-2) P2WSH multisig derivation/descriptors, deterministic keys/wallets,
+                             BIP174 PSBT create/inspect/verify/co-sign/finalize, fee/UTXO/funding helpers, Esplora helpers
+    escrowProtocol.ts        kinds 30073 v1/v2 + 1074 contracts/actions, DM escrow-request codec, deterministic reducer
+    escrowService.ts         2-of-3 contract co-signing, chain-verified funding, delivery/release/refund/cancel/dispute/
+                             arbitration workflows, payment tracker integration, automatic funding confirmation
     messengerProtocol.ts     kind-3 contacts, kind-4 DM templates, strong passwords, RoomInvite + CallSignal +
                              LiveLocationShare codecs
     messengerService.ts      DM/contact subscriptions, NIP-04 encrypt/decrypt, unread/read state, invites + call signals
                              + escrow-request DMs + live-location cards
     hostRoom.ts / guestSession.ts  WebRTC rooms/sessions incl. chat + chat-location real-time map updates
     liveLocation.ts          geolocation watchPosition manager, throttled live-location DM updates, stop handling
+    datingProtocol.ts        Dating kinds/tags/markers, card/private state/report/appeal/governance/action/letters
+                             payloads, validators, templates/parsers, filters and explainable compatibility
+    datingCrypto.ts          AES-256-GCM JSON/blob/AAD helpers, directory/self NIP-44 envelopes, match id/key epochs/box
+    datingZk.ts              real secp256k1 Pedersen+Chaum-Pedersen 18+ ZK range proof + optional issuer credentials
+    datingMedia.ts           image magic-byte/type/size validation, canvas metadata-stripping re-encode, coarse geo
+    datingGovernance.ts      roots/moderator timestamps/role validation, report/appeal/action reducer and enforcement
+    datingService.ts         event subscriptions/self-state/profile/photo/discovery/likes/matches/messages/block/
+                             report/evidence/appeals/moderation/governance/notifications service
     reportProtocol.ts        NIP-56 kind-1984 report templates/parsers, categories, hide rules, staleness helpers
     reportService.ts         report feed subscription/aggregation, report submission, per-store/product hidden rules
     crypto.ts                PBKDF2 + AES-256-GCM envelope helpers
@@ -741,15 +1024,15 @@ tests/unit, tests/e2e        Vitest + Playwright suites
 ## Notes & limitations
 
 - One active hosted room **or** guest session per tab (enforced by the UI and the API).
-- The host must stay online: it is the room's signaling server and, in `duplex`/`relay` modes, the media relay.
+- The Pub Host must stay online: it is the Pub's signaling server and, in `duplex`/`relay` modes, the media relay.
 - Default ICE configuration only uses public STUN servers. Add a TURN server in Settings (or via
   `config.set({ iceServers })`) for restrictive NATs; ICE gathering is non-trickle (SDP is published after gathering or
   a 3 s timeout).
 - Public relay support for custom kinds (`30069`, `1069`), ephemeral events (`20069`) and NIP-09/NIP-40 varies; use
   relays that accept them (the dev relay supports exactly the required subset). NIP-09 relays only honor deletion
   requests signed by the event author, which is why guests delete their own answers.
-- Private rooms are **invite-only and never shown in WebRTC rooms**: the P2P tab, `offers.list()` and
-  `offers.rooms()` return public rooms only. Relays still see private offers as encrypted kind-30069 events (pubkeys,
+- Private Pubs are **invite-only and never shown in Pubs Open Now**: the P2P tab, `offers.list()` and
+  `offers.rooms()` return Public Pubs only. Relays still see private offers as encrypted kind-30069 events (pubkeys,
   hashtag, offer ids, timestamps, correlation), so hiding is client/API-level; anyone who knows the room key and
   password (from a Messenger invitation or shared out of band) can join. Clients keep private offers internally only
   to resolve those invitations. Password strength matters because anyone who obtains an encrypted offer can attempt
@@ -763,8 +1046,8 @@ tests/unit, tests/e2e        Vitest + Playwright suites
   destination to anyone reading the hashtag; private stores encrypt the payload/images with the store password but
   still reveal author, store id, update timing and event sizes. Orders (`kind 30072`) are buyer-authored plaintext
   reservations: anyone can name any store/product, direct settlement has no arbitration/settlement (self escrow adds a
-  real 2-of-2 multisig but still has no arbitrator), and payment is in BTC. Two buyers locking the same product
-  concurrently can both publish orders; the UI disables further locks while any order exists but there is no server
+  real 2-of-2 multisig but still has no arbitrator), and payment is in BTC. Any number of buyers can add the same
+  product to their own carts because products are never locked or reserved; there is no server
   arbiter. Treat the browser profile (localStorage drafts,
   cart metadata, contacts, read state, nsec) as the trust boundary.
 - **Messenger & live-location privacy:** NIP-04 encrypts DM content between the two keys but leaves sender/recipient
@@ -794,22 +1077,93 @@ tests/unit, tests/e2e        Vitest + Playwright suites
   connect (the callee's incoming call screen appears automatically only while their app is open and the invite is
   fresh within `callRingTimeoutMs`; offline users see the encrypted call-invite card in Messenger when they return).
   Call invites/responses and `call-signal` control messages are NIP-04 DMs, so metadata remains visible to relays like
-  other DMs/private offers. If a recipient is busy (active call/room/session), the client replies `busy` without opening
-  the incoming call screen. Call rooms are hidden from WebRTC rooms/API just like other private rooms.
-- **Self escrow (2-of-2 P2WSH multisig):** self-custodial means no platform custody, but it also means **no third-party
-  arbitrator, no timelock/CSV unilateral refund path, no Lightning hold invoices and no recovery** — release and refund
-  both require the buyer's and seller's signatures, so an unresponsive party or lost nsec/keys can leave funds locked.
-  Escrow Bitcoin keys and the default P2WPKH payout/refund wallet are deterministically derived from the Nostr secret
-  key + order id; anyone with the nsec can derive them, and users may instead supply custom external payout/refund
-  addresses. The default fee is a fixed 1,000 sats and outputs must stay above dust. Contract/action events (kinds 30073
-  and 1074) are public plaintext on relays (Bitcoin keys, addresses, amounts, product names); only the escrow request is
-  NIP-04 encrypted. The configured Esplora API sees queried addresses/UTXOs and broadcasts, and raw BTC transactions are
-  irreversible — verify contract terms, network, amount, fee and payout/refund addresses before funding and use testnet
-  for experiments (`?btcNetwork=testnet&btcApi=…`). Direct lock → pay → mark-paid settlement remains available, but only
-  self escrow provides on-chain 2-of-2 protection.
-- **Public seller rooms:** the host must keep the hosting tab open. Store-linked public room offers carry the
+  other DMs/private offers. If a recipient is busy (active call/Pub/session), the client replies `busy` without opening
+  the incoming call screen. Call Pubs are hidden from Pubs Open Now/API just like other Private Pubs.
+- **Bitcoin escrow (non-custodial 2-of-3 P2WSH multisig):** marketplace escrow is a native SegWit
+  `OP_2 <buyer> <seller> <arbitrator> OP_3 OP_CHECKMULTISIG` output controlled jointly by buyer, seller and an
+  independently selected arbitrator; any two signatures can release/refund and no single participant or platform
+  operator can spend. There is **no timelock/CSV or unilateral recovery branch**: buyer+seller can cooperate if the
+  arbitrator disappears; buyer/seller+arbitrator can resolve disputes if one party disappears; if **two participants
+  disappear the funds remain unspent indefinitely**. The script enforces 2-of-3 only — no unsupported recovery guarantee
+  is claimed. Escrow Bitcoin keys and default P2WPKH payout/refund wallets are deterministically derived from each
+  participant's Nostr secret key; private keys never leave the client. PSBTs follow BIP174 and every co-signer validates
+  the input script, outputs, amounts, fees and disclosed arbitrator fee before signing. Contract/action events (kinds
+  30073 v2 and 1074) are public coordination data (Bitcoin keys/addresses/amounts/product names, no evidence); order
+  snapshots, shipping details, escrow requests and dispute evidence are NIP-04 encrypted DMs. The configured Esplora API
+  sees queried addresses/transactions and broadcasts; public APIs are convenience indexers, not full-node validation,
+  and raw BTC transactions are irreversible — verify terms/network/amount/fee on testnet (`?btcNetwork=testnet&btcApi=…`)
+  before using real funds.
+- **Catalogue, cart, categories and product integrity:** categories are hierarchical with stable IDs, translatable
+  names and signed kind-30074 custom category events. Products carry stable category IDs, variants, availability,
+  shipping and product versions; deprecated products are hidden from catalogue/cart/checkout, and removing/deprecating
+  them publishes NIP-09 deletion requests for superseded store events (best-effort; relays may keep old events).
+  The cart is persistent locally and can sync across devices via a self-addressed NIP-04-encrypted kind-30078 event;
+  all fiat/JBTC totals use integer minor units/satoshis (no floating-point arithmetic). Checkout validates live
+  prices/availability, groups items into per-seller orders, and creates immutable hashed order snapshots. Product
+  names/descriptions are scanned against a multilingual (European languages) banned-word list covering crime, drugs,
+  weapons, prostitution and contraband; a matching product is **not published to Nostr** — the store is signed and
+  saved only in the seller's local shadow storage while the UI reports a normal save. Product moderation is therefore
+  enforced by this client and its API, not by relays or other clients.
+- **Payments and arbitration:** real-time payment tracking verifies deposits, confirmations, release and refund
+  transactions against independent Esplora providers (mempool.space + Blockstream by default, custom via `?btcApi=`,
+  no Bitcoin node required). Nostr/DM claims never mark an escrow funded/released; confirmations, reorgs, provider
+  outages and stale data are handled explicitly. Arbitrators are self-signed kind-30075 profiles with disclosed fees
+  and kind-30076 reviews; dispute evidence stays encrypted in DMs, while minimal kind-1074 actions and the on-chain
+  2-of-3 signatures decide outcomes. Public blockchain APIs leak queried addresses/txids and do not match full-node
+  verification guarantees.
+- **Nostr social, media and radio:** kind-1 posts/replies (NIP-10 threads) support image and music/podcast uploads
+  chunked into hash-verified kind-30077 events. A post author can attach a private P2P discussion room with a random
+  password embedded only in the post-linked announcement, and can start a broadcast-mode microphone room announced as
+  a live Radio Station / Podcast. Media/room announcements are public; private room offers are password-encrypted.
+  See [`docs/MARKETPLACE.md`](docs/MARKETPLACE.md) for the full architecture, protocol formats, recovery matrix,
+  provider/trust assumptions and security limitations.
+- **Post audio conversations & P2P relay network:** audio lives only in encrypted WebRTC data-channel packets;
+  Nostr carries metadata, presence, permissions and encrypted signaling. Listeners join without a mic; microphone
+  capture requires an explicit gesture and speaking permission. The P2P relay tree is bandwidth/NAT/battery bounded
+  (roughly 250 kbps per active speaker at 16 kHz mono PCM plus forwarding), uses existing STUN/TURN for connectivity,
+  and is not an unlimited-scale SFU; authorized listeners hold the media decryption key by design while relay code
+  forwards ciphertext without decrypting. Weak speaking passwords can be dictionary-tested offline against the public
+  verifier — use strong passwords or moderator approval. See [`docs/AUDIO_NETWORK.md`](docs/AUDIO_NETWORK.md).
+- **Conversation recording:** recording is local to one participating client (no cloud/server recording, upload,
+  transcription or mix); a modified client can record without announcing, and recording announcements are consent/visible
+  coordination for honest clients rather than DRM. Browser/WebView MediaRecorder must support MP4/H.264+Opus; unsupported
+  browsers fail honestly instead of producing renamed WebM. Local IndexedDB history is subject to browser storage quota
+  and eviction (up to 12 most recent recordings). See [`docs/DEVELOPER_PROTOCOL_MANUAL.md`](docs/DEVELOPER_PROTOCOL_MANUAL.md)
+  sections 14–15 for the exact lifecycle, codecs and ffprobe acceptance criteria.
+- **Camera & screen sharing:** this is frame-based JPEG over WebRTC data channels on the same relay tree as audio, not a
+  central SFU/WebRTC video track; bandwidth grows with relay subtree size and many simultaneous sharers can cause gaps,
+  so resolution (~480×270 camera / 640×360 screen) and frame rates (~3/~2 fps) are modest. Version-2 video packets are
+  ignored (and therefore not relayed) by older v1 clients. Screen capture requires `getDisplayMedia` support — desktop
+  Chrome/Edge works; Android WebView camera uses the existing native permission bridge, while WebViews without
+  `getDisplayMedia` show an honest error instead of failing silently. Frames are encrypted end-to-end with the
+  conversation key; authorized listeners can decode them by design.
+- **Buy me a beer donations:** the donation page is a direct client-side integration with the same external Lightning
+  Address/LNURL-pay wallet and Bitcoin Silent Payments address as [hdlopesrocha.github.io](https://hdlopesrocha.github.io/);
+  there is no backend, account or payment confirmation tracking, and donations do not unlock features. Generating an
+  invoice contacts the wallet provider and shares the invoice/comment with it; Bitcoin payments/addresses are public
+  blockchain data. Only donate what you can afford — it is optional support for free open-source work.
+- **Post donations:** kind-30080 events are public and include the donor identity/display name, post reference, amount,
+  Bitcoin address and transaction id once supplied; no private keys are published. Confirmation is only shown after
+  the configured Esplora-compatible chain provider verifies the paying output/amount/confirmations; pending, detected,
+  failed and expired donations are excluded from totals. Querying the provider leaks txids/addresses like marketplace
+  payment tracking, and a weak/misconfigured provider has the same trust limits described in `docs/MARKETPLACE.md`.
+- **Dating privacy, trust & moderation limits:** Dating is decentralized and serverless. Relay operators observe
+  event kinds, pubkeys, timestamps, hashtags, DM pairs and sizes; discoverable cards use a hashtag-derived directory
+  key readable by Dating clients (not a secret), while private profiles/match messages/matches-only photos/report
+  evidence use end-to-end encryption relays/moderators cannot bypass. The 18+ ZK proof is real but self-attested
+  unless trusted age issuers are configured; issuers are a trust model, not trustless document verification, and have
+  no global revocation list. Moderation enforcement/expiry/removal/restrictions are computed by clients from signed
+  governance (kind 30095, configurable roots) and immutable actions (kind 1076), so a modified client can ignore them;
+  public action audit reasons are visible on relays (moderators should avoid sensitive/reporter-identifying text);
+  report/appeal metadata still exposes reporter signature/timing. Deletion/tombstone/NIP-09/NIP-40 expiry are best
+  effort and cannot erase copies already downloaded by relays/peers. Current auth uses the local nsec key (NIP-07/46/
+  55 signing not implemented yet). The Dating protocol has not had an independent third-party security audit. See
+  [`docs/DATING.md`](docs/DATING.md) for the full threat model and limitations.
+- **In-app notifications** are stored locally in the browser and surfaced through the bell panel; there is no push
+  notification service or central account backend.
+- **Public seller Pubs:** the host must keep the hosting tab open. Store-linked public room offers carry the
   store name, title, mode/caps and `storeId` in plaintext by design (even when the catalog itself is encrypted).
-  Private room invitations require the seller's host tab to remain online while the buyer joins; if the host closes
+  Private Pub invitations require the seller's Pub Host tab to remain online while the guest enters; if the host closes
   first, invites fail with a clear error (the invites do not create persistent rooms).
 - The UI supports Chromium/Firefox/Safari builds with WebRTC, WebCrypto and `RTCDataChannel`; the automated tests run
   against headless Google Chrome.

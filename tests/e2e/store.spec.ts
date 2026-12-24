@@ -18,7 +18,7 @@ async function makePngBuffer(page: import('@playwright/test').Page): Promise<Buf
 }
 
 test.describe('Nostr store & cart', () => {
-  test('publishes a public store with images, locks products into the cart and settles status via paid / remove', async ({
+  test('publishes a public store with images, validates relays and adds products to the persistent cart', async ({
     browser,
     request,
   }) => {
@@ -26,7 +26,6 @@ test.describe('Nostr store & cart', () => {
     const seller = await newClient(browser)
     const buyer = await newClient(browser)
     const sellerPk = await seller.page.evaluate(() => window.NostrWebRTC.identity.getPublicKey())
-    const buyerPk = await buyer.page.evaluate(() => window.NostrWebRTC.identity.getPublicKey())
     const png = await makePngBuffer(seller.page)
 
     // Seller opens the Stores tab and publishes a public store.
@@ -96,7 +95,7 @@ test.describe('Nostr store & cart', () => {
     expect(imageContent.dataUrl).toMatch(/^data:image\/(png|jpeg|webp);base64,/)
     expect(imageEvent.tags).toContainEqual(['d', storeContent.products[0].images[0].id])
 
-    // Buyer browses the store directory, views products/images and locks one product.
+    // Buyer browses the store directory, views products/images and adds a product to the persistent cart.
     await buyer.page.locator('.nav-tab', { hasText: 'Stores' }).click()
     const card = buyer.page.locator('.store-card', { hasText: 'Alice Gadgets' }).first()
     await expect(card).toBeVisible({ timeout: 25_000 })
@@ -112,58 +111,42 @@ test.describe('Nostr store & cart', () => {
     const stickerCard = buyer.page.locator('.product-card', { hasText: 'Bitcoin sticker pack' })
     await expect(stickerCard.locator('.lock-btn')).toContainText('Add to cart')
     await stickerCard.locator('.lock-btn').click()
-    await expect(stickerCard).toContainText('In your cart · Locked')
-    await expect(buyer.page.locator('.toast', { hasText: 'Locked' })).toBeVisible()
-    await expect.poll(async () => (await relayEvents(request, 30072)).length).toBe(1)
-    const orderEvent = (await relayEvents(request, 30072))[0]
-    expect(orderEvent.pubkey).toBe(buyerPk)
-    expect(orderEvent.tags).toContainEqual(['p', sellerPk])
-    expect(orderEvent.tags).toContainEqual(['a', `30070:${sellerPk}:${storeContent.storeId}`])
-    expect(orderEvent.tags).toContainEqual(['t', 'nostr-store-order'])
-    expect(JSON.parse(orderEvent.content)).toMatchObject({ status: 'locked', productId: storeContent.products[0].id })
+    await expect(stickerCard).toContainText('In your cart')
+    await expect(buyer.page.locator('.toast', { hasText: 'Added' })).toBeVisible()
+    await expect(buyer.page.locator('.nav-tab', { hasText: 'Cart' }).locator('.nav-badge')).toHaveText('1')
+    // Cart items stay local until checkout (no public 30072 order/lock event is published while browsing).
+    await buyer.page.waitForTimeout(300)
+    expect(await relayEvents(request, 30072)).toHaveLength(0)
 
-    // Seller sees the buyer order live on their store detail.
-    await expect(seller.page.locator('.store-orders .order-row')).toHaveCount(1)
-    await expect(seller.page.locator('.store-orders .order-row')).toContainText('Bitcoin sticker pack')
-    await expect(seller.page.locator('.store-orders .order-row')).toContainText('Locked')
-
-    // Cart: locked item shows price, BTC conversion and payment details.
+    // Cart: grouped by seller with live price, currency, quantity controls and totals.
     await buyer.page.locator('.nav-tab', { hasText: 'Cart' }).click()
     await expect(buyer.page.locator('.cart-view')).toBeVisible()
-    const lockedSection = buyer.page.locator('.cart-section[data-section="locked"]')
-    await expect(lockedSection.locator('.cart-item')).toHaveCount(1)
-    const lockedItem = lockedSection.locator('.cart-item').first()
-    await expect(lockedItem).toContainText('Bitcoin sticker pack')
-    await expect(lockedItem).toContainText('Locked')
-    await expect(lockedItem.locator('.cart-price')).toContainText('19.99')
-    await expect(lockedItem).toContainText('BTC')
-    await expect(lockedItem.locator('.payment-value')).toHaveText('alice@wallet.example')
-    await expect(buyer.page.locator('.nav-tab', { hasText: 'Cart' }).locator('.nav-badge')).toHaveText('1')
+    const sellerGroup = buyer.page.locator('[data-testid="cart-seller-group"]').first()
+    await expect(sellerGroup).toContainText('Alice Gadgets')
+    const cartItem = sellerGroup.locator('.cart-item').first()
+    await expect(cartItem).toContainText('Bitcoin sticker pack')
+    await expect(cartItem).toContainText('19.99')
+    await expect(cartItem).toContainText('€19.99')
+    await expect(cartItem.locator('.cart-unit-price')).toContainText('sats')
+    await expect(buyer.page.locator('[data-testid="cart-summary"]')).toContainText('19.99')
+    await expect(buyer.page.locator('[data-testid="proceed-checkout-btn"]')).toBeEnabled()
 
-    // Mark as paid: same order event address replaced with status paid, item moves to Paid.
-    await lockedItem.locator('.mark-paid-btn').click()
-    const paidSection = buyer.page.locator('.cart-section[data-section="paid"]')
-    await expect(paidSection.locator('.cart-item')).toHaveCount(1, { timeout: 15_000 })
-    const paidItem = paidSection.locator('.cart-item').first()
-    await expect(paidItem).toHaveAttribute('data-status', 'paid')
-    await expect(paidItem).toContainText('Paid')
-    await expect(lockedSection.locator('.cart-item')).toHaveCount(0)
-    await expect.poll(async () => (await relayEvents(request, 30072)).length).toBe(1)
-    expect(JSON.parse((await relayEvents(request, 30072))[0].content).status).toBe('paid')
-    await expect(seller.page.locator('.store-orders .order-row')).toContainText('Paid')
+    // Increase quantity and verify totals/badge update.
+    await cartItem.getByRole('button', { name: /Increase quantity/i }).click()
+    await expect(cartItem.locator('[data-testid="cart-quantity-input"]')).toHaveValue('2')
+    await expect(buyer.page.locator('.nav-tab', { hasText: 'Cart' }).locator('.nav-badge')).toHaveText('2')
+    await expect(buyer.page.locator('[data-testid="cart-summary"]')).toContainText('39.98')
 
-    // Message seller from the cart opens Messenger with a contact created for the store.
-    await paidItem.locator('.message-seller-btn').click()
-    await expect(buyer.page.locator('.messenger-view')).toBeVisible()
-    await expect(buyer.page.locator('.thread-head .peer-name')).toHaveText('Alice Gadgets')
-    await expect(buyer.page.locator('.contact-item', { hasText: 'Alice Gadgets' })).toBeVisible()
+    // Cart survives a reload (localStorage persistence).
+    await buyer.page.reload()
+    await buyer.page.waitForSelector('.cart-view')
+    await expect(buyer.page.locator('.cart-item')).toContainText('Bitcoin sticker pack')
+    await expect(buyer.page.locator('[data-testid="cart-quantity-input"]')).toHaveValue('2')
 
-    // Remove paid item from cart -> order deletion request (NIP-09) clears relay storage.
-    await buyer.page.locator('.nav-tab', { hasText: 'Cart' }).click()
-    await buyer.page.locator('.cart-section[data-section="paid"] .remove-paid-btn').click()
-    await expect(buyer.page.locator('.cart-item')).toHaveCount(0, { timeout: 15_000 })
+    // Removing the line empties the cart and clears the badge.
+    await buyer.page.locator('[data-testid="cart-remove-btn"]').click()
+    await expect(buyer.page.locator('.cart-item')).toHaveCount(0)
     await expect(buyer.page.locator('.empty-card h3')).toContainText('Your cart is empty')
-    await expect.poll(async () => (await relayEvents(request, 30072)).length, { timeout: 15_000 }).toBe(0)
     await expect(buyer.page.locator('.nav-tab', { hasText: 'Cart' }).locator('.nav-badge')).toHaveCount(0)
 
     await seller.context.close()
@@ -258,14 +241,14 @@ test.describe('Nostr store & cart', () => {
 
     // Buyer can lock the decrypted product and see payment details in the cart.
     await buyer.page.locator('.product-card .lock-btn').click()
-    await expect(buyer.page.locator('.product-card')).toContainText('In your cart · Locked')
+    await expect(buyer.page.locator('.product-card')).toContainText('In your cart')
     await buyer.page.locator('.nav-tab', { hasText: 'Cart' }).click()
     const cartItem = buyer.page.locator('.cart-item').first()
     await expect(cartItem).toContainText('Private hardware wallet')
     await expect(cartItem).toContainText('120')
     await expect(cartItem).toContainText('CHF')
-    await expect(cartItem.locator('.payment-value')).toHaveText('bc1qsecretwalletaddress')
-    await expect(cartItem.locator('.payment-text')).toContainText('Bitcoin wallet address')
+    await expect(buyer.page.locator('[data-testid="cart-seller-group"]').first()).toContainText('Secret Shop')
+    await expect(cartItem.locator('.cart-unit-price')).toContainText('CHF')
 
     await seller.context.close()
     await buyer.context.close()
@@ -380,10 +363,10 @@ test.describe('Nostr store & cart', () => {
     await expect(seller.page.locator('.modal')).toHaveCount(0, { timeout: 30_000 })
     await expect(seller.page.locator('.detail-title')).toHaveText('Owner Store Edited')
     await expect(seller.page.locator('.product-card')).toHaveCount(3)
-    await expect(seller.page.locator('.product-card', { hasText: 'Product One Edited' })).toContainText('Clothing & Apparel')
+    await expect(seller.page.locator('.product-card', { hasText: 'Product One Edited' })).toContainText('Clothing & Fashion')
     await expect(seller.page.locator('.product-card', { hasText: 'Product One Edited' })).toContainText('15.99')
     await expect(seller.page.locator('.product-card', { hasText: 'Product One Edited' }).locator('.product-image')).toHaveCount(1)
-    await expect(seller.page.locator('.product-card', { hasText: 'Product Two Edited' })).toContainText('Books & Media')
+    await expect(seller.page.locator('.product-card', { hasText: 'Product Two Edited' })).toContainText('Books & Education')
     await expect(seller.page.locator('.product-card', { hasText: 'Product Three' })).toContainText('Sports')
 
     await expect.poll(async () => (await relayEvents(request, 30070)).length).toBe(1)
@@ -402,11 +385,11 @@ test.describe('Nostr store & cart', () => {
     ])
     expect(editedPayload.products[0]).toMatchObject({
       id: 'prd-one',
-      category: 'Clothing & Apparel',
+      category: 'Clothing & Fashion',
       price: 15.99,
       images: [{ id: 'img-one', alt: 'first product photo' }],
     })
-    expect(editedPayload.products[1]).toMatchObject({ id: 'prd-two', category: 'Books & Media', price: 25 })
+    expect(editedPayload.products[1]).toMatchObject({ id: 'prd-two', category: 'Books & Education', price: 25 })
     expect(editedPayload.products[2]).toMatchObject({ name: 'Product Three', category: 'Sports', price: 30 })
 
     // Per-product edit control opens the editor focused on that product; edits replace the store event.

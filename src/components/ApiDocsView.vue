@@ -12,6 +12,7 @@ import {
   FileCode2,
   Flag,
   Hash,
+  Heart,
   Image,
   Info,
   KeyRound,
@@ -19,6 +20,7 @@ import {
   LockKeyhole,
   MapPin,
   MessagesSquare,
+  Mic,
   Navigation,
   Network,
   Package,
@@ -38,7 +40,12 @@ import {
 import CodeBlock from './CodeBlock.vue'
 import { app } from '../lib/app'
 import { shortNpub } from '../lib/protocol'
-import { ANDROID_APK_SIZE, ANDROID_APK_URL, ANDROID_APP_VERSION, ANDROID_MIN_SDK } from '../lib/appLinks'
+import { ANDROID_APK_SIZE, ANDROID_APP_VERSION, ANDROID_MIN_SDK } from '../lib/appLinks'
+import {
+  androidApkDownloadUrl,
+  androidApkDownloadVersion,
+  showAndroidApkDownload,
+} from '../lib/androidUpdate'
 
 const toc = [
   { id: 'overview', label: 'Overview' },
@@ -55,16 +62,19 @@ const toc = [
   { id: 'catalog', label: 'Catalog, categories & distance' },
   { id: 'reports', label: 'Reports & moderation · 1984' },
   { id: 'store-order-event', label: 'Orders & cart · kind 30072' },
-  { id: 'escrow', label: 'Self escrow payments' },
-  { id: 'messenger-events', label: 'Contacts & DMs · kind 3 / 4' },
+  { id: 'escrow', label: '2-of-3 Bitcoin escrow & arbitration' },
+  { id: 'messenger-events', label: 'Your Mates & DMs · kind 3 / 4' },
   { id: 'live-location', label: 'Live location in chat' },
-  { id: 'invites', label: 'Room invites & public rooms' },
+  { id: 'dating', label: 'Dating · ZK, E2E & moderation' },
+  { id: 'invites', label: 'Pub invites & Public Pubs' },
+  { id: 'audio-conversations', label: 'Post audio & P2P relay tree' },
+  { id: 'donations', label: 'Post donations · kind 30080' },
   { id: 'calls', label: 'Call mode' },
   { id: 'pricing', label: 'Fiat pricing → BTC' },
   { id: 'payloads', label: 'Payload reference' },
   { id: 'encryption', label: 'Encryption' },
   { id: 'flow', label: 'Connection flow' },
-  { id: 'modes', label: 'Room modes' },
+  { id: 'modes', label: 'Pub modes' },
   { id: 'media', label: 'Media, data & files' },
   { id: 'android', label: 'Android APK' },
   { id: 'releases', label: 'Releases & versioning' },
@@ -99,13 +109,13 @@ room.on('offers', () => console.log('open slots now:', room.snapshot().openOffer
 const quickGuest = `// Guest — a different browser / profile watching the same hashtag feed.
 const nw = window.NostrWebRTC
 
-// WebRTC rooms lists PUBLIC rooms only — private rooms are invite-only and never shown here.
+// WebRTC rooms lists PUBLIC rooms only — Private Pubs are invite-only and never shown here.
 const room = nw.offers.rooms().find(r => !r.isMine)          // one entry per public room (open slots grouped)
 const session = await nw.joinRoom(room.key, {               // picks a free slot; retries if it was just taken
   name: 'Bob',
   tracks: { mic: true, cam: true, screen: false },
 })
-// nw.offers.list() returns every public single-use slot; private rooms are resolved internally
+// nw.offers.list() returns every public single-use slot; Private Pubs are resolved internally
 // by room key when a buyer accepts a Messenger invitation (or joinRoom(privateRoomKey, { password })).
 
 session.on('connected', () => console.log('connected!'))
@@ -146,7 +156,7 @@ session.on('files', nodes => console.log('shared items:', nodes))
 const target = session.snapshot().sharedNodes.find(n => n.kind === 'file')
 if (target) session.requestFile(target.id)`
 
-const quickPrivate = `// Host — private rooms are invite-only and never listed in WebRTC rooms
+const quickPrivate = `// Host — Private Pubs are invite-only and never listed in Pubs Open Now
 const room = await window.NostrWebRTC.room.create({
   title: 'Board meeting', mode: 'relay',
   caps: { audio: true, video: true, data: true },   // data = chat + files
@@ -167,8 +177,8 @@ const session = await window.NostrWebRTC.messenger.acceptInvite(invite, { name: 
 // Wrong password => reject with WrongPasswordError. Nothing was published.`
 
 
-const quickStore = `// Nostr Hall: stores, categories, OSM location, images, orders/cart — all on relays
-const nw = window.NostrHall ?? window.NostrWebRTC
+const quickStore = `// Nostr Pub: stores, categories, OSM location, images, orders/cart — all on relays
+const nw = window.NostrPub ?? window.NostrHall ?? window.NostrWebRTC
 const pubkey = nw.identity.getPublicKey()
 const storeId = 'store-' + pubkey.slice(0, 16)
 
@@ -211,8 +221,8 @@ await nw.stores.removeOrder(order.orderId)   // cancel lock or clear a completed
 const room = await nw.stores.publishPublicRoom(saved.address, { title: 'Alice Gadgets · Live' })
 console.log(nw.stores.publicRoom(saved.address)?.hostName)   // 'Alice Gadgets'`
 
-const quickCatalog = `// Nostr Hall product catalog: search all stores, categories, recent or distance sorting
-const nw = window.NostrHall ?? window.NostrWebRTC
+const quickCatalog = `// Nostr Pub product catalog: search all stores, categories, recent or distance sorting
+const nw = window.NostrPub ?? window.NostrHall ?? window.NostrWebRTC
 const all = nw.stores.products()                       // public + unlocked stores
 console.log(nw.stores.categories())                    // [{ category: 'Electronics', count: 2 }, …]
 const bikes = nw.stores.products({
@@ -223,7 +233,7 @@ console.log(bikes[0].distanceKm, bikes[0].storeLocation)   // km from the refere
 // “Use my location” or manual lat/lng, persisted in localStorage nw.v1.geo.user.`
 
 const quickLocation = `// Live location sharing inside encrypted Messenger chat — both peers can share at once
-const nw = window.NostrHall ?? window.NostrWebRTC
+const nw = window.NostrPub ?? window.NostrHall ?? window.NostrWebRTC
 const bob = 'npub1…'
 
 // Browser geolocation path (wired to the “Share live location” button in a thread):
@@ -245,7 +255,7 @@ nw.room.current().sendLocation({ sessionId: 'loc-room1234', lat: 52.52, lng: 13.
 // guest: nw.session.current().sendLocation({...})  — host relays updates to other guests`
 
 const quickReports = `// Community reporting & moderation — NIP-56 kind 1984 reports
-const nw = window.NostrHall ?? window.NostrWebRTC
+const nw = window.NostrPub ?? window.NostrHall ?? window.NostrWebRTC
 const storeAddress = '30070:<sellerPubkey>:store-...'
 
 // Report a store or one of its products (signed by your Nostr identity)
@@ -260,39 +270,41 @@ console.log(nw.reports.isProductHidden(storeAddress, 'prd-1'))
 console.log(nw.reports.hiddenStores(), nw.reports.list({ storeAddress }))
 // UI: “Report store” on store detail and “Report” on product/catalog cards (hidden for the owner).`
 
-const quickEscrow = `// Self-custodial 2-of-2 Bitcoin escrow payment for a locked store order (buyer + seller)
+const quickEscrow = `// Non-custodial 2-of-3 Bitcoin escrow (buyer + seller + independent arbitrator)
+// + persistent multi-seller cart / immutable order checkout / real-time tracking.
 const nw = window.NostrWebRTC
-const orderId = nw.stores.cart()[0].order.orderId
-console.log(nw.escrow.wallet())                 // { address, publicKey } derived from your Nostr key
+nw.cart.add({ storeAddress: storeAddress, productId: 'prd-1', quantity: 2 })
+const totals = nw.cart.totals()                 // integer minor units + integer sats
+const arb = (await nw.arbitrators.fetchProfile('npub1…arbitrator…'))
+const { orders } = await nw.orders.checkout({
+  buyerName: 'Buyer', shipping: null, arbitrator: arb, network: 'testnet',
+  confirmationTarget: 1, minerFeeSats: 1000,
+})
+const orderId = orders[0].orderId
 
-// 1) Buyer requests escrow via encrypted Nostr DM (buyer BTC key + refund address)
-await nw.escrow.request(orderId, { refundAddress: nw.escrow.wallet().address })
-
-// 2) Seller accepts: publishes kind-30073 EscrowContract with both BTC keys, a 2-of-2
-//    P2WSH multisig address/script, payout/refund addresses, amount & fee.
-//    Buyer co-signs identical contract terms (both signed events must match).
-await nw.escrow.accept(orderId, { payoutAddress: 'bc1q…seller payout…' })
+// 1) Seller accepts immutable order snapshot -> proposes kind-30073 v2 2-of-3 contract.
+//    Buyer and arbitrator co-sign identical terms: OP_2 <buyer> <seller> <arbitrator> OP_3 CHECKMULTISIG.
+await nw.escrow.acceptOrder(orderId, { payoutAddress: 'tb1q…seller payout…' })
 await nw.escrow.sign(orderId)
 
-// 3) Buyer sends BTC to contract.escrowAddress, then verifies the deposit
-//    through the configured Esplora API and publishes the funded action.
+// 2) Buyer funds the escrow address; verification checks outputs + confirmations on-chain.
+const verification = await nw.escrow.verifyDeposit(orderId)
 const record = await nw.escrow.confirmFunding(orderId)
-console.log(record.status, record.contract?.amountSats, record.contract?.feeSats)
+console.log(verification, record.status, record.contract?.amountSats, record.contract?.arbitratorFeeSats)
 
-// 4) Seller ships and marks delivered; buyer signs a release PSBT paying the seller.
+// 3) Seller ships/marks delivered; buyer signs release PSBT; second participant co-signs/broadcasts.
 await nw.escrow.markDelivered(orderId)
-await nw.escrow.createRelease(orderId)           // buyer-signed release-psbt action
-
-// 5) Seller validates destination/amount/fee, co-signs, finalizes, broadcasts and
-//    publishes the released action with txid/txHex. Buyer's Cart order is marked paid.
+await nw.escrow.createRelease(orderId)
 await nw.escrow.finalizeRelease(orderId)
 
-// Refund path (either party signs, counterparty co-signs & broadcasts):
-// await nw.escrow.requestRefund(orderId)
-// await nw.escrow.finalizeRefund(orderId)
-// Other APIs: escrow.records(), escrow.get(orderId), escrow.requests(),
-// escrow.cancel(orderId), escrow.dispute(orderId, reason).
-// Self escrow has no third-party arbitrator: release/refund need BOTH signatures.`
+// Disputes / arbitration (evidence stays encrypted in kind-4 DMs):
+// await nw.disputes.open(orderId, 'damaged', 'private details')
+// await nw.disputes.accept(orderId)
+// await nw.disputes.decide(orderId, 'refund', 'short public rationale')
+// Payments tracker: nw.payments.get(orderId) / nw.payments.refresh(orderId)
+// Recovery: 2-of-3 only — no unilateral timelock path exists. Buyer+seller can cooperate
+// if arbitrator disappears; either party+arbitrator can resolve if one party disappears;
+// with two missing participants funds remain unspent indefinitely.`
 
 const quickMessenger = `// NIP-04 direct messages, contacts and private WebRTC room invitations
 const nw = window.NostrWebRTC
@@ -337,6 +349,112 @@ await nw.calls.hangup()
 // Other calls APIs: calls.current(), calls.joinInvite(invite, options?), calls.dismiss().
 // Call control signals use encrypted { v:1, type:'call-signal', callId, roomId, status } DMs:
 // status is 'declined' | 'busy' | 'cancelled' | 'ended' (hidden from the Messenger thread).`
+
+const quickAudio = `// Post-linked live audio conversation: encrypted P2P relay tree, speaker permissions, PTT/VAD
+const nw = window.NostrPub
+
+// Creator starts metadata (kind 30079) linked to a post; password is never published:
+const room = await nw.audio.createRoom({
+  postEventId: post.eventId,
+  policy: 'password+moderator',     // 'open' | 'password' | 'moderator' | 'password+moderator'
+  password: 'a-strong-speaking-password',
+  recordingPolicy: 'host-and-moderators', // 'host-and-moderators' | 'host-only' | 'disabled'
+})
+// Listeners join without a password; microphone stays disabled until explicitly enabled.
+await nw.audio.join(room.conversationId, { name: 'Bob' })
+
+// Listener proves knowledge of the speaking password by signing a request with the PBKDF2-derived key:
+await nw.audio.requestToSpeak('a-strong-speaking-password')
+
+// Creator/moderator approves (or full policy session updates/removals):
+await nw.audio.approveSpeak(requestId)
+await nw.audio.enableMicrophone()              // local capture only; not transmitting yet
+await nw.audio.pushToTalkStart()               // hold to talk: sends encrypted frames over the relay tree
+await nw.audio.pushToTalkStop()                // stops transmission immediately
+await nw.audio.enableVoiceDetection()          // optional local VAD with attack/hangover hysteresis
+await nw.audio.enableCamera()                  // encrypted JPEG video frames (speakers only)
+await nw.audio.disableCamera()
+await nw.audio.enableScreenShare()             // getDisplayMedia screenshot frames, encrypted like audio
+await nw.audio.disableScreenShare()
+await nw.audio.updateRoom(room.conversationId, { policy: 'moderator', recordingPolicy: 'host-only' })
+await nw.audio.revokeSpeaker(listenerPubkey)
+await nw.audio.endRoom(room.conversationId)
+const snap = nw.audio.current()
+console.log(snap?.topology)                    // root, parent, children, neighbor connections, depth
+console.log(snap?.participants)                // role, speaking (PCM RMS), levelDb, micEnabled, cameraEnabled, screenSharing, connection
+console.log(snap?.cameraEnabled, snap?.screenSharing, snap?.cameraError, snap?.screenError)
+console.log(snap?.recording, snap?.canRecord)  // active announced recording + recording policy predicate
+
+// Live audio is NOT sent over Nostr: kind 20070 carries ephemeral presence/metrics, kind 1075 carries
+// signed permission/moderation events, and kind 20069 carries NIP-04 encrypted WebRTC signaling. Audio
+// frames are AES-256-GCM encrypted end-to-end inside WebRTC data channels; relays forward ciphertext.
+// Camera/screen frames use version-2 chunked encrypted JPEG packets over the same data channels/tree.
+// Recording is an optional local client capability (ConversationRecorder + panel UI): it mixes local +
+// decrypted remote PCM once, announces recording-start/stop via kind 1075 and exports real MP4
+// (MediaRecorder video/mp4 + 1280x720 canvas composition, ISO-BMFF ftyp checked). See #/developers.`
+
+const quickDating = `// Privacy-first Dating — same Nostr identity, relays and Messenger DMs (no server/account)
+const nw = window.NostrPub
+
+// Profiles: DOB stays in NIP-44 self-encrypted state; a real secp256k1 ZK 18+ proof is published.
+await nw.dating.saveProfile({
+  displayName: 'Alice',
+  dateOfBirth: '1990-04-02',          // never published in clear; only ZK proof + card fields
+  bio: 'Loves music and hiking',
+  locationLabel: 'Berlin, DE',
+  approxLocation: { lat: 52.5, lng: 13.4 }, // coarsened to ~11 km before publishing
+  interests: ['music', 'hiking'],
+  visibility: 'discoverable',
+  fieldVisibility: { age: true, location: true, bio: true, interests: true, personalInfo: false },
+})
+const photo = await nw.dating.addPhoto(file, 'matches') // re-encoded, metadata stripped, AES-GCM chunks
+
+// Discovery, filtering (age / location / languages / hobbies / lifestyle / geo / 3 interest modes)
+const page = nw.dating.discover({ query: 'hiking', limit: 12 })
+console.log(page.items.map(i => [i.card.displayName, i.compatibility.score]))
+
+// Likes are NIP-44 encrypted; mutual likes create a deterministic match + matches-only card.
+const like = await nw.dating.like(otherPubkey)
+if (like.matched) {
+  const matchId = like.match.matchId
+  await nw.dating.sendMessage(matchId, 'Hello — double-encrypted match message')
+  await nw.dating.rotateMatchKey(matchId)   // epoch+1 for future match messages
+  // await nw.dating.unmatch(matchId); await nw.dating.block(otherPubkey)
+}
+
+// Reports are sealed to active moderators/governance roots; evidence images encrypted in chunks.
+const { reportId } = await nw.dating.submitReport({
+  targetPubkey: otherPubkey, category: 'harassment', description: 'What happened',
+  matchId, selectedMessageIds: [], evidenceFiles: [],
+})
+
+// Moderation is authorized against root-signed governance (kind 30095) and logged as kind 1076.
+// Governance root configures moderators; protected APIs re-check the current role on every call.
+nw.dating.configureGovernanceRoots([rootPubkey])
+await nw.dating.moderation.addModerator(moderatorPubkey)
+const cases = await nw.dating.moderation.cases({ open: true })
+await nw.dating.moderation.moderate({ action: 'suspend', reportId, targetPubkey: otherPubkey,
+  reason: 'Policy violation', durationHours: 24 })
+await nw.dating.moderation.removeModerator(moderatorPubkey) // immediate demotion
+// Appeals: submitAppeal() -> moderator claimAppeal()/reviewAppeal(upheld|overturned|modified)
+`
+
+const quickDonations = `// Post-linked Bitcoin donations (kind 30080): totals count only chain-verified confirmed payments
+const nw = window.NostrPub
+
+// Post author configures a donation address (can also be embedded in the post with constructor input donation:{address,network}):
+await nw.donations.setConfig(post.eventId, { address: 'bc1q…youraddress…', network: 'mainnet' })
+
+// Donor creates a pending request; no payment is claimed yet:
+const donation = await nw.donations.create({ postEventId: post.eventId, amountSats: 21000, donorName: 'BitcoinFan' })
+
+// After broadcasting the on-chain payment, the donor attaches the txid. The service verifies the
+// transaction output script/amount/confirmations against the configured Esplora provider:
+await nw.donations.attachPayment(donation.payload.donationId, '<64-char-bitcoin-txid>')
+
+// Pending/detected/failed/expired donations never count in summary.totalSats:
+console.log(nw.donations.summary(post.eventId))  // { totalSats, count, pendingCount, recent }
+console.log(nw.donations.forPost(post.eventId))`
 
 const filterSamples = `// Everything below is filtered by one hashtag plus standard single-letter tags.
 
@@ -485,7 +603,7 @@ const deleteSamples = `// Host deletes a consumed offer slot (after receiving a 
   "content": "Room closed"
 }`
 
-const androidBridgeSample = `// Inside the Nostr Hall Android WebView these globals are injected natively:
+const androidBridgeSample = `// Inside the Nostr Pub Android WebView these globals are injected natively:
 window.NostrHallAndroid.getDeviceInfo()        // JSON: platform "android", model, appVersion
 window.NostrHallAndroid.startCallListenerService() // ensure the persistent foreground call listener is running
 window.NostrHallAndroid.showIncomingCall(callId, callerName, 'audio' | 'video')  // heads-up + full-screen + ring
@@ -780,7 +898,7 @@ const inviteSample = `// RoomInvite — JSON plaintext placed inside an encrypte
     ["t", "store-room"],                        // marks a store-linked public room
     ["store", "store-3f2c41ab77e0d3c5"],        // StorePayload.storeId
     ["t", "mode-duplex"],
-    ["subject", "Alice Gadgets · Public room"],
+    ["subject", "Alice Gadgets · Public Pub"],
     ["expiration", "1766000150"]
   ],
   content: '{"v":1,"type":"offer",…,"hostName":"Alice Gadgets","storeId":"store-3f2c41ab77e0d3c5",…}'
@@ -894,7 +1012,7 @@ const dcMessages = `// Text frames are JSON control messages; binary frames are 
 // Live console
 // ---------------------------------------------------------------------------
 
-const consoleOut = ref('// Click a query to call window.NostrWebRTC and see the real result.')
+const consoleOut = ref('// Click a query to call window.NostrPub (alias NostrHall/NostrWebRTC) and see the real result.')
 const consoleErr = ref(false)
 const activeQuery = ref('')
 
@@ -915,13 +1033,14 @@ const queries: { key: string; label: string }[] = [
   { key: 'catalog', label: 'stores.products()' },
   { key: 'location', label: 'location.sharing()' },
   { key: 'reports', label: 'reports.list()' },
+  { key: 'dating', label: 'dating.status()' },
 ]
 
 function runQuery(key: string): void {
   activeQuery.value = key
   consoleErr.value = false
   try {
-    const nw = window.NostrWebRTC
+    const nw = window.NostrPub ?? window.NostrWebRTC
     let result: unknown
     switch (key) {
       case 'identity':
@@ -1027,6 +1146,23 @@ function runQuery(key: string): void {
       case 'location':
         result = { sharing: nw.location.sharing() }
         break
+      case 'dating': {
+        const status = nw.dating.status()
+        result = {
+          ready: status.ready,
+          isModerator: status.isModerator,
+          trustedRoots: status.trustedRoots,
+          ageIssuers: status.ageIssuers,
+          profile: status.profile
+            ? { displayName: status.profile.displayName, visibility: status.profile.visibility, photos: status.profile.photos.length }
+            : null,
+          enforcement: status.enforcement,
+          matches: status.matches,
+          cards: status.cards,
+          blocked: status.blocked.length,
+        }
+        break
+      }
       case 'reports':
         result = {
           config: nw.reports.config(),
@@ -1092,14 +1228,14 @@ function onDocsClick(ev: MouseEvent): void {
   <div class="docs-page" @click="onDocsClick">
     <div class="container docs-hero">
       <span class="eyebrow"><BookOpen :size="13" /> API &amp; protocol reference</span>
-      <h1>Nostr Hall protocol <span class="grad-text">v1</span></h1>
+      <h1>Nostr Pub protocol <span class="grad-text">v1</span></h1>
       <p>
-        Nostr Hall is a small, standard-event protocol that uses ordinary Nostr relays as a serverless signaling layer
+        Nostr Pub is a small, standard-event protocol that uses ordinary Nostr relays as a serverless signaling layer
         for P2P WebRTC, plus a Nostr marketplace (stores with categories and OpenStreetMap locations, a cross-store
         product catalog, product images, orders/cart, self-custodial Bitcoin escrow, NIP-56 community reports), an
-        encrypted messenger with live location sharing, private room invitations and a 1:1 call mode. Everything the UI
+        encrypted messenger with live location sharing, Private Pub invitations and a 1:1 call mode. Everything the UI
         does is available through
-        <code class="inline-code">window.NostrHall</code> (alias of the backwards-compatible
+        <code class="inline-code">window.NostrPub</code> (canonical, with backwards-compatible aliases <code class="inline-code">window.NostrHall</code> and
         <code class="inline-code">window.NostrWebRTC</code>).
       </p>
       <div class="hero-pills">
@@ -1109,6 +1245,7 @@ function onDocsClick(ev: MouseEvent): void {
         <a class="pill" href="#kinds"><FileCode2 :size="13" /> Wire format</a>
         <a class="pill" href="#encryption"><LockKeyhole :size="13" /> Encryption</a>
         <a class="pill" href="#flow"><Route :size="13" /> Flow</a>
+        <a class="pill" href="#/developers" data-testid="api-developer-manual-link"><BookOpen :size="13" /> Developer Manual</a>
       </div>
     </div>
 
@@ -1126,8 +1263,8 @@ function onDocsClick(ev: MouseEvent): void {
           <p>
             Nostr relays are cheap, replicated event stores with live subscriptions. WebRTC needs two peers to exchange
             an SDP offer, an SDP answer and (optionally) more offers later. This protocol maps those messages onto
-            Nostr events so that <strong>no signaling server exists</strong>: any client can create a room, which
-            turns that browser tab into the room's server.
+            Nostr events so that <strong>no signaling server exists</strong>: any client can open a Pub, which
+            turns that browser tab into the Pub's server.
           </p>
           <div class="principles">
             <div class="principle">
@@ -1135,7 +1272,7 @@ function onDocsClick(ev: MouseEvent): void {
               One kind-30069 event = one <code class="inline-code">RTCPeerConnection</code> = one guest. The host keeps
               N offers open (addressable by <code class="inline-code">d = offerId</code>), renews them before they
               expire, deletes consumed ones and immediately publishes replacements. The feed groups a host's slots for
-              the same <code class="inline-code">roomId</code> into one room card; if two guests pick the same slot,
+              the same <code class="inline-code">roomId</code> into one Pub card; if two guests pick the same slot,
               the host rejects the second answer with an ephemeral
               <code class="inline-code">answer-rejected</code> signal and that guest retries another open slot.
             </div>
@@ -1159,16 +1296,16 @@ function onDocsClick(ev: MouseEvent): void {
             </div>
             <div class="principle">
               <strong>Posts disappear when done.</strong>
-              Hosts delete offers (kind 5) when consumed or when closing the room; guests delete their own answers as
+              Pub Hosts delete offers (kind 5) when consumed or when closing the Pub; guests delete their own answers as
               soon as the connection is established (or on leave/failure). NIP-40 expirations are the safety net when a
               tab disappears without cleaning up.
             </div>
             <div class="principle">
               <strong>Private means encrypted content and invite-only.</strong>
               A password derives an AES-256-GCM key (PBKDF2-SHA-256). P2P offers, answers and signals become ciphertext
-              envelopes; private offers leak no title, mode, capability or guest name. Private rooms are never listed
-              in WebRTC rooms: <code class="inline-code">offers.list()</code>/<code class="inline-code">offers.rooms()</code>
-              and the P2P feed return public rooms only; invited buyers resolve the hidden private room through their
+              envelopes; private offers leak no title, mode, capability or guest name. Private Pubs are never listed
+              in Pubs Open Now: <code class="inline-code">offers.list()</code>/<code class="inline-code">offers.rooms()</code>
+              and the P2P feed return Public Pubs only; invited guests resolve the hidden Private Pub through their
               invitation's room key and generated strong password (or <code class="inline-code">acceptInvite()</code>).
             </div>
             <div class="principle">
@@ -1178,8 +1315,8 @@ function onDocsClick(ev: MouseEvent): void {
             </div>
             <div class="principle">
               <strong>Capabilities combine freely.</strong>
-              Video, audio and data (chat + files) can be enabled in any combination. Data-only, audio-only,
-              media + data and full rooms all use the same offer/answer and renegotiation flow.
+              Video, audio and data (Pub Chat + files) can be enabled in any combination. Data-only, audio-only,
+              media + data and full Pubs all use the same offer/answer and renegotiation flow.
             </div>
             <div class="principle">
               <strong>The marketplace lives on the same relays.</strong>
@@ -1190,16 +1327,16 @@ function onDocsClick(ev: MouseEvent): void {
             </div>
             <div class="principle">
               <strong>Messenger and invites use standard NIPs.</strong>
-              Kind-4 NIP-04 direct messages and kind-3 contact lists power the Messenger tab; private WebRTC room
+              Kind-4 NIP-04 direct messages and kind-3 contact lists power the Messenger tab; Private Pub
               invitations with generated strong passwords travel as structured JSON inside those encrypted DMs. Sellers
-              can also publish a public room under their store name (store-linked kind-30069 offers).
+              can also open a Public Pub under their store name (store-linked kind-30069 offers).
             </div>
             <div class="principle">
-              <strong>Call mode is a protected room invitation that rings.</strong>
-              Calling a contact generates a fresh 24-character strong password, creates a single-slot private WebRTC
-              room, sends a <code class="inline-code">RoomInvite</code> with <code class="inline-code">purpose:"call"</code>
+              <strong>Call mode is a protected Private Pub invitation that rings.</strong>
+              Calling a contact generates a fresh 24-character strong password, creates a single-slot Private Pub,
+              sends a <code class="inline-code">RoomInvite</code> with <code class="inline-code">purpose:"call"</code>
               over NIP-04 and opens the caller's call screen. If the contact is online, a fresh call invitation
-              automatically opens their incoming call screen; accepting joins the hidden password-protected room. Call
+              automatically opens their incoming call screen; accepting enters the hidden password-protected Pub. Call
               control signals (declined / busy / cancelled / ended) are encrypted DMs too.
             </div>
             <div class="principle">
@@ -1225,6 +1362,17 @@ function onDocsClick(ev: MouseEvent): void {
               <code class="inline-code">live-location</code> JSON inside NIP-04 DMs. The chat renders one updating
               OpenStreetMap card per share; stopping sends an <code class="inline-code">active:false</code> update.
             </div>
+            <div class="principle">
+              <strong>Dating is privacy-first and decentralized.</strong>
+              The dedicated <code class="inline-code">#/dating</code> platform reuses the existing Nostr identity,
+              relays and Messenger kind-4 DMs with no separate account or server. Profiles, private DOB/preferences,
+              encrypted photos, likes, mutual matches, double-encrypted match messages/attachments, sealed reports/
+              evidence, signed governance (kind 30095) and immutable moderation actions (kind 1076) are all derived
+              client-side. A real secp256k1 zero-knowledge 18+ range proof protects privacy but is honestly labelled
+              self-attested unless trusted age issuers are configured; relays/moderators cannot decrypt match
+              messages or sealed reports they were not recipients of. Full protocol and threat model:
+              <a class="text-link" href="https://github.com/hdlopesrocha/nostr-webrtc/blob/main/docs/DATING.md" target="_blank" rel="noopener">docs/DATING.md</a>.
+            </div>
           </div>
         </section>
 
@@ -1232,21 +1380,22 @@ function onDocsClick(ev: MouseEvent): void {
         <section id="quickstart" class="doc-section">
           <h2><Play :size="20" /> Quick start</h2>
           <p>
-            Open the app, then call <code class="inline-code">window.NostrHall</code> or
+            Open the app, then call <code class="inline-code">window.NostrPub</code>, <code class="inline-code">window.NostrHall</code> or
             <code class="inline-code">window.NostrWebRTC</code> from the devtools console — or
             from this page's <a href="#console" class="text-link">live console</a>. The UI and the API share the same
             state, so an API-created room appears in the normal workspace.
           </p>
-          <CodeBlock :code="quickHost" language="js" title="Host — create a room and publish offers" />
-          <CodeBlock :code="quickGuest" language="js" title="Guest — list open offers, join and share" />
-          <CodeBlock :code="quickPrivate" language="js" title="Private room — password-encrypted offers & answers" />
+          <CodeBlock :code="quickHost" language="js" title="Pub Host — open a Pub and publish offers" />
+          <CodeBlock :code="quickGuest" language="js" title="Guest — list open offers, enter a Pub and share" />
+          <CodeBlock :code="quickPrivate" language="js" title="Private Pub — password-encrypted offers & answers" />
           <CodeBlock :code="quickFiles" language="js" title="Files — localStorage folder explorer, shared list & on-request downloads" />
-          <CodeBlock :code="quickStore" language="js" title="Stores, images, BTC pricing, cart & seller public rooms" />
+          <CodeBlock :code="quickStore" language="js" title="Stores, images, BTC pricing, cart & seller Public Pubs" />
           <CodeBlock :code="quickCatalog" language="js" title="Product catalog — all stores, categories, recent & distance sorting" />
           <CodeBlock :code="quickReports" language="js" title="Community reports — hide spam, unavailable & stale listings (NIP-56 kind 1984)" />
-          <CodeBlock :code="quickMessenger" language="js" title="Messenger — contacts, NIP-04 DMs & private room invitations" />
+          <CodeBlock :code="quickMessenger" language="js" title="Messenger — your mates, NIP-04 DMs & Private Pub invitations" />
           <CodeBlock :code="quickLocation" language="js" title="Live location — real-time encrypted sharing in chat (both peers)" />
           <CodeBlock :code="quickCalls" language="js" title="Call mode — call a Nostr contact & incoming call screen" />
+          <CodeBlock :code="quickDating" language="js" title="Dating — privacy-first profiles, ZK 18+, E2E match chat, sealed reports & moderation" />
           <CodeBlock :code="quickEscrow" language="js" title="Self escrow — 2-of-2 multisig payment workflow for a store order" />
           <div class="callout">
             <Info :size="16" />
@@ -1262,7 +1411,7 @@ function onDocsClick(ev: MouseEvent): void {
         <section id="api" class="doc-section">
           <h2><Code :size="20" /> JavaScript API</h2>
           <p>
-            The entire API surface lives on <code class="inline-code">window.NostrHall</code>, with
+            The entire API surface lives on <code class="inline-code">window.NostrPub</code> (with legacy aliases <code class="inline-code">window.NostrHall</code> / <code class="inline-code">window.NostrWebRTC</code>), with
             <code class="inline-code">window.NostrWebRTC</code> kept as an alias for compatibility. All methods are safe
             to call at any time after the page has loaded. Handle listeners return an unsubscribe function.
           </p>
@@ -1275,7 +1424,7 @@ function onDocsClick(ev: MouseEvent): void {
               </thead>
               <tbody>
                 <tr><td><code>version</code>, <code>protocol</code>, <code>protocolVersion</code></td><td>App version, protocol id <code>"nostr-webrtc/1"</code> and numeric version <code>1</code>.</td></tr>
-                <tr><td><code>kinds</code></td><td><code>{ OFFER: 30069, ANSWER: 1069, SIGNAL: 20069, DELETE: 5, STORE: 30070, STORE_IMAGE: 30071, STORE_ORDER: 30072, CONTACTS: 3, DM: 4, ESCROW_CONTRACT: 30073, ESCROW_ACTION: 1074 }</code>.</td></tr>
+                <tr><td><code>kinds</code></td><td><code>{ NOTE: 1, CONTACTS: 3, DM: 4, DELETE: 5, ANSWER: 1069, ESCROW_ACTION: 1074, AUDIO_CONTROL: 1075, DATING_MODERATION_ACTION: 1076, REPORT: 1984, SIGNAL: 20069, AUDIO_PRESENCE: 20070, OFFER: 30069, STORE: 30070, STORE_IMAGE: 30071, STORE_ORDER: 30072, ESCROW_CONTRACT: 30073, CATEGORY: 30074, ARBITRATOR: 30075, ARBITRATOR_REVIEW: 30076, SOCIAL_MEDIA: 30077, APP_DATA: 30078, AUDIO_ROOM: 30079, DONATION: 30080, DATING_PROFILE: 30090, DATING_PRIVATE: 30091, DATING_PHOTO_CHUNK: 30092, DATING_REPORT: 30094, DATING_GOVERNANCE: 30095, DATING_MODERATION_NOTE: 30097, DATING_EVIDENCE_CHUNK: 30098, DATING_APPEAL: 30099 }</code>.</td></tr>
                 <tr><td><code>identity.getPublicKey()</code></td><td>Hex public key of the local identity.</td></tr>
                 <tr><td><code>identity.getNpub()</code></td><td>Bech32 <code>npub1…</code> of the local identity.</td></tr>
                 <tr><td><code>identity.exportNsec()</code></td><td>Returns the local secret key as <code>nsec1…</code>.</td></tr>
@@ -1283,13 +1432,13 @@ function onDocsClick(ev: MouseEvent): void {
                 <tr><td><code>config.get()</code></td><td>Returns <code>{ relays, hashtag, iceServers }</code>.</td></tr>
                 <tr><td><code>config.set(patch)</code></td><td>Updates any of <code>relays</code> (string[]), <code>hashtag</code> (string), <code>iceServers</code> (RTCIceServer[]), persists and returns the new config. The feed re-subscribes automatically. Changing <code>relays</code> or <code>hashtag</code> throws while hosting/attending.</td></tr>
                 <tr><td><code>offers.list()</code></td><td>Current open <strong>public</strong> single-use offer slots as plain summaries: <code>offerId, roomId, address, eventId, pubkey, npub, isMine, isPrivate, title, hostName, mode, caps, storeId, createdAt, expiresAt, event</code>. Private/invite-only rooms are never returned here.</td></tr>
-                <tr><td><code>offers.rooms()</code></td><td>Public WebRTC rooms grouped from their open slots: <code>{ key, roomId, pubkey, npub, isMine, isPrivate, title, hostName, mode, caps, storeId, openSlots, createdAt, expiresAt, offerIds, offers }</code>. Only public rooms are listed — private rooms are hidden and joinable only via invitation/key. <code>storeId</code> is set for public seller rooms linked to a store. Use <code>key</code> with <code>joinRoom()</code>.</td></tr>
+                <tr><td><code>offers.rooms()</code></td><td>Public WebRTC rooms grouped from their open slots: <code>{ key, roomId, pubkey, npub, isMine, isPrivate, title, hostName, mode, caps, storeId, openSlots, createdAt, expiresAt, offerIds, offers }</code>. Only Public Pubs are listed — Private Pubs are hidden and joinable only via invitation/key. <code>storeId</code> is set for public seller rooms linked to a store. Use <code>key</code> with <code>joinRoom()</code>.</td></tr>
                 <tr><td><code>offers.subscribe(cb)</code></td><td>Calls <code>cb(offers)</code> on every feed change. Returns an unsubscribe function.</td></tr>
                 <tr><td><code>offers.refresh()</code></td><td>Clears the local feed cache and re-subscribes to relays.</td></tr>
                 <tr><td><code>room.create(options)</code></td><td>Creates and starts hosting a room; resolves with a <code>RoomHandle</code> after the first offers are published. Options: <code>{ title, mode, caps: { audio, video, data? }, isPrivate, password?, poolSize?, hostName, storeId? }</code>. <code>caps.data</code> enables chat + file sharing and defaults to <code>true</code>; at least one capability is required.</td></tr>
                 <tr><td><code>room.current()</code></td><td><code>RoomHandle</code> for the active hosted room or <code>null</code>.</td></tr>
                 <tr><td><code>joinRoom(roomKey, options)</code></td><td>Joins a grouped public room from <code>offers.rooms()</code>, or an invite-only private room by its private key <code>&lt;hostPubkey&gt;:&lt;roomId&gt;:private</code> when you know its password (e.g. from a <code>RoomInvite</code> — <code>messenger.acceptInvite()</code> does this automatically). Picks a random open slot, and if another guest takes it first (host sends <code>answer-rejected</code>) automatically waits for the replacement offer and retries another slot. Same options as <code>join()</code>.</td></tr>
-                <tr><td><code>join(offerIdOrEventId, options)</code></td><td>Joins one specific public single-use slot (offerId or offer event id from <code>offers.list()</code>). Decrypts the offer and resolves with a <code>SessionHandle</code>; signaling continues asynchronously. Options: <code>{ name, password?, tracks: { mic, cam, screen } }</code>. Rejects with <code>WrongPasswordError</code> on a bad password. Invite-only private rooms are joined via <code>joinRoom(privateKey, options)</code> or <code>messenger.acceptInvite()</code>.</td></tr>
+                <tr><td><code>join(offerIdOrEventId, options)</code></td><td>Joins one specific public single-use slot (offerId or offer event id from <code>offers.list()</code>). Decrypts the offer and resolves with a <code>SessionHandle</code>; signaling continues asynchronously. Options: <code>{ name, password?, tracks: { mic, cam, screen } }</code>. Rejects with <code>WrongPasswordError</code> on a bad password. Invite-only Private Pubs are joined via <code>joinRoom(privateKey, options)</code> or <code>messenger.acceptInvite()</code>.</td></tr>
                 <tr><td><code>session.current()</code></td><td><code>SessionHandle</code> for the active guest session or <code>null</code>.</td></tr>
                 <tr><td><code>on(event, cb)</code></td><td>App events: <code>'room'</code> (roomId | null), <code>'session'</code> (offerId | null), <code>'identity'</code> (pubkey), <code>'log'</code> (log entry), <code>'call'</code> (<code>CallSnapshot | null</code>). Returns an unsubscribe function.</td></tr>
                 <tr><td><code>logs.list()</code></td><td>Recent relay and protocol log entries, newest first: <code>{ id, ts, level, scope, text }</code>.</td></tr>
@@ -1363,11 +1512,11 @@ function onDocsClick(ev: MouseEvent): void {
                 <tr><td><code>stores.unlock(address, password)</code></td><td>Decrypts a private store + caches the password for its images; rejects with <code>WrongPasswordError</code> on bad password.</td></tr>
                 <tr><td><code>stores.save(input)</code></td><td>Publishes/replaces your store and referenced images: <code>{ payload, images, isPrivate, password, publishedImageIds? }</code> → <code>{ eventId, address, store }</code>. Removes images no longer referenced via kind 5.</td></tr>
                 <tr><td><code>stores.remove(address)</code></td><td>Deletes your store, its images and local draft via NIP-09 kind 5.</td></tr>
-                <tr><td><code>stores.orders()</code></td><td>All order/lock events from the feed: <code>{ address, orderId, storeId, storePubkey, productId, status, buyerName, buyerPubkey, buyerNpub, isMine, eventId, createdAt, updatedAt, event }</code>.</td></tr>
+                <tr><td><code>stores.orders()</code></td><td>All order events from the feed: <code>{ address, orderId, storeId, storePubkey, productId, status, buyerName, buyerPubkey, buyerNpub, isMine, eventId, createdAt, updatedAt, event }</code>.</td></tr>
                 <tr><td><code>stores.cart()</code></td><td>Your own orders enriched for the Cart tab: <code>{ order, storeName, storeNpub, productId, productName, productDescription, price, currency, payment, image, payloadUnlocked }</code>.</td></tr>
-                <tr><td><code>stores.lock(address, productId, buyerName)</code></td><td>Locks a product for this identity by publishing a kind-30072 order (status <code>"locked"</code>); returns the order summary. Throws when already locked.</td></tr>
+                <tr><td><code>stores.lock(address, productId, buyerName)</code></td><td>Adds a product to this identity's cart by publishing a kind-30072 order (status <code>"locked"</code> for protocol compatibility); returns the order summary. Other buyers are never blocked; throws only when you already have the product in your cart.</td></tr>
                 <tr><td><code>stores.setOrderStatus(orderId, status)</code></td><td>Buyer-only: republishes own order with <code>"paid"</code> or <code>"locked"</code>.</td></tr>
-                <tr><td><code>stores.removeOrder(orderId)</code></td><td>Buyer-only: deletes own order (cancel lock or remove from cart).</td></tr>
+                <tr><td><code>stores.removeOrder(orderId)</code></td><td>Buyer-only: deletes own order (remove from cart or delete paid order).</td></tr>
                 <tr><td><code>stores.publicRoom(address)</code></td><td>Live public <code>RoomGroup</code> linked to the store (hosted under the store name), or <code>null</code>.</td></tr>
                 <tr><td><code>stores.publishPublicRoom(address, options?)</code></td><td>Seller-only: creates a public HostRoom with <code>storeId</code> and hostName = store name; returns a <code>RoomHandle</code>.</td></tr>
                 <tr><td><code>stores.joinPublicRoom(address, options)</code></td><td>Joins the seller's live public room (regular <code>JoinOptions</code>); returns a <code>SessionHandle</code>.</td></tr>
@@ -1433,19 +1582,39 @@ function onDocsClick(ev: MouseEvent): void {
               </tbody>
             </table>
           </div>
+          <h3>Dating API (<code>window.NostrPub.dating</code>)</h3>
+          <div class="table-wrap">
+            <table class="api-table">
+              <thead>
+                <tr><th>Member</th><th>Description</th></tr>
+              </thead>
+              <tbody>
+                <tr><td><code>dating.status()</code></td><td>Readiness, profile summary, active enforcement, governance, blocked list, match/card counts, configured roots/age issuers.</td></tr>
+                <tr><td><code>dating.saveProfile(input)</code> / <code>profile()</code> / <code>setVisibility(v)</code> / <code>deleteProfile()</code></td><td>Create/update private profile and encrypted discoverable card/tombstone (DOB + ZK proof + optional issuer credential, visibility and field visibility), or delete profile with best-effort NIP-09 deletion requests.</td></tr>
+                <tr><td><code>dating.addPhoto(file, vis?)</code> / <code>updatePhoto</code> / <code>setMainPhoto</code> / <code>reorderPhotos</code> / <code>deletePhoto</code> / <code>photoUrl(owner, id, variant?)</code></td><td>Validate/re-encode image (metadata stripped), AES-256-GCM encrypt and chunk to kind 30092, manage public/matches/private visibility and decrypt photo previews/thumbs for permitted viewers.</td></tr>
+                <tr><td><code>dating.discover({ query?, limit?, offset?, preferences? })</code> / <code>card(pk)</code> / <code>fetchCard(pk)</code></td><td>Local search/filter/compatibility over decrypted cards (age, location, coarse geo, languages, interests/hobbies/lifestyle, any/all/at-least modes), excluding blocked/passed/enforced with optional preference overrides.</td></tr>
+                <tr><td><code>dating.incomingLikes()</code> / <code>like(pk)</code> / <code>pass(pk)</code> / <code>block(pk)</code> / <code>unblock(pk)</code></td><td>NIP-44 encrypted likes and mutual match creation (returns <code>{ matched, match }</code>), private pass/block lists, incoming likes respecting inbox privacy.</td></tr>
+                <tr><td><code>dating.matches()</code> / <code>match(id)</code> / <code>messages(id)</code> / <code>sendMessage(id, text, attachment?)</code> / <code>rotateMatchKey(id)</code> / <code>unmatch(id)</code></td><td>Matches with encrypted peer cards, match message history, double-encrypted messages/attachments inside NIP-44 DMs, key epoch rotation and unmatch.</td></tr>
+                <tr><td><code>dating.preferences()</code> / <code>updatePreferences(patch)</code> / <code>settings()</code> / <code>updateSettings(patch)</code></td><td>Self-encrypted discovery preferences and inbox/notification settings.</td></tr>
+                <tr><td><code>dating.submitReport(input)</code> / <code>myReports()</code> / <code>submitAppeal(input)</code> / <code>myAppeals()</code> / <code>enforcement(pk)</code> / <code>myDecisions()</code></td><td>Sealed reports with optional selected messages and encrypted screenshot evidence, own status lists, sealed appeals, derived enforcement state and own moderation decisions.</td></tr>
+                <tr><td><code>dating.moderation.*</code></td><td><code>isModerator()</code>, <code>activeModerators()</code>, <code>auditLog()</code>, <code>cases(filter?)</code>, <code>appeals()</code>, <code>addNote(reportId,text)</code>, <code>moderate(input)</code> (assign/request-info/dismiss/warning/suspend/remove/restrict/reopen/appeal-claim/appeal-decision), <code>claimAppeal</code>, <code>reviewAppeal</code>, <code>evidence(reportId,fileId)</code>, <code>addModerator</code>, <code>removeModerator</code>. Protected calls re-check current governance role and throw when not an active moderator.</td></tr>
+                <tr><td><code>dating.configureGovernanceRoots(roots)</code> / <code>configureAgeIssuers(issuers)</code></td><td>Local deployment trust configuration for root-signed governance (kind 30095) and optional trusted age credential issuers.</td></tr>
+              </tbody>
+            </table>
+          </div>
         </section>
 
         <!-- ============================ LIVE CONSOLE ============================ -->
         <section id="console" class="doc-section">
           <h2><Terminal :size="20" /> Live console</h2>
           <p>
-            These buttons execute real calls on <code class="inline-code">window.NostrWebRTC</code> in this tab. Your
+            These buttons execute real calls on <code class="inline-code">window.NostrPub</code> (legacy aliases <code class="inline-code">NostrHall</code> / <code class="inline-code">NostrWebRTC</code>) in this tab. Your
             current identity: <code class="inline-code">{{ npubShort }}</code>.
           </p>
           <div class="console-grid">
             <div class="console panel">
               <div class="console-head">
-                <span class="console-title"><Terminal :size="14" /> window.NostrWebRTC</span>
+                <span class="console-title"><Terminal :size="14" /> window.NostrPub</span>
                 <span class="console-hint">click to evaluate</span>
               </div>
               <div class="console-btns">
@@ -1484,13 +1653,15 @@ function onDocsClick(ev: MouseEvent): void {
         <section id="kinds" class="doc-section">
           <h2><FileCode2 :size="20" /> Event kinds</h2>
           <p>
-            Twelve event kinds are used. Kinds are chosen in ranges defined by NIP-01 / NIP-16 so relay behavior is
-            standard: addressable offers, stores, product images, orders and escrow contracts live in the 30000 range;
-            regular answers, escrow actions, NIP-56 reports and encrypted direct messages in the 1000s / kind 4;
-            ephemeral signals in the 20000 range; contacts use NIP-02 kind 3; and deletions use the universal kind 5.
-            Escrow actions use regular kind <code class="inline-code">1074</code> (not 30074) so multiple immutable
-            actions per author are stored rather than replaced. Reports use standard NIP-56 kind
-            <code class="inline-code">1984</code>.
+            Thirty-one event kinds are used. Kinds are chosen in ranges defined by NIP-01 / NIP-16 so relay behavior is
+            standard: addressable offers, stores, product images, orders, escrow contracts, audio room metadata,
+            social media and donation records live in the 30000 range; regular answers, audio permission controls,
+            escrow actions, NIP-56 reports and encrypted direct messages in the 1000s / kind 4; ephemeral signals,
+            audio presence and relay metrics in the 20000 range; contacts use NIP-02 kind 3; and deletions use kind 5.
+            Escrow actions use kind <code class="inline-code">1074</code> and audio control events kind
+            <code class="inline-code">1075</code> so multiple immutable events per author are stored rather than
+            replaced. Audio conversations reuse the existing ephemeral kind <code class="inline-code">20069</code>
+            for NIP-04 encrypted WebRTC signaling (tagged <code class="inline-code">nostr-audio-signal</code>).
           </p>
           <div class="table-wrap">
             <table class="api-table">
@@ -1503,7 +1674,7 @@ function onDocsClick(ev: MouseEvent): void {
                   <td><strong>P2P offer</strong></td>
                   <td>Parameterized replaceable (addressable): one event per <code>(pubkey, d)</code>; newer <code>created_at</code> replaces older.</td>
                   <td>Host</td>
-                  <td>Renewed every 45s, deleted by host when consumed or room closed, expires after 150s without renewal (NIP-40). Public offers populate WebRTC rooms; private offers are encrypted and hidden from the rooms feed/API (invite-only).</td>
+                  <td>Renewed every 45s, deleted by host when consumed or room closed, expires after 150s without renewal (NIP-40). Public offers populate Pubs Open Now; private offers are encrypted and hidden from the Pubs Open Now feed/API (invite-only).</td>
                 </tr>
                 <tr>
                   <td><code>1069</code></td>
@@ -1518,6 +1689,34 @@ function onDocsClick(ev: MouseEvent): void {
                   <td>Ephemeral (20000–29999): forwarded to live subscribers, never stored.</td>
                   <td>Host or guest</td>
                   <td>Ignored if older than 180s. Retries are re-signed with a fresh event id; idempotency via <code>renegId</code>.</td>
+                </tr>
+                <tr>
+                  <td><code>30079</code></td>
+                  <td><strong>Audio room metadata</strong></td>
+                  <td>Parameterized replaceable (addressable), <code>d = conversationId</code>.</td>
+                  <td>Post creator / host</td>
+                  <td>Links the audio conversation to a post, sets speaking policy, moderator list, <code>authVersion</code>, <code>recordingPolicy</code> (<code>host-and-moderators</code> default / <code>host-only</code> / <code>disabled</code>), optional donation config and optional password verifier (<code>v, salt, iterations, publicKey</code> of a PBKDF2-derived secp256k1 key). Never contains the password. <code>live:false</code> ends the conversation.</td>
+                </tr>
+                <tr>
+                  <td><code>1075</code></td>
+                  <td><strong>Audio control</strong></td>
+                  <td>Regular, stored.</td>
+                  <td>Listeners, creator or moderators</td>
+                  <td>Signed speak requests/cancels, grants/rejections/revocations, moderator changes, participant removal and optional recording start/stop announcements (<code>recordingId</code>). Params carry <code>conversationId</code>, <code>authVersion</code>, request/grant/recording ids and optional password proof signature. Reducer validates actor/role, proof, request state, recording policy, replay and authVersion; stale/unauthorized events are ignored.</td>
+                </tr>
+                <tr>
+                  <td><code>20070</code></td>
+                  <td><strong>Audio presence</strong></td>
+                  <td>Ephemeral (20000–29999), forwarded only.</td>
+                  <td>Any audio participant</td>
+                  <td>Join/leave presence, display name and lightweight relay capacity metrics (health/load/max children), tagged with <code>conversationId</code>. Optional v1 fields <code>micEnabled</code>/<code>transmitting</code>/<code>cameraEnabled</code>/<code>screenSharing</code> feed participant-view mic/video/connection state (active speaking is detected from PCM RMS, never these flags). Heartbeat keeps peers online; stale presence triggers automatic topology failover. No live audio, camera or screen content traverses Nostr.</td>
+                </tr>
+                <tr>
+                  <td><code>30080</code></td>
+                  <td><strong>Donation config / request</strong></td>
+                  <td>Parameterized replaceable (addressable), <code>d = cfg_&lt;postId&gt;</code> or <code>donationId</code>.</td>
+                  <td>Post author (config) / donor (request)</td>
+                  <td>Public post-linked Bitcoin donation configuration or request with address, network, amount in integer sats, donor identity and optional txid proof. Events never claim confirmation; <code>donationService</code> verifies the txid output amount/script/confirmations against the configured Bitcoin chain provider before counting it in summaries.</td>
                 </tr>
                 <tr>
                   <td><code>5</code></td>
@@ -1580,7 +1779,63 @@ function onDocsClick(ev: MouseEvent): void {
                   <td><strong>Direct message</strong></td>
                   <td>Regular, stored (NIP-04).</td>
                   <td>Sender</td>
-                  <td><code>p</code> tags the recipient; <code>content</code> is NIP-04 encrypted (<code>AES-256-CBC</code> + <code>?iv=</code>) and decrypts to text, a <code>RoomInvite</code> JSON (optionally <code>purpose:'call'</code> / <code>media</code>), a <code>call-signal</code> JSON or an <code>escrow-request</code> JSON. Tagged with the app hashtag and <code>nostr-dm</code>.</td>
+                  <td><code>p</code> tags the recipient; <code>content</code> is NIP-04 encrypted (<code>AES-256-CBC</code> + <code>?iv=</code>) and decrypts to text, a <code>RoomInvite</code> JSON (optionally <code>purpose:'call'</code> / <code>media</code>), a <code>call-signal</code> JSON or an <code>escrow-request</code> JSON. Tagged with the app hashtag and <code>nostr-dm</code>. Dating also uses kind-4 events carrying <strong>NIP-44</strong> encrypted <code>dating-envelope</code> JSON letters (like, match-profile, message, key-rotate, unmatch), routed to Dating and hidden from ordinary Messenger threads.</td>
+                </tr>
+                <tr>
+                  <td><code>30090</code></td>
+                  <td><strong>Dating profile card</strong></td>
+                  <td>Addressable (<code>d = author pubkey</code>).</td>
+                  <td>Profile owner</td>
+                  <td>AES-256-GCM directory-encrypted <code>dating-card</code> or <code>dating-tombstone</code>: only fields/photos allowed by visibility switches, ZK 18+ proof, optional issuer credential. Tombstone hides/deactivates.</td>
+                </tr>
+                <tr>
+                  <td><code>30091</code></td>
+                  <td><strong>Dating private state</strong></td>
+                  <td>Addressable (<code>d = "private"</code>).</td>
+                  <td>Owner only</td>
+                  <td>Self-addressed NIP-44 encrypted DOB, full profile, preferences, inbox/notification settings, likes/passes/blocks, matches, local report/appeal summaries.</td>
+                </tr>
+                <tr>
+                  <td><code>30092</code></td>
+                  <td><strong>Dating photo chunk</strong></td>
+                  <td>Addressable (<code>d = blobId-pN</code>).</td>
+                  <td>Owner</td>
+                  <td>AES-256-GCM encrypted re-encoded photo blob (preview + thumb) split into base64 ciphertext chunks; per-photo AES key appears only in permitted profile cards.</td>
+                </tr>
+                <tr>
+                  <td><code>30094</code> / <code>30099</code></td>
+                  <td><strong>Dating report / appeal</strong></td>
+                  <td>Addressable (<code>d = id</code>).</td>
+                  <td>Reporter / appellant</td>
+                  <td>Sealed envelope encrypted with a random AES-256-GCM key wrapped by NIP-44 to each active moderator + governance root at submission. Includes category/description/selected messages/evidence keys or appeal explanation. No target <code>p</code> tag.</td>
+                </tr>
+                <tr>
+                  <td><code>30095</code></td>
+                  <td><strong>Dating governance</strong></td>
+                  <td>Addressable (<code>d = "dating-governance"</code>), latest-wins.</td>
+                  <td>Configured governance root only</td>
+                  <td>Signed moderator registry: sequence, updatedAt, entries <code>{ pubkey, addedAt, removedAt }</code>. Clients validate root signature and derive active moderators at any timestamp; removal takes effect immediately.</td>
+                </tr>
+                <tr>
+                  <td><code>30097</code></td>
+                  <td><strong>Dating moderation note</strong></td>
+                  <td>Addressable (<code>d = noteId</code>).</td>
+                  <td>Active moderator</td>
+                  <td>Sealed envelope internal note encrypted to active moderators/roots, never shown to reporter or target.</td>
+                </tr>
+                <tr>
+                  <td><code>30098</code></td>
+                  <td><strong>Dating evidence chunk</strong></td>
+                  <td>Addressable (<code>d = blobId-pN</code>), optional NIP-40 expiration.</td>
+                  <td>Report/appeal author</td>
+                  <td>AES-256-GCM encrypted screenshot evidence chunk; AES key sealed inside report/appeal envelope; retention 180 days enforced by client checks + expiration tag.</td>
+                </tr>
+                <tr>
+                  <td><code>1076</code></td>
+                  <td><strong>Dating moderation action</strong></td>
+                  <td>Regular, stored (immutable audit).</td>
+                  <td>Active moderator / governance root</td>
+                  <td>Signed action JSON: assign, request-info, dismiss, warning, suspend (with expiresAt), remove (permanent), restrict (repeat offender), reopen, appeal-claim, appeal-decision (upheld/overturned/modified). Original decisions are never edited; clients derive enforcement deterministically.</td>
                 </tr>
               </tbody>
             </table>
@@ -1671,9 +1926,9 @@ function onDocsClick(ev: MouseEvent): void {
           <CodeBlock :code="offerPublicPayload" language="json" title="Public offer · content (OfferPayload)" />
           <h3>Private offer example</h3>
           <p>
-            Tags contain only routing and privacy markers; the content is the encryption envelope. Private rooms are
-            <strong>never shown in WebRTC rooms</strong> — <code class="inline-code">offers.list()</code> and
-            <code class="inline-code">offers.rooms()</code> return public rooms only, and the P2P tab has no private
+            Tags contain only routing and privacy markers; the content is the encryption envelope. Private Pubs are
+            <strong>never shown in Pubs Open Now</strong> — <code class="inline-code">offers.list()</code> and
+            <code class="inline-code">offers.rooms()</code> return Public Pubs only, and the P2P tab has no private
             cards. Clients still subscribe to kind-30069 events so an invitation's room key can resolve the hidden
             private group internally; title, mode and capabilities are revealed only after decrypting with the
             invitation password. Private offers are joinable only via a Messenger invitation
@@ -1754,7 +2009,7 @@ function onDocsClick(ev: MouseEvent): void {
               connection before waiting for the host's replacement offer — the host waits
               <code class="inline-code">collisionGraceMs</code> (400 ms) after consuming a slot, so the winner's
               ICE/DTLS handshake starts only after the rejected attempt is gone — then deletes its rejected answer and
-              starts again on another open slot (up to 5 attempts). The payload is encrypted for private rooms like
+              starts again on another open slot (up to 5 attempts). The payload is encrypted for Private Pubs like
               every other signal.
             </li>
           </ul>
@@ -1840,7 +2095,7 @@ function onDocsClick(ev: MouseEvent): void {
             <li>
               <strong>Private stores are encrypted locally with the store password.</strong> The store payload is
               wrapped in the same AES-256-GCM / PBKDF2-SHA-256 (210k iterations, fresh 16-byte salt + 12-byte IV) envelope
-              used by private rooms. Unlocking happens in the browser; the password is never sent to a relay. Only the
+              used by Private Pubs. Unlocking happens in the browser; the password is never sent to a relay. Only the
               store id (<code class="inline-code">d</code>), timestamps, author and privacy marker remain visible.
             </li>
             <li>
@@ -1901,7 +2156,7 @@ function onDocsClick(ev: MouseEvent): void {
             chips group the results; sorting switches between <strong>Most recent</strong> and
             <strong>Nearest to me</strong>.
           </p>
-          <CodeBlock :code="quickCatalog" language="js" title="Cross-store product catalog via window.NostrHall" />
+          <CodeBlock :code="quickCatalog" language="js" title="Cross-store product catalog via window.NostrPub" />
           <div class="table-wrap">
             <table class="api-table">
               <thead>
@@ -1941,7 +2196,7 @@ function onDocsClick(ev: MouseEvent): void {
             <strong>Report store</strong> on store detail and <strong>Report</strong> on every product card and catalog
             card (never for the owner's own listing).
           </p>
-          <CodeBlock :code="quickReports" language="js" title="Reporting stores/products via window.NostrHall" />
+          <CodeBlock :code="quickReports" language="js" title="Reporting stores/products via window.NostrPub" />
           <div class="table-wrap">
             <table class="api-table">
               <thead>
@@ -1952,7 +2207,7 @@ function onDocsClick(ev: MouseEvent): void {
                 <tr><td><strong>Immediate self-hide</strong></td><td>Once your own report is indexed, the reported store/product disappears from <em>your</em> directory, catalog, detail view and API product lists immediately.</td></tr>
                 <tr><td><strong>Community threshold</strong></td><td>When <code class="inline-code">reportThreshold</code> distinct reporter pubkeys (default <strong>2</strong>, override <code class="inline-code">?reportThreshold=</code>) report the same store (store-level reports) or the same product (product-level reports), the item is hidden for every client. Duplicate reports from the same identity count once.</td></tr>
                 <tr><td><strong>Stale seller rule</strong></td><td>If a store's last update is at least <code class="inline-code">staleDays</code> days old (default <strong>30</strong>, override <code class="inline-code">?staleDays=</code>; <code class="inline-code">0</code> for tests/demos), one <code class="inline-code">seller_inactive</code> report hides it for everyone without needing a second reporter. A stale store with only spam/unavailable reports still needs the normal threshold.</td></tr>
-                <tr><td><strong>What “hidden” means</strong></td><td>Hidden stores are removed from the Stores directory/stat counts and detail view; hidden products are removed from store product grids, the Products catalog, recent products, categories and the API <code class="inline-code">stores.products()</code>/<code class="inline-code">stores.categories()</code> results. Moderation notes show how many reported listings are hidden. Because NIP-09 deletions are author-only, other clients cannot erase an author's kind-30070 event from relays — hiding is enforced deterministically by every Nostr Hall client from the public reports. The store owner can still delete or edit their own store; re-publishing keeps the same address so existing reports still apply.</td></tr>
+                <tr><td><strong>What “hidden” means</strong></td><td>Hidden stores are removed from the Stores directory/stat counts and detail view; hidden products are removed from store product grids, the Products catalog, recent products, categories and the API <code class="inline-code">stores.products()</code>/<code class="inline-code">stores.categories()</code> results. Moderation notes show how many reported listings are hidden. Because NIP-09 deletions are author-only, other clients cannot erase an author's kind-30070 event from relays — hiding is enforced deterministically by every Nostr Pub client from the public reports. The store owner can still delete or edit their own store; re-publishing keeps the same address so existing reports still apply.</td></tr>
                 <tr><td><strong>Owners</strong></td><td>A store owner cannot report their own store/products (<code class="inline-code">reports.submit</code> rejects it and the UI hides Report buttons on the owner's listings). Owners see Edit store/Edit product/Delete store controls instead.</td></tr>
                 <tr><td><strong>Signaling &amp; privacy</strong></td><td>Reports are public plaintext Nostr events: reporter pubkey, target seller/store/product, category, note and timestamp are visible to relays and anyone. Reports are immutable and remain on relays; hiding is client-side. Like any permissionless report system, identities are free and Sybil reports are theoretically possible — run trusted relays or add local relay moderation for stronger guarantees.</td></tr>
               </tbody>
@@ -1963,7 +2218,7 @@ function onDocsClick(ev: MouseEvent): void {
             <span>
               <strong>Reports hide listings, they do not delete events from relays.</strong> Only the event author can
               publish an accepted NIP-09 deletion for their store/product. If a seller is unresponsive or a product is
-              gone, reporting removes it from the Nostr Hall UI and API; the encrypted/plain store event may still exist
+              gone, reporting removes it from the Nostr Pub UI and API; the encrypted/plain store event may still exist
               on relays and be readable by other Nostr clients.
             </span>
           </div>
@@ -1971,20 +2226,21 @@ function onDocsClick(ev: MouseEvent): void {
 
         <!-- ============================ ORDERS & CART ============================ -->
         <section id="store-order-event" class="doc-section">
-          <h2><ShoppingCart :size="20" /> Orders, locks &amp; cart · kind 30072</h2>
+          <h2><ShoppingCart :size="20" /> Orders &amp; cart · kind 30072</h2>
           <p>
             Buying is a two-step, non-custodial flow. When a buyer clicks <strong>Add to cart</strong>, their browser
             publishes a buyer-authored addressable order event (<code class="inline-code">kind 30072</code>,
-            <code class="inline-code">d = orderId</code>) with status <code class="inline-code">locked</code>. The
-            product is now reserved and appears in the buyer's <strong>Cart</strong> tab and in the seller's store
-            orders. From the Cart the buyer can either start the integrated <strong>self-custodial 2-of-2 Bitcoin
-            escrow</strong> payment workflow (see <a href="#escrow" class="text-link">Self escrow payments</a>), or
-            settle directly in BTC to the store's wallet address/LNURL and mark the order
-            <code class="inline-code">paid</code> (a newer replacement at the same address). The app is never a
-            custodian: escrow funds sit in a P2WSH multisig address controlled by keys derived on the buyer's and
-            seller's devices, and delivery/confirmation is arranged through encrypted Nostr messages.
+            <code class="inline-code">d = orderId</code>) with status <code class="inline-code">locked</code> (the
+            protocol value kept for backwards compatibility). The product appears in the buyer's <strong>Cart</strong>
+            tab and in the seller's store orders without blocking any other buyer from adding the same product. From
+            the Cart the buyer can either start the integrated <strong>self-custodial 2-of-2 Bitcoin escrow</strong>
+            payment workflow (see <a href="#escrow" class="text-link">Self escrow payments</a>), or settle directly in
+            BTC to the store's wallet address/LNURL and mark the order <code class="inline-code">paid</code> (a newer
+            replacement at the same address). The app is never a custodian: escrow funds sit in a P2WSH multisig
+            address controlled by keys derived on the buyer's and seller's devices, and delivery/confirmation is
+            arranged through encrypted Nostr messages.
           </p>
-          <CodeBlock :code="orderEventSample" language="json" title="Order / lock event — kind 30072" />
+          <CodeBlock :code="orderEventSample" language="json" title="Order event — kind 30072" />
           <div class="table-wrap">
             <table class="api-table">
               <thead>
@@ -2002,15 +2258,13 @@ function onDocsClick(ev: MouseEvent): void {
           </div>
           <ul class="doc-list">
             <li>
-              <strong>Locking is first-claim reservation, not a payment.</strong> The UI disables further locks while
-              an order exists for that product (preferring your own order, otherwise the earliest visible lock). Two
-              buyers publishing locks at nearly the same time can both create events; the UI shows a product as locked
-              while any order references it, and buyers/sellers resolve conflicts via messages. Direct settlement has
-              no platform custody; self-escrow adds an on-chain 2-of-2 multisig that requires both parties' signatures
-              to release or refund.
+              <strong>No product locking or reservation.</strong> Any number of buyers can add the same product to
+              their own carts; a buyer's order never blocks or overrides another buyer's cart. Adding to cart is not a
+              payment and does not reserve stock. Direct settlement has no platform custody; self-escrow adds an
+              on-chain 2-of-2 multisig that requires both parties' signatures to release or refund.
             </li>
             <li>
-              <strong>Self-escrow integration.</strong> Locked orders expose <strong>Pay with self escrow</strong> in
+              <strong>Self-escrow integration.</strong> In-cart orders expose <strong>Pay with self escrow</strong> in
               the Cart; the seller sees the incoming encrypted request in the store's Buyer orders panel. Escrow
               contract/action events are public Nostr records (kinds 30073 / 1074) so both sides derive the same state
               from relays; once escrow release is broadcast, the buyer's client automatically marks the order
@@ -2020,9 +2274,9 @@ function onDocsClick(ev: MouseEvent): void {
               <strong>Cart states.</strong> The Cart tab reads your own orders from the feed and decrypts each order's
               store (or uses a local snapshot in <code class="inline-code">nw.v1.cart.meta.&lt;pubkey&gt;</code>) to
               show product name, description, price in fiat + approximate BTC / sats, and the seller's payment method
-              and address. <code class="inline-code">Locked</code> items can be marked paid or cancelled; <code class="inline-code">Paid</code>
-              items stay listed until removed. Both actions on <code class="inline-code">paid</code>/cancel use NIP-09
-              kind 5 deletions authored by the buyer.
+              and address. In-cart items can be marked paid or removed; <code class="inline-code">Paid</code> items stay
+              listed until removed. Both removing a cart item and deleting a paid item use NIP-09 kind 5 deletions
+              authored by the buyer.
             </li>
             <li>
               <strong>Messaging the counterparty.</strong> The cart's <strong>Message seller</strong> button and the
@@ -2039,18 +2293,21 @@ function onDocsClick(ev: MouseEvent): void {
 
         <!-- ============================ SELF ESCROW ============================ -->
         <section id="escrow" class="doc-section">
-          <h2><Bitcoin :size="20" /> Self escrow payments — 2-of-2 Bitcoin multisig over Nostr</h2>
+          <h2><Bitcoin :size="20" /> Bitcoin escrow — 2-of-3 P2WSH multisig with independent arbitrator</h2>
           <p>
-            The store integrates a complete, <strong>self-custodial escrow payment system</strong> directly into the
-            Cart and the seller's store orders. Paying with self escrow creates a real native SegWit
-            <strong>P2WSH 2-of-2 multisignature Bitcoin address</strong> whose witness script is
-            <code class="inline-code">OP_2 &lt;buyerBitcoinKey&gt; &lt;sellerBitcoinKey&gt; OP_2 OP_CHECKMULTISIG</code>.
-            There is no platform custodian and no third-party escrow agent: the buyer and seller each control one
-            Bitcoin key, so BTC can only move when both parties co-sign a release (to the seller) or refund (to the
-            buyer). All negotiation, contract co-signing, state transitions, PSBT exchange and proof are coordinated
-            through Nostr (encrypted NIP-04 DMs + public kind-30073/1074 events).
+            Marketplace checkout creates immutable per-seller order snapshots and a native SegWit
+            <strong>P2WSH 2-of-3 multisignature Bitcoin address</strong> whose witness script is
+            <code class="inline-code">OP_2 &lt;buyerBitcoinKey&gt; &lt;sellerBitcoinKey&gt; &lt;arbitratorBitcoinKey&gt; OP_3 OP_CHECKMULTISIG</code>.
+            Buyer, seller and an independently selected arbitrator each control their own key; any two can authorise
+            release/refund and no single participant or platform operator can spend. A disclosed arbitrator fee is
+            included in the escrow deposit and paid only through the co-signed spend transaction; every co-signer
+            validates the BIP174 PSBT inputs/outputs/fees before signing. Real-time payment tracking verifies deposits,
+            confirmations, reorgs, release and refund transactions on-chain (Nostr claims never mark funds secured).
+            Legacy 2-of-2 P2WSH self-escrow kind-30073 v1 contracts remain readable for backward compatibility and
+            preserve their original flow (no arbitrator; release/refund need both signatures). Full details, recovery
+            matrix and trust assumptions: <code class="inline-code">docs/MARKETPLACE.md</code>.
           </p>
-          <CodeBlock :code="quickEscrow" language="js" title="Self escrow — complete payment workflow via window.NostrWebRTC" />
+          <CodeBlock :code="quickEscrow" language="js" title="Payment workflow — checkout, 2-of-3 escrow, tracking & disputes via window.NostrWebRTC" />
 
           <h3>Cryptography &amp; keys</h3>
           <ul class="doc-list">
@@ -2212,12 +2469,12 @@ function onDocsClick(ev: MouseEvent): void {
 
         <!-- ============================ MESSENGER ============================ -->
         <section id="messenger-events" class="doc-section">
-          <h2><MessagesSquare :size="20" /> Contacts &amp; direct messages · kind 3 / 4</h2>
+          <h2><MessagesSquare :size="20" /> Your Mates &amp; direct messages · kind 3 / 4</h2>
           <p>
             The <strong>Messenger</strong> tab is a complete Nostr DM client on top of standard events:
             <code class="inline-code">kind 3</code> (NIP-02 replaceable contact list) and
             <code class="inline-code">kind 4</code> (NIP-04 encrypted direct messages). It shows contacts, conversations,
-            unread badges, encrypted threads and room invitation cards. Contacts are cached locally and synced to relays
+            unread badges, encrypted threads and Private Pub invitation cards. Your mates are cached locally and synced to relays
             as your kind-3 event.
           </p>
           <CodeBlock :code="contactSample" language="json" title="Contact list — kind 3" />
@@ -2280,7 +2537,7 @@ function onDocsClick(ev: MouseEvent): void {
         <section id="live-location" class="doc-section">
           <h2><MapPin :size="20" /> Live location in chat — real-time, encrypted, both peers</h2>
           <p>
-            In any Messenger thread either peer — or both simultaneously — can click <strong>Share live location</strong>.
+            In any Messenger thread either peer — or both simultaneously — can click <strong>Share Your Location</strong>.
             The browser asks for geolocation permission, watches the device position with
             <code class="inline-code">navigator.geolocation.watchPosition</code> and publishes structured
             <code class="inline-code">live-location</code> updates as NIP-04 encrypted kind-4 DMs to the other contact.
@@ -2323,7 +2580,7 @@ function onDocsClick(ev: MouseEvent): void {
               are in the live console.
             </li>
           </ul>
-          <h3>Room chat (P2P WebRTC data channel, host + guests)</h3>
+          <h3>Pub Chat (P2P WebRTC data channel, Pub Host + guests)</h3>
           <p>
             The same live-location card also works inside a P2P room's <strong>Chat</strong> panel. The Chat header has a
             <strong>Share location</strong> button for the host and every guest; positions travel over the room's
@@ -2350,11 +2607,11 @@ function onDocsClick(ev: MouseEvent): void {
 
         <!-- ============================ INVITES & PUBLIC ROOMS ============================ -->
         <section id="invites" class="doc-section">
-          <h2><Radio :size="20" /> Room invitations &amp; seller public rooms</h2>
-          <h3>Private room invitation with a generated strong password</h3>
+          <h2><Radio :size="20" /> Pub invitations &amp; seller Public Pubs</h2>
+          <h3>Private Pub invitation with a generated strong password</h3>
           <p>
-            In a Messenger thread, <strong>Invite to WebRTC room</strong> creates a private room (or reuses the private
-            room you are already hosting) and sends the buyer an encrypted invitation via NIP-04. Call-mode invitations
+            In a Messenger thread, <strong>Invite to the Pub</strong> creates a Private Pub (or reuses the Private
+            Pub you are already hosting) and sends your mate an encrypted invitation via NIP-04. Call-mode invitations
             reuse the same <code class="inline-code">RoomInvite</code> payload with
             <code class="inline-code">purpose:"call"</code> and <code class="inline-code">media</code> — see the
             <a href="#calls" class="text-link">Call mode</a> section. When creating a room, the browser generates a
@@ -2369,7 +2626,7 @@ function onDocsClick(ev: MouseEvent): void {
               the strong password, creates a private room (<code class="inline-code">isPrivate: true</code>) whose
               kind-30069 offers, answers and signals are AES-256-GCM encrypted with that password, then publishes a
               kind-4 DM whose NIP-04 plaintext is the <code class="inline-code">RoomInvite</code> JSON. The private room
-              is never listed in WebRTC rooms. If delivering the DM fails, a newly created room is closed so no
+              is never listed in Pubs Open Now. If delivering the DM fails, a newly created room is closed so no
               orphaned offers remain.
             </li>
             <li>
@@ -2390,18 +2647,18 @@ function onDocsClick(ev: MouseEvent): void {
           <div class="callout callout-warn">
             <LockKeyhole :size="16" />
             <span>
-              <strong>Private rooms are invite-only and hidden from WebRTC rooms.</strong> Neither the P2P tab nor
+              <strong>Private Pubs are invite-only and hidden from Pubs Open Now.</strong> Neither the P2P tab nor
               <code class="inline-code">offers.list()</code> / <code class="inline-code">offers.rooms()</code> will
-              show a private room; there is no public “Private room” card. The encrypted kind-30069 offers still exist
+              show a Private Pub; there is no public “Private Pub” card. The encrypted kind-30069 offers still exist
               on relays so the invited guest (or anyone given the room key + password) can join, and
               <code class="inline-code">joinRoom('&lt;hostPubkey&gt;:&lt;roomId&gt;:private', { password, … })</code>
               works when those credentials are known. Public seller rooms linked to a store are public and do appear in
-              WebRTC rooms under the seller's name.
+              Pubs Open Now under the seller's name.
             </span>
           </div>
           <CodeBlock :code="inviteSample" language="json" title="RoomInvite JSON + store-linked public room tags" />
 
-          <h3>Seller public rooms under the seller's store name</h3>
+          <h3>Seller Public Pubs under the seller's store name</h3>
           <p>
             Store owners can publish a <strong>public</strong> WebRTC room attached to their store
             (<code class="inline-code">stores.publishPublicRoom(address, options)</code> or the
@@ -2409,14 +2666,14 @@ function onDocsClick(ev: MouseEvent): void {
             and every public kind-30069 offer slot carries <code class="inline-code">["t", "store-room"]</code> plus
             <code class="inline-code">["store", storeId]</code> tags (and the matching optional
             <code class="inline-code">storeId</code> field in the offer payload). The offers feed groups them like any
-            public room and exposes <code class="inline-code">RoomGroup.storeId</code>; private rooms (seller invitations)
-            remain hidden from WebRTC rooms.
+            public room and exposes <code class="inline-code">RoomGroup.storeId</code>; Private Pubs (seller invitations)
+            remain hidden from Pubs Open Now.
           </p>
           <ul class="doc-list">
             <li>
-              <strong>Viewers can join from the store.</strong> The Stores tab shows a live <em>Public room live</em>
+              <strong>Viewers can join from the store.</strong> The Stores tab shows a live <em>Public Pub live</em>
               badge on the store card and a panel in the store detail showing the room title and
-              <em>Hosted by &lt;store name&gt;</em>. Clicking <strong>Join public room</strong> opens the normal Join
+              <em>Pub Host &lt;store name&gt;</em>. Clicking <strong>Enter the Pub</strong> opens the normal Enter the Pub
               dialog (no password) and calls <code class="inline-code">stores.joinPublicRoom(address, options)</code>.
             </li>
             <li>
@@ -2449,7 +2706,7 @@ function onDocsClick(ev: MouseEvent): void {
           </div>
           <p>
             Call mode lets any client call a Nostr contact directly from the Messenger thread header
-            (<strong>Audio call</strong> / <strong>Video call</strong>). The caller generates a fresh
+            (<strong>Start an Audio Call</strong> / <strong>Start a Video Call</strong>). The caller generates a fresh
             <strong>24-character strong password</strong>, creates a single-slot private WebRTC room, publishes its
             kind-30069 offers encrypted with that password, and sends the call invitation (a
             <code class="inline-code">RoomInvite</code> with <code class="inline-code">purpose:"call"</code> and
@@ -2474,7 +2731,7 @@ function onDocsClick(ev: MouseEvent): void {
               <strong>Invite DM.</strong> The invite JSON is encrypted with NIP-04 and published as kind 4 with
               <code class="inline-code">["p", calleePubkey]</code>, the app hashtag and <code class="inline-code">nostr-dm</code>
               tags. It also appears in the Messenger thread as a <em>WebRTC call</em> card. The generated password never
-              appears in plaintext on relays; the call offer stays encrypted and hidden from WebRTC rooms.
+              appears in plaintext on relays; the call offer stays encrypted and hidden from Pubs Open Now.
             </li>
             <li>
               <strong>Outgoing call screen.</strong> <code class="inline-code">CallView</code> shows the callee name,
@@ -2500,7 +2757,7 @@ function onDocsClick(ev: MouseEvent): void {
               <code class="inline-code">invite.purpose === 'call'</code>. When one arrives and the recipient is free, the
               app sets an incoming call state and <code class="inline-code">App.vue</code> renders
               <code class="inline-code">CallView</code> instead of the current tab: caller display name (contact name or
-              invite host name), audio/video badge, password-protected private-room badge, and
+              invite host name), audio/video badge, password-protected Private Pub badge, and
               <strong>Accept call</strong> / <strong>Decline</strong> buttons.
             </li>
             <li>
@@ -2576,7 +2833,7 @@ function onDocsClick(ev: MouseEvent): void {
             <span>
               <strong>Call privacy &amp; online requirement.</strong> The call password is generated locally with
               <code class="inline-code">crypto.getRandomValues</code> and delivered only inside the NIP-04 encrypted DM;
-              the call's kind-30069 offers use AES-256-GCM password encryption and are hidden from WebRTC rooms and
+              the call's kind-30069 offers use AES-256-GCM password encryption and are hidden from Pubs Open Now and
               <code class="inline-code">offers.list()</code>/<code class="inline-code">offers.rooms()</code>. The incoming
               call screen appears automatically only while the recipient's app is open/online and the invitation is
               fresh; offline recipients see the encrypted call invitation card in the Messenger thread instead. Like all
@@ -2584,6 +2841,142 @@ function onDocsClick(ev: MouseEvent): void {
               timing metadata even though they cannot read the password, media or call signaling content.
             </span>
           </div>
+        </section>
+
+        <!-- ============================ POST AUDIO ============================ -->
+        <section id="audio-conversations" class="doc-section">
+          <h2><Mic :size="20" /> Post audio conversations &amp; decentralized P2P relay tree</h2>
+          <p>
+            Every post can host a live audio conversation owned by the post creator. Listeners join without a
+            microphone; speaking permission is enforced cryptographically and every audio frame is end-to-end encrypted
+            inside WebRTC data channels along a dynamically balanced relay tree (never a full mesh, never a centralized
+            SFU). The implementation reuses the existing Nostr identity/relay layer, ephemeral kind-20069 signaling and
+            the shared WebRTC connection helpers.
+          </p>
+          <div class="principles">
+            <div class="principle">
+              <strong>Explicit microphone privacy.</strong> Joining never captures or transmits microphone audio.
+              Capture begins only after <strong>Enable microphone</strong> or an explicit press-to-talk gesture.
+              Push-to-talk starts transmitting while held and stops immediately on release/cancel/focus loss/unmount;
+              optional local Voice Activity Detection uses adaptive noise floor + attack/hangover hysteresis. Revoked or
+              unauthorized participants cannot transmit; the UI clearly separates <em>microphone disabled</em>,
+              <em>locally active</em>, <em>voice detected</em>, <em>transmitting</em> and <em>permission unavailable</em>.
+            </div>
+            <div class="principle">
+              <strong>Speaking permissions.</strong> Policies: <code class="inline-code">open</code>,
+              <code class="inline-code">password</code>, <code class="inline-code">moderator</code> or
+              <code class="inline-code">password+moderator</code>. The creator changes policy/password in metadata
+              (incrementing <code class="inline-code">authVersion</code>, which immediately invalidates old grants);
+              moderators approve/reject request-to-speak events, revoke speakers and remove disruptive participants.
+            </div>
+            <div class="principle">
+              <strong>Password proof without plaintext storage.</strong> A fresh 16-byte salt and 210,000 PBKDF2-SHA-256
+              iterations derive a 32-byte key mapped to a secp256k1 key. Only the compressed public key and salt are
+              published in kind 30079. A listener signs the canonical request text
+              (<code class="inline-code">conversationId|requestId|requester|issuedAt</code>) with the derived private
+              key; any moderator verifies with the public key. The password is never stored or published; proofs are
+              bound to request id/requester/timestamp and expire with authVersion changes.
+            </div>
+            <div class="principle">
+              <strong>Dynamic relay tree.</strong> All participants publish presence with health/load/max-children
+              metrics. A deterministic planner roots the creator while online (otherwise the healthiest/lowest-pubkey
+              peer), limits fan-out/depth and reduces capacity for unhealthy/overloaded peers. Each peer knows its
+              parent, children, active connections and forwarded streams; parent loss triggers presence TTL expiry,
+              automatic re-rooting/reparenting and reconnection without leaving the room.
+            </div>
+            <div class="principle">
+              <strong>Loop/duplicate prevention.</strong> Each stream is identified by the speaker pubkey and monotonic
+              sequence number; relays forward a packet only once per bounded replay window, decrement a mutable TTL,
+              never forward back to sender/origin and reject streams from unauthorized or revoked speakers.
+            </div>
+            <div class="principle">
+              <strong>Dedicated participant view &amp; active-speaker detection.</strong> A responsive paginated
+              <code class="inline-code">ParticipantView</code> shows avatar/name, distinct Creator/Moderator/Speaker/Listener
+              role badge, mic state, connection state (this device / direct P2P link / relay tree), level meter and
+              active-speaker highlight. Speaking is detected from actual PCM RMS with smoothing, attack/release
+              hysteresis and simultaneous-speaker support — microphone activation alone never marks someone speaking.
+            </div>
+            <div class="principle">
+              <strong>Optional conversation recording to real MP4.</strong> Creator/moderators (per
+              <code class="inline-code">recordingPolicy</code>) can mix local capture + all decrypted remote PCM frames
+              locally through an isolated gain/compressor/limiter Web Audio graph. Recording start/stop is announced via
+              signed kind-1075 <code class="inline-code">recording-start</code>/<code class="inline-code">recording-stop</code>
+              events so every participant sees an indicator and gets notified. Video is a branded 1280×720 @ 15 fps
+              canvas composition encoded with supported MediaRecorder MP4 MIME (H.264 + Opus preferred, never WebM
+              renamed as MP4), validated for ISO-BMFF <code class="inline-code">ftyp</code>, previewed/downloaded/shared/
+              deleted and stored in local IndexedDB history. See the Developer Documentation page
+              (<a class="doc-link" href="#/developers">#/developers</a>) for the full lifecycle and ffprobe criteria.
+            </div>
+            <div class="principle">
+              <strong>Camera &amp; screen sharing in post conversations.</strong> Authorized speakers can enable their camera
+              (<code class="inline-code">getUserMedia</code>) or share a screen/window
+              (<code class="inline-code">getDisplayMedia</code>). Frames are resized to compact JPEG chunks (480×270 camera
+              at ~3 fps, 640×360 screen at ~2 fps), split into ≤6 KB chunks and AES-256-GCM encrypted with the same
+              conversation media key as audio. Version-2 binary packets travel over the same P2P relay tree/data channel;
+              relays decrement TTL and forward ciphertext without the key. A live video stage shows local previews and
+              decrypted remote tiles to everyone; listeners can watch but need speaking permission to share; revocation
+              stops capture immediately. Recording composition includes the latest camera/screen snapshots. Older v1
+              clients ignore version-2 video packets (so they do not relay them), and screen capture depends on browser/
+              WebView <code class="inline-code">getDisplayMedia</code> support — errors are shown honestly.
+            </div>
+            <div class="principle">
+              <strong>End-to-end encrypted media hops.</strong> Audio is 16 kHz mono PCM framed into binary packets and
+              encrypted with AES-256-GCM using a conversation media key. The key is generated by the creator and
+              delivered only inside NIP-04 encrypted ephemeral signals; intermediate relay peers parse only the routing
+              header and forward ciphertext untouched — they cannot decrypt audio. Standard WebRTC audio tracks would
+              be decoded/re-encoded per peer, so application-level encrypted frames in WebRTC data channels are used
+              specifically to preserve confidentiality across every relay hop.
+            </div>
+          </div>
+          <CodeBlock :code="quickAudio" language="js" title="Audio conversation API: policy, request-to-speak, PTT/VAD and P2P tree" />
+          <div class="callout callout-warn">
+            <TriangleExclamationPoint :size="16" />
+            <span>
+              <strong>Scalability &amp; privacy limits.</strong> This is a real P2P forwarding tree, not infinite
+              scale: upstream bandwidth, NAT traversal (STUN/TURN), mobile battery and browser connection limits still
+              bound capacity. Each active speaker consumes roughly 250 kbps at 16 kHz mono PCM; relays forward streams
+              for their subtree. WebRTC DTLS encrypts each hop and the additional AES-GCM layer keeps media opaque to
+              intermediate participants running forwarding code; any authorized listener still possesses the media key
+              by design. Password-protected speaking uses a public password verifier, so weak passwords can be
+              dictionary-tested offline — choose strong passwords or use moderator approval.
+            </span>
+          </div>
+        </section>
+
+        <!-- ============================ DONATIONS ============================ -->
+        <section id="donations" class="doc-section">
+          <h2><Bitcoin :size="20" /> Post-linked Bitcoin donations · kind 30080</h2>
+          <p>
+            Post authors can enable Bitcoin donations by embedding a <code class="inline-code">donation</code> object in
+            the post payload or publishing a signed <code class="inline-code">donation-config</code> event (kind 30080,
+            <code class="inline-code">d = cfg_&lt;postId&gt;</code>). Donors create signed donation request events with a
+            unique <code class="inline-code">donationId</code>, post reference, donor identity, integer satoshi amount,
+            payment address/network and optional txid proof. Donations appear inline in the post discussion as distinct
+            system events (with avatar, display name, amount in sats/BTC, status, timestamp and transaction explorer
+            link) and can be isolated with the <strong>Donations only</strong> filter.
+          </p>
+          <div class="principles">
+            <div class="principle">
+              <strong>Chain-verified states only.</strong> Events never mark a donation confirmed. The donation service
+              verifies the txid against the configured Esplora-compatible Bitcoin provider (output script for the
+              requested address, amount ≥ requested integer sats, confirmations ≥ 1). States are
+              <code class="inline-code">pending</code>, <code class="inline-code">detected</code>,
+              <code class="inline-code">confirming</code>, <code class="inline-code">confirmed</code>,
+              <code class="inline-code">failed</code> and <code class="inline-code">expired</code>.
+            </div>
+            <div class="principle">
+              <strong>Accurate summaries.</strong> Each post summary totals only <code class="inline-code">confirmed</code>
+              donations; pending, detected, failed and expired payments are excluded. Repeated verification/events are
+              deduped by donation id and transaction id, and donations are strictly associated with their post id.
+            </div>
+            <div class="principle">
+              <strong>Privacy and trust.</strong> Public events reveal donor pubkey/display name, post, amount, Bitcoin
+              address and txid — never a private key. Verification queries leak txids/addresses to the configured
+              blockchain API, just like marketplace payment tracking. A donor's signed event can attach a txid, but
+              only successful chain verification produces a confirmed display/total.
+            </div>
+          </div>
+          <CodeBlock :code="quickDonations" language="js" title="Donations API: config, pending request, chain-verified totals" />
         </section>
 
         <!-- ============================ PRICING ============================ -->
@@ -2653,18 +3046,100 @@ function onDocsClick(ev: MouseEvent): void {
           <h2><Braces :size="20" /> Payload reference</h2>
           <p>
             Event <code class="inline-code">content</code> is JSON for public events and the encrypted envelope of that
-            JSON for private events (private rooms, private stores and private store images). Direct messages carry
+            JSON for private events (Private Pubs, private stores and private store images). Direct messages carry
             NIP-04 ciphertext instead. All payloads carry <code class="inline-code">v: 1</code> and a
             <code class="inline-code">type</code> discriminator.
           </p>
           <CodeBlock :code="payloadReference" language="ts" title="Payload shapes" />
         </section>
 
+        <!-- ============================ DATING ============================ -->
+        <section id="dating" class="doc-section">
+          <h2><Heart :size="20" /> Dating — privacy, ZK age proof, E2E &amp; moderation</h2>
+          <p>
+            The <strong>Dating</strong> tab (<code class="inline-code">#/dating</code>) is a serverless, privacy-first
+            dating platform using the same Nostr identity and relays as the rest of Nostr Pub. There is no separate
+            account, backend, database or moderator master key. Full architecture, schemas, cryptography, threat
+            model and limitations are in
+            <a class="text-link" href="https://github.com/hdlopesrocha/nostr-webrtc/blob/main/docs/DATING.md" target="_blank" rel="noopener">docs/DATING.md</a>.
+          </p>
+          <div class="principles">
+            <div class="principle">
+              <strong>Private profiles, controlled discovery.</strong>
+              <code class="inline-code">30091</code> stores the full profile, date of birth, preferences and matches in a
+              self-addressed NIP-44 envelope. <code class="inline-code">30090</code> publishes only the fields/photos
+              enabled by visibility switches, encrypted with a hashtag-derived directory key (opaque to generic relay
+              clients, but intentionally readable by Dating clients — not a secrecy guarantee). Hidden/matches-only/
+              unavailable/inactive visibility publishes a tombstone; matches receive a matches-only card over NIP-44 DM.
+            </div>
+            <div class="principle">
+              <strong>Encrypted photos and coarse location.</strong>
+              Images are validated (JPEG/PNG/WebP/GIF magic bytes; SVG rejected), re-encoded through canvas to strip
+              metadata, encrypted with a fresh AES-256-GCM key per photo and stored as kind-30092 chunks. Public,
+              matches-only and private photo scopes are enforced by key distribution; private photos never enter any
+              card. Geographic coordinates are rounded to 1 decimal degree (~11 km) before storage/publishing.
+            </div>
+            <div class="principle">
+              <strong>Real ZK 18+ proof + honest issuer trust model.</strong>
+              <code class="inline-code">datingZk.ts</code> generates a secp256k1 Pedersen commitment and 16-bit
+              bitwise Chaum-Pedersen OR range proof with Fiat-Shamir (no trusted setup), bound to the subject pubkey,
+              cutoff date and issuance time. It proves the committed date is 18+ without revealing DOB, but cannot by
+              itself prove the date is truthful: without configured trusted issuers it is labelled
+              <strong>self-attested</strong>. Optional compressed-secp256k1 issuer credentials sign the subject,
+              cutoff and proof commitment and are required when <code class="inline-code">trustedAgeIssuers</code> is
+              configured (with expiry; no global revocation; issuer trust is a deployment choice).
+            </div>
+            <div class="principle">
+              <strong>Encrypted likes, deterministic matches, double-encrypted chat.</strong>
+              Likes and matches travel as NIP-44 encrypted kind-4 envelopes routed to Dating. Mutual likes create a
+              deterministic <code class="inline-code">matchId</code> from the sorted pubkey pair. Match messages use
+              AES-256-GCM with a per-match key derived from the NIP-44 conversation key + matchId + key epoch, wrapped
+              inside the NIP-44 DM (double encryption). Key rotation increments the epoch; attachments are
+              re-encoded images inside the match ciphertext. Unmatch/block are enforced per client; relays cannot
+              decrypt match content but still see pubkeys/timing/sizes.
+            </div>
+            <div class="principle">
+              <strong>Sealed reports, evidence &amp; moderator dashboard.</strong>
+              Reports (<code class="inline-code">30094</code>) and appeals (<code class="inline-code">30099</code>) are
+              encrypted with random AES-256-GCM keys, each key NIP-44 wrapped to active moderators + governance roots
+              at submission time. Selected messages and re-encoded screenshot evidence are included only when the
+              reporter explicitly selects/attaches them; evidence chunks (<code class="inline-code">30098</code>) carry
+              180-day retention expiration. Internal notes (<code class="inline-code">30097</code>) are sealed.
+              Protected dashboard actions re-check current moderator role; evidence access refuses expired/unauthorized
+              callers. Reporters are never exposed to targets through the report flow, though relays see the reporter
+              signature/timestamp and envelope recipients.
+            </div>
+            <div class="principle">
+              <strong>Root-signed governance &amp; immutable audit actions.</strong>
+              Configured governance roots sign kind-30095 moderator lists with add/remove timestamps. Every action
+              (assign, request-info, dismiss, warning, temporary suspension with signed expiresAt, permanent removal,
+              expiring/permanent repeat-offender restriction, reopen, appeal claim/decision) is an immutable signed
+              kind-1076 event. Enforcement/expiry/removal/restriction are derived deterministically by every client;
+              removing a moderator takes effect immediately. Appeals require a different moderator when another active
+              moderator exists; upheld/modified/overturned outcomes append history and preserve the original decision.
+              Public audit reasons are visible on relays, so moderators should keep them policy-focused and avoid
+              reporter-identifying details.
+            </div>
+          </div>
+          <div class="callout callout-warn">
+            <TriangleExclamationPoint :size="16" />
+            <span>
+              <strong>Dating trust boundaries.</strong> Discoverable cards are readable by Dating clients and relay
+              metadata (authors, timestamps, DM pairs, event sizes, public moderation actions) remains visible.
+              Decentralized enforcement depends on honest clients; a modified client can ignore suspensions/removals.
+              The ZK proof is self-attested unless a trusted issuer is configured, issuer credentials inherit issuer
+              trust, and there is no server-side timer or remote wipe for already-downloaded data. Current auth uses
+              the local nsec key (NIP-07/46/55 not implemented), and this custom protocol has not had an independent
+              security audit.
+            </span>
+          </div>
+        </section>
+
         <!-- ============================ ENCRYPTION ============================ -->
         <section id="encryption" class="doc-section">
           <h2><LockKeyhole :size="20" /> Encryption</h2>
           <p>
-            Private rooms use symmetric password encryption so any guest with the password can answer without having a
+            Private Pubs use symmetric password encryption so any guest with the password can answer without having a
             Nostr key exchange first. The same scheme protects offers, answers and signals.
           </p>
           <div class="crypto-grid">
@@ -2703,6 +3178,15 @@ function onDocsClick(ev: MouseEvent): void {
             <li>
               <strong>Requirements:</strong> WebCrypto is only available in secure contexts (HTTPS or
               <code class="inline-code">http://localhost</code>).
+            </li>
+            <li>
+              <strong>Dating encryption:</strong> private state uses self-addressed <strong>NIP-44</strong>
+              (kind 30091); photos/evidence use AES-256-GCM with random per-blob keys (12-byte IV, AAD-bound); match
+              messages use a per-match AES-256-GCM key derived from the NIP-44 conversation key + matchId + epoch,
+              wrapped inside a NIP-44 DM; discoverable cards use a hashtag-derived directory key (readable by Dating
+              clients). Reports/appeals/notes use a random AES-256-GCM key separately NIP-44 wrapped to each active
+              moderator/root recipient. There is no shared moderator key and no way for relays/moderators to decrypt
+              match messages or reports they were not recipients of.
             </li>
           </ul>
         </section>
@@ -2767,7 +3251,7 @@ function onDocsClick(ev: MouseEvent): void {
 
         <!-- ============================ MODES ============================ -->
         <section id="modes" class="doc-section">
-          <h2><Waypoints :size="20" /> Room modes</h2>
+          <h2><Waypoints :size="20" /> Pub modes</h2>
           <p>
             A room's mode controls whether guests may send media and whether the host redistributes what it receives.
             The host itself can always share media allowed by <code class="inline-code">caps</code>.
@@ -2790,7 +3274,7 @@ function onDocsClick(ev: MouseEvent): void {
           </div>
           <ul class="doc-list">
             <li>
-              <strong>Send-only rooms save work.</strong> In <code class="inline-code">broadcast</code> mode the host
+              <strong>Send-only Pubs save work.</strong> In <code class="inline-code">broadcast</code> mode the Pub Host
               never creates guest-send transceivers, so guests cannot publish media at all, and chat from guests is
               ignored by the host (the UI hides their input).
             </li>
@@ -2908,7 +3392,7 @@ function onDocsClick(ev: MouseEvent): void {
             </li>
             <li>
               <strong>Not on Nostr.</strong> File names, sizes and bytes never appear in offer, answer or signal events;
-              everything flows inside the WebRTC data channel, so private rooms keep file metadata and content
+              everything flows inside the WebRTC data channel, so Private Pubs keep file metadata and content
               end-to-end encrypted by DTLS (in relay/duplex/broadcast modes the host is the sender and therefore sees
               its own files, obviously). Test/demo query parameter <code class="inline-code">?fileChunkMs=20</code>
               adds a delay per chunk to observe progress and cancellation.
@@ -2920,24 +3404,26 @@ function onDocsClick(ev: MouseEvent): void {
         <section id="android" class="doc-section">
           <h2><Download :size="20" /> Android app &amp; APK download</h2>
           <p>
-            Nostr Hall ships as a signed Android app (<code class="inline-code">com.nostrhall.app</code>) that bundles
-            the exact same built web app inside the APK, so every feature — P2P WebRTC rooms, Stores, product catalog,
+            Nostr Pub ships as a signed Android app (<code class="inline-code">com.nostrhall.app</code>) that bundles
+            the exact same built web app inside the APK, so every feature — P2P WebRTC Pubs, Stores, product catalog,
             OpenStreetMap pickers, Messenger, live location, calls and self-custodial escrow — works on Android with
             full native permission, file and download handling. The web app exposes a prominent
             <strong>Download Android APK</strong> button on the main page, an <strong>APK</strong> button in the top
             bar and a footer link; all point to the released APK asset in this GitHub repository:
-            <a :href="ANDROID_APK_URL" class="text-link" target="_blank" rel="noopener">NostrHall-android.apk</a>.
-            APKs are downloaded from GitHub Releases, never from GitHub Pages.
+            <a v-if="showAndroidApkDownload" :href="androidApkDownloadUrl" class="text-link" target="_blank" rel="noopener">NostrHall-android.apk</a><span v-else>hidden inside the Android app when it is already on the newest version</span>.
+            APKs are downloaded from GitHub Releases, never from GitHub Pages. Inside the Android app, the APK
+            download actions are only shown when the latest GitHub Release is newer than the installed app version,
+            and then link directly to that newest APK.
           </p>
           <p>
-            <strong>Nostr Hall emblem:</strong> the adaptive launcher icon, splash screen, web favicon and top-bar brand
-            mark all use the same descriptive emblem — a neon hall under P2P/Nostr broadcast arcs, with a chat bubble
-            (Messenger + P2P rooms) and a Bitcoin coin (stores, product catalog + self-custodial escrow).
+            <strong>Nostr Pub emblem:</strong> the adaptive launcher icon, splash screen, web favicon and top-bar brand
+            mark all use the same descriptive emblem — a foamy beer mug with conversation dots for the pub and friends
+            meeting up, under Nostr broadcast arcs, with a subtle Bitcoin coin (marketplace + self-custodial escrow).
           </p>
           <p>
-            <strong>Version {{ ANDROID_APP_VERSION }}</strong> · {{ ANDROID_APK_SIZE }} · {{ ANDROID_MIN_SDK }} ·
+            <strong>Version {{ androidApkDownloadVersion }}</strong> · {{ ANDROID_APK_SIZE }} · {{ ANDROID_MIN_SDK }} ·
             signed release APK, published at
-            <code class="inline-code">github.com/hdlopesrocha/nostr-webrtc/releases/download/v{{ ANDROID_APP_VERSION }}/NostrHall-android.apk</code>.
+            <code class="inline-code">github.com/hdlopesrocha/nostr-webrtc/releases/download/v{{ androidApkDownloadVersion }}/NostrHall-android.apk</code>.
             Override the link at build time with <code class="inline-code">VITE_ANDROID_APK_URL</code>.
           </p>
           <div class="table-wrap">
@@ -2953,7 +3439,7 @@ function onDocsClick(ev: MouseEvent): void {
                 <tr><td><strong>File downloads</strong></td><td>Guest file downloads use a native bridge (<code class="inline-code">window.NostrHallAndroid.beginDownload / appendDownloadChunk / finishDownload / abortDownload</code>) saving chunks to the device Downloads collection (API 29+) with a browser-style fallback; the web app's <code class="inline-code">triggerBrowserDownload</code> detects the bridge automatically.</td></tr>
                 <tr><td><strong>Incoming call ringing &amp; notification actions</strong></td><td>When the web call watcher detects a fresh encrypted call invite, it calls <code class="inline-code">NostrHallAndroid.showIncomingCall(callId, callerName, media)</code>. Native code posts a high-importance <code class="inline-code">nostr_hall_calls</code> notification with <strong>Decline</strong> and <strong>Accept</strong> action buttons, a public lock-screen visibility, a <code class="inline-code">fullScreenIntent</code> that brings <code>MainActivity</code> over the lock screen (<code class="inline-code">showWhenLocked</code>/<code class="inline-code">turnScreenOn</code>), plus a looping audible call ringtone (bundled WAV via MediaPlayer, default ringtone fallback) and vibration. If the phone is in vibrate/silent mode or ring volume is zero it still rings audibly via the alarm stream (falling back to media volume). Tapping <strong>Accept</strong>/<strong>Decline</strong> cancels the alert and delivers <code class="inline-code">window.__nostrHallNativeCallAction('accept' | 'decline', callId)</code> into the existing call flow (joining the hidden room or sending the encrypted declined signal). Accepting, declining, timing out or hanging up calls <code class="inline-code">cancelIncomingCall</code> to stop ringing; permissions <code class="inline-code">POST_NOTIFICATIONS</code> (Android 13+), <code class="inline-code">USE_FULL_SCREEN_INTENT</code>, <code class="inline-code">VIBRATE</code> and <code class="inline-code">WAKE_LOCK</code> are declared.</td></tr>
                 <tr><td><strong>Always-on background call listener</strong></td><td><code class="inline-code">CallListenerService</code> is a persistent <code class="inline-code">START_STICKY</code> foreground service (<code class="inline-code">dataSync</code> type, <code class="inline-code">stopWithTask=false</code>, ongoing “Listening for incoming calls” notification) that keeps a hidden WebView running the lightweight <code class="inline-code">?callListener=1</code> web mode. That mode starts only the Nostr identity + NIP-04 messenger subscription (no Vue UI or marketplace feeds), detects fresh <code class="inline-code">purpose:"call"</code> invites, forwards them to the native audible ringtone + full-screen notification bridge, replies <code class="inline-code">busy</code> to a second caller, and cancels the alert when the caller hangs up or the ring timeout ends. It mirrors identity/relay/hashtag edits from localStorage every 3s. The normal app asks the native shell to start the service after identity init; a <code class="inline-code">BOOT_COMPLETED</code> receiver restarts it after reboot once the app has been used. Permissions: <code class="inline-code">FOREGROUND_SERVICE</code>, <code class="inline-code">FOREGROUND_SERVICE_DATA_SYNC</code>, <code class="inline-code">RECEIVE_BOOT_COMPLETED</code>. On aggressive OEM battery managers, allow unrestricted background usage so the service is not killed.</td></tr>
-                <tr><td><strong>Links, navigation &amp; UI</strong></td><td>External OpenStreetMap/explorer links open in the system browser; hardware Back navigates WebView history; the Nostr Hall emblem adaptive launcher icon + splash screen and dark system bars match the web favicon and brand mark. The APK itself is excluded from bundled assets so updates don't recursively grow the binary.</td></tr>
+                <tr><td><strong>Links, navigation &amp; UI</strong></td><td>External OpenStreetMap/explorer links open in the system browser; hardware Back navigates WebView history; the Nostr Pub emblem adaptive launcher icon + splash screen and dark system bars match the web favicon and brand mark. The APK itself is excluded from bundled assets so updates don't recursively grow the binary.</td></tr>
                 <tr><td><strong>Build &amp; signing</strong></td><td>Gradle project in <code class="inline-code">android/</code> (Java, minSdk 26, compileSdk 35, targetSdk 34). Commands: <code class="inline-code">npm run android:apk</code> (build web + signed release + stage APK at <code class="inline-code">release/NostrHall-android.apk</code> for the GitHub Release workflow; it is not copied into the Pages build), or <code class="inline-code">npm run android:release</code> / <code class="inline-code">npm run android:debug</code>. Release signing reads git-ignored <code class="inline-code">android/keystore.properties</code> + <code class="inline-code">android/keystore/nostrhall-release.jks</code>.</td></tr>
               </tbody>
             </table>
@@ -2974,11 +3460,11 @@ function onDocsClick(ev: MouseEvent): void {
         <section id="releases" class="doc-section">
           <h2><Route :size="20" /> Releases, versions &amp; GitHub release protocol</h2>
           <p>
-            Nostr Hall uses <strong>Semantic Versioning</strong> with a single source of truth:
+            Nostr Pub uses <strong>Semantic Versioning</strong> with a single source of truth:
             <code class="inline-code">package.json</code> → <code class="inline-code">version</code>. The current app
             version is <strong>v{{ ANDROID_APP_VERSION }}</strong>. Vite injects it as
             <code class="inline-code">__APP_VERSION__</code> into the web UI/footer and
-            <code class="inline-code">window.NostrHall.version</code>; Gradle reads the same file for the Android
+            <code class="inline-code">window.NostrPub.version</code>; Gradle reads the same file for the Android
             <code class="inline-code">versionName</code> and <code class="inline-code">versionCode</code>
             (<code class="inline-code">MAJOR*10000 + MINOR*100 + PATCH</code>, e.g. 1.1.0 → 10100).
           </p>
@@ -2995,7 +3481,7 @@ function onDocsClick(ev: MouseEvent): void {
                 <tr><td><strong>CI workflow</strong></td><td><code class="inline-code">.github/workflows/ci.yml</code> runs on pushes to <code class="inline-code">main</code>, pull requests and manual dispatch: web typecheck + unit tests + production build; Android debug build; Playwright E2E suite.</td></tr>
                 <tr><td><strong>Release workflow</strong></td><td><code class="inline-code">.github/workflows/release.yml</code> triggers on pushed <code class="inline-code">v*.*.*</code> tags or manual <code class="inline-code">workflow_dispatch</code> with an existing tag. It validates tag==package version with <code class="inline-code">scripts/release-check.mjs</code>, runs typecheck/unit tests/web build, verifies the signed APK (<code class="inline-code">apksigner</code>) and that its <code class="inline-code">versionName</code> matches the tag (or rebuilds it when signing secrets are configured), packages assets, publishes the GitHub Release (the APK download source) and then deploys the web-only <code class="inline-code">dist</code> to the <code class="inline-code">gh-pages</code> branch.</td></tr>
                 <tr><td><strong>Optional signing secrets</strong></td><td><code class="inline-code">ANDROID_KEYSTORE_BASE64</code>, <code class="inline-code">ANDROID_KEYSTORE_PASSWORD</code>, <code class="inline-code">ANDROID_KEY_ALIAS</code> (default <code class="inline-code">nostrhall</code>), <code class="inline-code">ANDROID_KEY_PASSWORD</code>. Without them the workflow releases the committed signed <code class="inline-code">release/NostrHall-android.apk</code> after verification. Secret keystore must be the same key as previous releases for update compatibility.</td></tr>
-                <tr><td><strong>Release assets</strong></td><td><code class="inline-code">NostrHall-android.apk</code>, <code class="inline-code">NostrHall-web-vX.Y.Z.zip</code> (production <code class="inline-code">dist/</code>, no APK inside) and <code class="inline-code">SHA256SUMS.txt</code> attached to GitHub Release <code class="inline-code">Nostr Hall vX.Y.Z</code> (notes from <code class="inline-code">docs/releases/vX.Y.Z.md</code> or auto-generated). <strong>APKs are downloaded only from these GitHub Release assets</strong> via the version-matched URL <code class="inline-code">https://github.com/hdlopesrocha/nostr-webrtc/releases/download/vX.Y.Z/NostrHall-android.apk</code>; GitHub Pages hosts only the web app and no APK file.</td></tr>
+                <tr><td><strong>Release assets</strong></td><td><code class="inline-code">NostrHall-android.apk</code>, <code class="inline-code">NostrHall-web-vX.Y.Z.zip</code> (production <code class="inline-code">dist/</code>, no APK inside) and <code class="inline-code">SHA256SUMS.txt</code> attached to GitHub Release <code class="inline-code">Nostr Pub vX.Y.Z</code> (notes from <code class="inline-code">docs/releases/vX.Y.Z.md</code> or auto-generated). <strong>APKs are downloaded only from these GitHub Release assets</strong> via the version-matched URL <code class="inline-code">https://github.com/hdlopesrocha/nostr-webrtc/releases/download/vX.Y.Z/NostrHall-android.apk</code>; GitHub Pages hosts only the web app and no APK file.</td></tr>
                 <tr><td><strong>Hotfix &amp; rollback</strong></td><td>Hotfix: bump <code class="inline-code">patch</code>, rebuild/verify APK, push higher tag. Never reuse tags/versionCode. Roll back Pages by running the Release workflow (<code class="inline-code">workflow_dispatch</code>) on the previous existing tag — tags stay immutable and newer Android versions remain newer. Full protocol: <a class="text-link" href="https://github.com/hdlopesrocha/nostr-webrtc/blob/main/docs/RELEASE_PROTOCOL.md" target="_blank" rel="noopener">docs/RELEASE_PROTOCOL.md</a>.</td></tr>
               </tbody>
             </table>
@@ -3012,7 +3498,7 @@ function onDocsClick(ev: MouseEvent): void {
                 hdlopesrocha.github.io/nostr-webrtc
               </a>
               and the current Android download is the GitHub Release asset
-              <a class="text-link" :href="ANDROID_APK_URL" target="_blank" rel="noopener">NostrHall-android.apk</a>.
+              <a v-if="showAndroidApkDownload" class="text-link" :href="androidApkDownloadUrl" target="_blank" rel="noopener">NostrHall-android.apk</a><span v-else>(hidden in the Android app because it is up to date)</span>.
             </span>
           </div>
         </section>
@@ -3034,6 +3520,7 @@ function onDocsClick(ev: MouseEvent): void {
                 <tr><td>NIP-40</td><td><code>expiration</code> tag on offers and answers as the cleanup backstop.</td></tr>
                 <tr><td>NIP-02</td><td>Kind-3 replaceable contact list with <code>p</code> tags (optional petname in the 4th element) for Messenger contacts.</td></tr>
                 <tr><td>NIP-04</td><td>Kind-4 encrypted direct messages (<code>p</code> recipient, AES-256-CBC content with <code>?iv=</code>) used by Messenger, room/call invitations, encrypted call control signals and escrow request DMs.</td></tr>
+                <tr><td>NIP-44</td><td>Authenticated ChaCha20+HMAC ECDH encryption used for Dating private state, likes/match letters, match message wrapping and sealed report/appeal/note key wrapping inside kind-4 DMs.</td></tr>
                 <tr><td>BIP-174 (PSBT) / BIP-143</td><td>Partially Signed Bitcoin Transactions exchanged as base64 inside escrow actions; native SegWit P2WSH 2-of-2 multisig escrow built with <code>@scure/btc-signer</code>.</td></tr>
               </tbody>
             </table>
@@ -3045,6 +3532,7 @@ function onDocsClick(ev: MouseEvent): void {
             <li>Index tags used in filters: <code class="inline-code">t</code>, <code class="inline-code">p</code>, <code class="inline-code">e</code>, <code class="inline-code">a</code>, and <code class="inline-code">d</code> for on-demand store image queries (<code class="inline-code">#d</code>), and replaceable escrow contracts per author (<code class="inline-code">30073</code> + <code class="inline-code">d = orderId</code>).</li>
             <li>Store kind-3 contact lists and kind-4 direct messages and deliver them via <code class="inline-code">authors</code>, <code class="inline-code">#p</code> and <code class="inline-code">#t</code> filters.</li>
             <li>Forward ephemeral events (kind 20069) to live subscriptions without storing them.</li>
+            <li>Store Dating addressable kinds 30090/30091/30092/30094/30095/30097/30098/30099 with <code class="inline-code">d</code>-tag replacement, immutable kind-1076 actions, and deliver on-demand chunk events by <code class="inline-code">ids</code>. Respect NIP-40 <code class="inline-code">expiration</code> tags on evidence chunks when possible.</li>
             <li>Process kind-5 deletions for same-author events (offers, answers, stores, images, orders) and honor <code class="inline-code">expiration</code> tags where possible.</li>
           </ul>
           <p>
@@ -3058,17 +3546,17 @@ function onDocsClick(ev: MouseEvent): void {
           <div class="callout callout-warn">
             <TriangleExclamationPoint :size="16" />
             <span>
-              <strong>Private rooms protect content, not metadata.</strong> Relays still see who publishes what and
+              <strong>Private Pubs protect content, not metadata.</strong> Relays still see who publishes what and
               when, the hashtag, offer ids and the offer/answer correlation. Share the password out of band. For
               network-level privacy use TLS relays (<code class="inline-code">wss://</code>) and a TURN server if needed
               (<code class="inline-code">turns:</code>).
             </span>
           </div>
           <ul class="doc-list">
-            <li>All received events are verified by nostr-tools before reaching the protocol layer. Hosts additionally check that answers are p-tagged to them, reference a real open slot and — for private rooms — decrypt correctly, before consuming a slot.</li>
+            <li>All received events are verified by nostr-tools before reaching the protocol layer. Hosts additionally check that answers are p-tagged to them, reference a real open slot and — for Private Pubs — decrypt correctly, before consuming a slot.</li>
             <li>Guests only accept signals authored by the offer's host pubkey and ignore signals older than 180s or from another session id.</li>
             <li>Media and chat are encrypted in transit by WebRTC (DTLS-SRTP and SCTP over DTLS). In relay/duplex mode media is forwarded hop-by-hop through the host; it is never decrypted by Nostr relays.</li>
-            <li>The host is trusted with the room password in private rooms, since it chose it. Guests cannot read each other's media without being connected to the host.</li>
+            <li>The host is trusted with the room password in Private Pubs, since it chose it. Guests cannot read each other's media without being connected to the host.</li>
             <li>Passwords never leave the browser: only ciphertext envelopes are published. The local nsec lives in <code class="inline-code">localStorage</code>; treat the browser profile as the trust boundary.</li>
             <li>The host file system lives unencrypted (files base64-encoded) in <code class="inline-code">localStorage</code> under <code class="inline-code">nw.v1.fs.tree</code> / <code class="inline-code">nw.v1.fs.blob.&lt;id&gt;</code>. Base64 is an encoding, not encryption: any script running on the same origin can read it. Only effectively shared files can be requested, and deleted files have their blob keys removed. Guests cannot upload files into the host's system in v1.</li>
             <li>Guests cannot tamper with the shared tree: the host only ever sends metadata to guests and validates every download request against its own file system and effective sharing rules.</li>
@@ -3076,23 +3564,26 @@ function onDocsClick(ev: MouseEvent): void {
             <li>Store and Messenger caches live in <code class="inline-code">localStorage</code>: <code class="inline-code">nw.v1.store.draft.&lt;pubkey&gt;</code> (payload, images, password for own private auto-unlock), <code class="inline-code">nw.v1.cart.meta.&lt;pubkey&gt;</code> (product snapshot fallback), <code class="inline-code">nw.v1.contacts.&lt;pubkey&gt;</code>, <code class="inline-code">nw.v1.messenger.read.&lt;pubkey&gt;</code> and <code class="inline-code">nw.v1.geo.user</code> (the reader's chosen reference location for distance sorting; never published). Treat the browser profile as the trust boundary. Orders and public stores (including categories, product timestamps and GPS location) are visible on relays; private store content and NIP-04 DM content are not readable without the password or the private keys. Escrow Bitcoin keys and the default self-custodial wallet are deterministically derived from the Nostr secret key and order id — anyone who obtains the nsec can also derive those Bitcoin keys, so protect the nsec accordingly. Escrow contract/action events (kinds 30073/1074) are public plaintext JSON.</li>
             <li>Store GPS coordinates and live location are sensitive: a public store's <code class="inline-code">location</code> is plaintext on relays (use a private encrypted store if the location should not be public), while live-location updates are encrypted NIP-04 DMs whose timing/metadata stays visible to relays and are retained as encrypted DMs. Geolocation requires browser permission; OpenStreetMap tiles and Nominatim place search contact third-party servers with your IP and viewed/search area. Never enter a home/work location you do not want exposed; use a coarse label or a nearby public point for stores that need distance sorting.</li>
             <li>Self escrow (2-of-2 P2WSH multisig) has <strong>no third-party custodian or arbitrator, no timeout/CSV refund path, and no platform recovery</strong>. Release/refund require both buyer and seller signatures via PSBT exchange; an unresponsive party or lost key can leave funds locked indefinitely. Fixed fee is 1,000 sats by default and outputs must exceed dust; the chain API (Esplora) sees addresses, UTXO queries and broadcasts; broadcasting raw transactions is irreversible. Verify contract terms, escrow address, network, amount, fee and payout/refund addresses before sending BTC; use testnet for experiments.</li>
-            <li>Community reports (NIP-56 kind 1984) are public, immutable plaintext events. Nostr Hall hides reported stores/products by deterministic client rules (self-report immediate, <code class="inline-code">reportThreshold</code> unique reporters default 2, or stale store + <code class="inline-code">seller_inactive</code> after <code class="inline-code">staleDays</code> default 30). Hiding is client-side: relays still hold the reported store/product events and only their authors can publish accepted kind-5 deletions. Permissionless identities allow Sybil reports in theory; use trusted relays or local moderation for stronger guarantees, and avoid putting private information in report notes.</li>
-            <li>Orders are buyer-authored and unauthenticated reservations: anyone can publish an order naming any store/product, and no funds move in-app. Verify payment and delivery with the counterparty (for example via encrypted Nostr messages) before fulfilling. Store owners must keep their hosting tab open for public rooms; guest invitations require the seller's host tab to remain online while the buyer joins.</li>
-            <li>Room and call invitation passwords are generated with <code class="inline-code">crypto.getRandomValues</code> (24 chars, ≈144 bits) and delivered inside NIP-04 encrypted DMs. Anyone who obtains the DM plaintext (the invited buyer/contact, or anyone with the relevant secret key) can join while an offer slot is open; private offers still expire via NIP-40 if the host disappears. Private rooms — including call-mode rooms — are hidden from the WebRTC rooms UI/API, but relays still see their encrypted kind-30069 offer events (author, offer id, timing, ciphertext size) and encrypted DM/call-signal metadata — hiding is at the app/UI/API layer, not relay-level invisibility. Call mode rings only while the recipient's app is online and the call invite is within <code class="inline-code">callRingTimeoutMs</code>; stale stored invites are ignored.</li>
+            <li>Community reports (NIP-56 kind 1984) are public, immutable plaintext events. Nostr Pub hides reported stores/products by deterministic client rules (self-report immediate, <code class="inline-code">reportThreshold</code> unique reporters default 2, or stale store + <code class="inline-code">seller_inactive</code> after <code class="inline-code">staleDays</code> default 30). Hiding is client-side: relays still hold the reported store/product events and only their authors can publish accepted kind-5 deletions. Permissionless identities allow Sybil reports in theory; use trusted relays or local moderation for stronger guarantees, and avoid putting private information in report notes.</li>
+            <li>Orders are buyer-authored and unauthenticated reservations: anyone can publish an order naming any store/product, and no funds move in-app. Verify payment and delivery with the counterparty (for example via encrypted Nostr messages) before fulfilling. Store owners must keep their hosting tab open for Public Pubs; guest invitations require the seller's host tab to remain online while the buyer joins.</li>
+            <li>Dating data is encrypted end-to-end where privacy is promised, but metadata remains visible: relays see Dating event kinds, author pubkeys, timestamps, hashtags, DM sender/recipient pairs/sizes and public kind-1076 moderation action targets/reasons/expiry. Discoverable cards are directory-encrypted only to hide them from generic clients; Dating clients can read them. Private profiles/matches/messages/matches-only photos/reports/evidence/notes use NIP-44/AES keys unavailable to relays and non-recipient moderators. Self-attested age proofs are not document verification; trusted issuer credentials inherit issuer trust. Client-side enforcement (suspensions/removals/restrictions/appeals and evidence retention) can be ignored by modified clients, and tombstones/NIP-09/NIP-40 deletion/expiry are best effort — already-downloaded data cannot be erased. Local caches: <code class="inline-code">nw.v1.dating.private.&lt;pubkey&gt;</code> (NIP-44 envelope), <code class="inline-code">nw.v1.dating.governanceRoots</code>, <code class="inline-code">nw.v1.dating.ageIssuers</code>. Nostr timestamps are self-asserted: honest clients reject actions after a moderator's removal and require action payload time to match signed event time, but a removed key holder could forge backdated events claiming action before removal. The Dating protocol has not been independently audited; see docs/DATING.md for the full threat model.</li>
+            <li>Pub and call invitation passwords are generated with <code class="inline-code">crypto.getRandomValues</code> (24 chars, ≈144 bits) and delivered inside NIP-04 encrypted DMs. Anyone who obtains the DM plaintext (the invited buyer/contact, or anyone with the relevant secret key) can join while an offer slot is open; private offers still expire via NIP-40 if the host disappears. Private Pubs — including call-mode Pubs — are hidden from the Pubs Open Now UI/API, but relays still see their encrypted kind-30069 offer events (author, offer id, timing, ciphertext size) and encrypted DM/call-signal metadata — hiding is at the app/UI/API layer, not relay-level invisibility. Call mode rings only while the recipient's app is online and the call invite is within <code class="inline-code">callRingTimeoutMs</code>; stale stored invites are ignored.</li>
           </ul>
         </section>
 
         <footer class="docs-foot">
           <CircleCheck :size="15" />
           <span>
-            Nostr Hall protocol <code class="inline-code">nostr-webrtc/1</code> · event kinds 30069 / 1069 / 20069 / 5 /
-            30070 / 30071 / 30072 / 3 / 4 / 30073 / 1074 / 1984 · source lives in
+            Nostr Pub protocol <code class="inline-code">nostr-webrtc/1</code> · event kinds 30069 / 1069 / 20069 / 5 /
+            30070 / 30071 / 30072 / 3 / 4 / 30073 / 1074 / 1984 / 30090 / 30091 / 30092 / 30094 / 30095 / 30097 / 30098 / 30099 / 1076 · source lives in
             <code class="inline-code">src/lib/protocol.ts</code>, <code class="inline-code">storeProtocol.ts</code>,
             <code class="inline-code">catalog.ts</code>, <code class="inline-code">geo.ts</code>,
             <code class="inline-code">reportProtocol.ts</code>, <code class="inline-code">reportService.ts</code>,
             <code class="inline-code">version.ts</code>, <code class="inline-code">escrowProtocol.ts</code>, <code class="inline-code">messengerProtocol.ts</code>,
-            <code class="inline-code">liveLocation.ts</code>, <code class="inline-code">hostRoom.ts</code> and
-            <code class="inline-code">guestSession.ts</code>.
+            <code class="inline-code">liveLocation.ts</code>, <code class="inline-code">hostRoom.ts</code>,
+            <code class="inline-code">guestSession.ts</code>, <code class="inline-code">datingProtocol.ts</code>,
+            <code class="inline-code">datingCrypto.ts</code>, <code class="inline-code">datingZk.ts</code>,
+            <code class="inline-code">datingGovernance.ts</code> and <code class="inline-code">datingService.ts</code>.
           </span>
         </footer>
       </main>
@@ -3101,6 +3592,11 @@ function onDocsClick(ev: MouseEvent): void {
 </template>
 
 <style scoped>
+.doc-link {
+  color: var(--amber);
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
 .docs-page {
   padding-bottom: 60px;
 }
@@ -3153,9 +3649,9 @@ function onDocsClick(ev: MouseEvent): void {
     color 0.15s ease;
 }
 .pill:hover {
-  background: rgba(139, 124, 255, 0.14);
-  border-color: rgba(139, 124, 255, 0.36);
-  color: #e6e1ff;
+  background: rgba(212, 164, 95, 0.14);
+  border-color: rgba(212, 164, 95, 0.36);
+  color: #f6ead8;
 }
 
 .docs-layout {
@@ -3247,9 +3743,9 @@ function onDocsClick(ev: MouseEvent): void {
 .inline-code {
   font-family: var(--font-mono);
   font-size: 0.88em;
-  color: #cfc8ff;
-  background: rgba(139, 124, 255, 0.12);
-  border: 1px solid rgba(139, 124, 255, 0.18);
+  color: #f4e2c2;
+  background: rgba(212, 164, 95, 0.12);
+  border: 1px solid rgba(212, 164, 95, 0.18);
   padding: 1px 5px;
   border-radius: 6px;
   white-space: nowrap;
@@ -3299,8 +3795,8 @@ function onDocsClick(ev: MouseEvent): void {
   gap: 10px;
   padding: 12px 14px;
   border-radius: 13px;
-  border: 1px solid rgba(34, 211, 238, 0.24);
-  background: rgba(34, 211, 238, 0.07);
+  border: 1px solid rgba(127, 168, 160, 0.24);
+  background: rgba(127, 168, 160, 0.07);
   color: #c7e9f5;
   font-size: 13.2px;
   line-height: 1.6;
@@ -3311,8 +3807,8 @@ function onDocsClick(ev: MouseEvent): void {
   color: var(--cyan);
 }
 .callout-warn {
-  border-color: rgba(251, 191, 36, 0.3);
-  background: rgba(251, 191, 36, 0.07);
+  border-color: rgba(224, 179, 109, 0.3);
+  background: rgba(224, 179, 109, 0.07);
   color: #f6e7c1;
 }
 .callout-warn > svg {
@@ -3339,14 +3835,14 @@ function onDocsClick(ev: MouseEvent): void {
   letter-spacing: 0.08em;
   text-transform: uppercase;
   color: var(--faint);
-  background: rgba(148, 163, 184, 0.05);
+  background: rgba(235, 213, 186, 0.05);
   border-bottom: 1px solid var(--border);
   white-space: nowrap;
 }
 .api-table td {
   padding: 10px 13px;
   vertical-align: top;
-  border-bottom: 1px solid rgba(148, 163, 184, 0.09);
+  border-bottom: 1px solid rgba(235, 213, 186, 0.09);
   color: var(--text-soft);
 }
 .api-table tr:last-child td {
@@ -3359,7 +3855,7 @@ function onDocsClick(ev: MouseEvent): void {
 .api-table code {
   font-family: var(--font-mono);
   font-size: 11.8px;
-  color: #cfc8ff;
+  color: #f4e2c2;
   overflow-wrap: anywhere;
   white-space: normal;
 }
@@ -3391,7 +3887,7 @@ function onDocsClick(ev: MouseEvent): void {
   justify-content: space-between;
   padding: 10px 13px;
   border-bottom: 1px solid var(--border);
-  background: rgba(148, 163, 184, 0.04);
+  background: rgba(235, 213, 186, 0.04);
 }
 .console-title {
   display: inline-flex;
@@ -3423,13 +3919,13 @@ function onDocsClick(ev: MouseEvent): void {
   color: var(--text-soft);
 }
 .console-btn:hover {
-  background: rgba(139, 124, 255, 0.15);
-  border-color: rgba(139, 124, 255, 0.4);
+  background: rgba(212, 164, 95, 0.15);
+  border-color: rgba(212, 164, 95, 0.4);
 }
 .console-btn.is-on {
-  background: rgba(139, 124, 255, 0.2);
-  border-color: rgba(139, 124, 255, 0.5);
-  color: #ebe7ff;
+  background: rgba(212, 164, 95, 0.2);
+  border-color: rgba(212, 164, 95, 0.5);
+  color: #f6ead8;
 }
 .console-out {
   margin: 0;
@@ -3445,7 +3941,7 @@ function onDocsClick(ev: MouseEvent): void {
   flex: 1;
 }
 .console-out.error {
-  color: #fecdd3;
+  color: #f0c6bf;
 }
 .log-list {
   list-style: none;
@@ -3491,10 +3987,10 @@ function onDocsClick(ev: MouseEvent): void {
   overflow-wrap: anywhere;
 }
 .log-ok .log-scope {
-  color: #86efac;
+  color: #a9c9a4;
 }
 .log-error .log-text {
-  color: #fecdd3;
+  color: #f0c6bf;
 }
 .log-error .log-scope {
   color: var(--red);
@@ -3526,8 +4022,8 @@ function onDocsClick(ev: MouseEvent): void {
   width: 34px;
   height: 34px;
   border-radius: 10px;
-  background: rgba(139, 124, 255, 0.16);
-  border: 1px solid rgba(139, 124, 255, 0.3);
+  background: rgba(212, 164, 95, 0.16);
+  border: 1px solid rgba(212, 164, 95, 0.3);
   color: #d6d0ff;
   flex: none;
 }
@@ -3582,7 +4078,7 @@ function onDocsClick(ev: MouseEvent): void {
 }
 .crypto-card strong {
   font-size: 14.5px;
-  color: #e6e1ff;
+  color: #f6ead8;
   font-family: var(--font-mono);
 }
 .crypto-card span:last-child {

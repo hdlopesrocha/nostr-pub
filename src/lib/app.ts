@@ -15,6 +15,16 @@ import { loadStoreDraft, storeService, type StoreSummary } from './storeService'
 import { escrowService } from './escrowService'
 import { reportService } from './reportService'
 import { messengerService } from './messengerService'
+import { cartService } from './cartService'
+import { paymentTracker } from './paymentTracker'
+import { orderService } from './orderService'
+import { arbitratorService } from './arbitratorService'
+import { disputeService } from './disputeService'
+import { socialService } from './socialService'
+import { audioService } from './audioService'
+import { donationService } from './donationService'
+import { datingService } from './datingService'
+import { startNotificationWatchers } from './notificationWatchers'
 import {
   buildRoomInvite,
   contactNpub,
@@ -141,10 +151,20 @@ export class AppController extends Emitter<AppEvents> {
     if (typeof window !== 'undefined') startFx()
     this.feed.on('offers', (offers) => this.emit('offers', offers))
     this.feed.start()
+    cartService.start()
+    paymentTracker.start()
     storeService.start()
     messengerService.start()
+    orderService.start()
+    arbitratorService.start()
     escrowService.start()
+    disputeService.start()
+    socialService.start()
+    donationService.start()
+    audioService.start()
+    datingService.start()
     reportService.start()
+    startNotificationWatchers()
     watch(
       () => this.nostr.pubkey.value,
       (pubkey) => this.emit('identity', pubkey),
@@ -216,8 +236,8 @@ export class AppController extends Emitter<AppEvents> {
   }
 
   async createRoom(options: CreateRoomOptions): Promise<HostRoom> {
-    if (this.activeRoom.value) throw new Error('Close your current room before creating another one')
-    if (this.activeSession.value) throw new Error('Leave the current session before hosting a room')
+    if (this.activeRoom.value) throw new Error('Leave the current Pub before opening another one')
+    if (this.activeSession.value) throw new Error('Leave the current session before opening a Pub')
     const room = new HostRoom(this.nostr, options)
     this.activeRoom.value = room
     this.activeRoomPassword = options.isPrivate ? options.password ?? '' : ''
@@ -286,11 +306,11 @@ export class AppController extends Emitter<AppEvents> {
   async joinRoom(roomKey: string, options: JoinOptions): Promise<GuestSession> {
     this.assertCanJoin()
     const group = await this.waitForRoomGroup(roomKey, 4000)
-    if (!group) throw new Error('This room no longer has open offers')
-    if (group.isMine) throw new Error('You cannot join your own room')
+    if (!group) throw new Error('This Pub no longer has open offers')
+    if (group.isMine) throw new Error('You cannot enter your own Pub')
     const now = Date.now()
     const open = group.offers.filter((offer) => offer.expiresAt === null || offer.expiresAt > now)
-    if (!open.length) throw new Error('This room no longer has open offers')
+    if (!open.length) throw new Error('This Pub no longer has open offers')
     // Random slot selection spreads simultaneous guests across the pool; if two
     // pick the same slot, the host rejects the second answer and it retries.
     const offer = open[Math.floor(Math.random() * open.length)]
@@ -339,11 +359,11 @@ export class AppController extends Emitter<AppEvents> {
   ): Promise<HostRoom> {
     const store = storeService.storeByAddress(storeAddress)
     if (!store) throw new Error('Store not found in the feed')
-    if (!store.isMine) throw new Error('Only the store owner can publish its public room')
+    if (!store.isMine) throw new Error('Only the store owner can open its Public Pub')
     const payload = storeService.payloadFor(store) ?? loadStoreDraft(store.pubkey)?.payload ?? null
     const sellerName = (payload?.name ?? store.name).trim().slice(0, 32) || 'Seller'
     const title =
-      (options.title ?? '').replace(/\s+/g, ' ').trim().slice(0, 80) || `${sellerName} · Public room`
+      (options.title ?? '').replace(/\s+/g, ' ').trim().slice(0, 80) || `${sellerName} · Public Pub`
     const caps = {
       audio: options.caps?.audio !== false,
       video: options.caps?.video !== false,
@@ -366,8 +386,8 @@ export class AppController extends Emitter<AppEvents> {
     const store = storeService.storeByAddress(storeAddress)
     if (!store) throw new Error('Store not found in the feed')
     const room = this.publicRoomForStore(store)
-    if (!room) throw new Error('This seller has no live public room right now')
-    if (room.isMine) throw new Error('You cannot join your own public room')
+    if (!room) throw new Error('This seller has no live Public Pub right now')
+    if (room.isMine) throw new Error('You cannot enter your own Public Pub')
     return this.joinRoom(room.key, options)
   }
 
@@ -385,9 +405,9 @@ export class AppController extends Emitter<AppEvents> {
     if (!peer) throw new Error('Enter a valid buyer npub1… or hex public key')
     const hostPubkey = this.nostr.pubkey.value
     if (!hostPubkey) throw new Error('No Nostr identity available')
-    if (peer === hostPubkey) throw new Error('You cannot invite yourself to a room')
+    if (peer === hostPubkey) throw new Error('You cannot invite yourself to a Pub')
     if (this.activeSession.value) {
-      throw new Error('Leave your current guest session before inviting someone to a room')
+      throw new Error('Leave your current guest session before inviting someone to a Pub')
     }
 
     let invite: RoomInvite
@@ -395,7 +415,7 @@ export class AppController extends Emitter<AppEvents> {
     if (this.activeRoom.value) {
       const room = this.activeRoom.value
       if (!room.state.isPrivate || !this.activeRoomPassword) {
-        throw new Error('Your current room is public. Close it to create a password-protected invite room.')
+        throw new Error('Your current Pub is public. Leave it to create a password-protected Private Pub.')
       }
       reusedRoom = true
       invite = buildRoomInvite({
@@ -420,7 +440,7 @@ export class AppController extends Emitter<AppEvents> {
           : generateStrongPassword()
       const hostName =
         (options.hostName ?? '').trim().slice(0, 32) || loadStoredName(LS_KEYS.hostName, 'Host') || 'Host'
-      const title = (options.title ?? '').replace(/\s+/g, ' ').trim().slice(0, 80) || 'Private room'
+      const title = (options.title ?? '').replace(/\s+/g, ' ').trim().slice(0, 80) || 'Private Pub'
       const room = await this.createRoom({
         title,
         mode: options.mode ?? 'duplex',
@@ -461,9 +481,9 @@ export class AppController extends Emitter<AppEvents> {
     this.assertCanJoin()
     const group = await this.waitForRoomGroup(invite.roomKey, 5000)
     if (!group) {
-      throw new Error('Room offers are not live yet — ask the seller to keep the room open and try again')
+      throw new Error('Pub offers are not live yet — ask the seller to keep the Pub open and try again')
     }
-    if (group.isMine) throw new Error('You cannot join your own invited room')
+    if (group.isMine) throw new Error('You cannot enter your own invited Pub')
     const name =
       (options.name ?? '').trim().slice(0, 32) || loadStoredName(LS_KEYS.guestName, 'Guest') || 'Guest'
     return this.joinRoom(invite.roomKey, {
@@ -636,7 +656,7 @@ export class AppController extends Emitter<AppEvents> {
     if (this.call.value && this.call.value.phase === 'ended') this.dismissCall()
     if (this.call.value) throw new Error('Finish the current call before starting another one')
     if (this.activeSession.value) throw new Error('Leave your current session before starting a call')
-    if (this.activeRoom.value) throw new Error('Close your current room before starting a call')
+    if (this.activeRoom.value) throw new Error('Leave the current Pub before starting a call')
 
     const media: CallMedia = options.media === 'audio' ? 'audio' : 'video'
     const hostName =
@@ -740,7 +760,7 @@ export class AppController extends Emitter<AppEvents> {
     if (this.call.value && this.call.value.phase === 'ended') this.dismissCall()
     if (this.call.value) throw new Error('Finish the current call before joining another one')
     if (this.activeSession.value) throw new Error('Leave your current session before joining a call')
-    if (this.activeRoom.value) throw new Error('Close your current room before joining a call')
+    if (this.activeRoom.value) throw new Error('Leave the current Pub before joining a call')
     const host = invite.hostPubkey
     const active: ActiveCall = {
       id: invite.roomId,

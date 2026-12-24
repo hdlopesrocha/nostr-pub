@@ -15,6 +15,7 @@ import {
   getPublicKey,
   nip04,
   nip19,
+  nip44,
   type Event,
   type EventTemplate,
   type Filter,
@@ -278,6 +279,37 @@ export class NostrService {
   /** NIP-04 decrypt a direct message from a peer public key (hex). */
   decryptDm(peerPubkey: string, content: string): string {
     return nip04.decrypt(this.secretKeyHex, peerPubkey, content)
+  }
+
+  /** NIP-44 conversation key (secp256k1 ECDH + HKDF) with a peer or self. */
+  nip44ConversationKey(peerPubkey: string): Uint8Array {
+    if (!isValidSecretHex(this.secretKeyHex)) throw new Error('No Nostr identity available')
+    return nip44.getConversationKey(hexToBytes(this.secretKeyHex.toLowerCase()), peerPubkey.toLowerCase())
+  }
+
+  /** NIP-44 v2 encrypted DM ciphertext (authenticated ChaCha20 + HMAC). */
+  encryptDm44(peerPubkey: string, plaintext: string): string {
+    return nip44.encrypt(plaintext, this.nip44ConversationKey(peerPubkey))
+  }
+
+  /** NIP-44 v2 decrypt; peer is the sender for incoming events or recipient for our own sent copies. */
+  decryptDm44(peerPubkey: string, content: string): string {
+    return nip44.decrypt(content, this.nip44ConversationKey(peerPubkey))
+  }
+
+  /** Decrypt either legacy NIP-04 (`?iv=`) or NIP-44 ciphertext. */
+  decryptAnyDm(peerPubkey: string, content: string): string {
+    if (typeof content === 'string' && content.includes('?iv=')) return this.decryptDm(peerPubkey, content)
+    return this.decryptDm44(peerPubkey, content)
+  }
+
+  /** Deterministic AES-GCM key derived from the local identity secret (used only for owner-private data). */
+  deriveSelfKey(label: string): Promise<CryptoKey> {
+    if (!isValidSecretHex(this.secretKeyHex)) return Promise.reject(new Error('No Nostr identity available'))
+    const material = new TextEncoder().encode(`${label}|${this.secretKeyHex.toLowerCase()}`)
+    return crypto.subtle.digest('SHA-256', material).then((digest) =>
+      crypto.subtle.importKey('raw', digest, { name: 'AES-GCM' }, false, ['encrypt', 'decrypt']),
+    )
   }
 
   /** One-shot query (collect stored events until EOSE or timeout). */

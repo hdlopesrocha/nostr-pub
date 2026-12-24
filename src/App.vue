@@ -1,39 +1,60 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
-import { Antenna, BookOpen, Download, House, MessagesSquare, Package, Settings, ShoppingCart, Store } from '@lucide/vue'
+import { Antenna, Beer, Bell, BookOpen, Code, Download, Heart, House, MessagesSquare, Newspaper, Package, Radio, Scale, Settings, ShoppingCart, Store } from '@lucide/vue'
 import ApiDocsView from './components/ApiDocsView.vue'
+import DevelopersView from './components/DevelopersView.vue'
+import DatingView from './components/DatingView.vue'
+import DonationView from './components/DonationView.vue'
 import CallView from './components/CallView.vue'
 import CartView from './components/CartView.vue'
+import CheckoutView from './components/CheckoutView.vue'
 import CreateRoomModal from './components/CreateRoomModal.vue'
+import DisputesView from './components/DisputesView.vue'
 import GuestSessionView from './components/GuestSessionView.vue'
 import HomeView from './components/HomeView.vue'
 import HostRoomView from './components/HostRoomView.vue'
 import JoinModal from './components/JoinModal.vue'
 import MessengerView from './components/MessengerView.vue'
+import NotificationsModal from './components/NotificationsModal.vue'
 import OffersView from './components/OffersView.vue'
+import OrdersView from './components/OrdersView.vue'
 import ProductsView from './components/ProductsView.vue'
 import SettingsModal from './components/SettingsModal.vue'
+import SocialView from './components/SocialView.vue'
 import StoresView from './components/StoresView.vue'
 import Toasts from './components/Toasts.vue'
 import { app } from './lib/app'
 import { APP_VERSION } from './lib/version'
-import { ANDROID_APK_SIZE, ANDROID_APK_URL, ANDROID_APP_VERSION } from './lib/appLinks'
+import { ANDROID_APK_SIZE } from './lib/appLinks'
+import {
+  androidApkDownloadUrl,
+  androidApkDownloadVersion,
+  showAndroidApkDownload,
+} from './lib/androidUpdate'
 import { messengerService } from './lib/messengerService'
 import { nostr } from './lib/nostr'
 import { shortNpub } from './lib/protocol'
-import { storeService } from './lib/storeService'
+import { cartService } from './lib/cartService'
+import { unreadNotifications } from './lib/notifications'
 import type { OfferSummary, RoomGroup } from './lib/types'
 
 app.init()
 
-type Route = 'home' | 'p2p' | 'stores' | 'products' | 'messenger' | 'cart' | 'api'
+type Route = 'home' | 'p2p' | 'stores' | 'products' | 'messenger' | 'cart' | 'checkout' | 'orders' | 'disputes' | 'social' | 'dating' | 'api' | 'developers' | 'donate'
 
 function routeFromHash(): Route {
   const hash = location.hash
+  if (hash.startsWith('#/donate')) return 'donate'
+  if (hash.startsWith('#/dating')) return 'dating'
+  if (hash.startsWith('#/developers')) return 'developers'
   if (hash.startsWith('#/api')) return 'api'
+  if (hash.startsWith('#/social')) return 'social'
   if (hash.startsWith('#/stores')) return 'stores'
   if (hash.startsWith('#/products')) return 'products'
   if (hash.startsWith('#/messenger')) return 'messenger'
+  if (hash.startsWith('#/checkout')) return 'checkout'
+  if (hash.startsWith('#/orders')) return 'orders'
+  if (hash.startsWith('#/disputes')) return 'disputes'
   if (hash.startsWith('#/cart')) return 'cart'
   if (hash.startsWith('#/p2p') || hash.startsWith('#/offers')) return 'p2p'
   return 'home'
@@ -56,10 +77,11 @@ const hashtag = computed(() => nostr.hashtag.value)
 const relayCount = computed(() => nostr.relays.value.length)
 const npubShort = computed(() => shortNpub(nostr.npub.value, 10, 5))
 const unreadCount = computed(() => messengerService.totalUnread())
-const cartCount = computed(() => storeService.cartItems().length)
+const cartCount = computed(() => cartService.itemCount())
 
 const showCreate = ref(false)
 const showSettings = ref(false)
+const showNotifications = ref(false)
 const joinTarget = ref<RoomGroup | null>(null)
 
 const showLivePill = computed(
@@ -71,7 +93,7 @@ const showLivePill = computed(
 )
 const livePillText = computed(() => {
   if (activeRoom.value) {
-    return `Hosting · ${activeRoom.value.state.openOffers} open`
+    return `Pub Host · ${activeRoom.value.state.openOffers} open`
   }
   if (activeSession.value) {
     return `In session · ${activeSession.value.state.status}`
@@ -97,50 +119,45 @@ function openJoin(room: RoomGroup): void {
   <div class="app-shell">
     <header class="topbar">
       <div class="container topbar-inner">
-        <a class="brand" href="#/" aria-label="Nostr Hall home">
+        <a class="brand" href="#/" aria-label="Nostr Pub home">
           <span class="brand-mark" aria-hidden="true">
             <svg viewBox="0 0 108 108" width="36" height="36" fill="none">
               <defs>
-                <linearGradient id="nh-bg" x1="0" y1="0" x2="108" y2="108" gradientUnits="userSpaceOnUse">
-                  <stop stop-color="#111b3d" />
-                  <stop offset="1" stop-color="#050914" />
+                <linearGradient id="np-bg" x1="0" y1="0" x2="108" y2="108" gradientUnits="userSpaceOnUse">
+                  <stop stop-color="#2a1f18" />
+                  <stop offset="1" stop-color="#17120f" />
                 </linearGradient>
-                <linearGradient id="nh-violet" x1="26" y1="39.5" x2="82" y2="50" gradientUnits="userSpaceOnUse">
-                  <stop stop-color="#c4b5fd" />
-                  <stop offset="1" stop-color="#7c5cff" />
-                </linearGradient>
-                <linearGradient id="nh-cyan" x1="32.5" y1="57" x2="58.5" y2="77" gradientUnits="userSpaceOnUse">
-                  <stop stop-color="#67e8f9" />
-                  <stop offset="1" stop-color="#06b6d4" />
-                </linearGradient>
-                <linearGradient id="nh-amber" x1="59" y1="54.5" x2="79" y2="74.5" gradientUnits="userSpaceOnUse">
-                  <stop stop-color="#fde68a" />
+                <linearGradient id="np-amber" x1="34" y1="46" x2="72" y2="78" gradientUnits="userSpaceOnUse">
+                  <stop stop-color="#f3d59f" />
                   <stop offset="1" stop-color="#f59e0b" />
                 </linearGradient>
+                <linearGradient id="np-coin" x1="70" y1="66" x2="88" y2="86" gradientUnits="userSpaceOnUse">
+                  <stop stop-color="#f3d59f" />
+                  <stop offset="1" stop-color="#d97706" />
+                </linearGradient>
               </defs>
-              <rect width="108" height="108" rx="24" fill="url(#nh-bg)" />
-              <!-- P2P / Nostr broadcast arcs + beacon -->
-              <path d="M43 26.2 Q54 19 65 26.2" stroke="#22d3ee" stroke-width="4" stroke-linecap="round" opacity="0.55" />
-              <path d="M48 30.5 Q54 26 60 30.5" stroke="#22d3ee" stroke-width="4" stroke-linecap="round" opacity="0.9" />
-              <circle cx="54" cy="34" r="2.5" fill="#fbbf24" />
-              <!-- Hall roof + body -->
-              <path d="M26 50 L54 39.5 L82 50" stroke="url(#nh-violet)" stroke-width="6.4" stroke-linecap="round" stroke-linejoin="round" />
-              <rect x="30" y="49.5" width="49" height="33" rx="9.5" fill="#0b1226" stroke="#7c5cff" stroke-width="4" />
-              <!-- Chat bubble: Messenger + P2P room chat -->
-              <path d="M37.5 57 h16 a5 5 0 0 1 5 5 v5.5 a5 5 0 0 1 -5 5 h-8.5 l-5 4.5 v-4.5 h-2.5 a5 5 0 0 1 -5 -5 v-5.5 a5 5 0 0 1 5 -5 z" fill="url(#nh-cyan)" />
-              <circle cx="41.5" cy="64.5" r="1.65" fill="#071021" />
-              <circle cx="47" cy="64.5" r="1.65" fill="#071021" />
-              <circle cx="52.5" cy="64.5" r="1.65" fill="#071021" />
-              <!-- Bitcoin coin: marketplace + escrow -->
-              <circle cx="69" cy="64.5" r="10" fill="url(#nh-amber)" stroke="#071021" stroke-width="2" />
-              <path d="M65.8 58.7 v11.6 M65.8 58.7 h4 a2.5 2.5 0 0 1 0 5 h-4 M65.8 63.7 h4.6 a2.65 2.65 0 0 1 0 5.3 h-4.6 M67.9 56.7 v2 M67.9 69.1 v2.2" stroke="#071021" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" />
-              <!-- Hall threshold -->
-              <path d="M39 84 H69" stroke="#22d3ee" stroke-width="4" stroke-linecap="round" />
+              <rect width="108" height="108" rx="24" fill="url(#np-bg)" />
+              <!-- Nostr broadcast arcs + beacon -->
+              <path d="M40 24 Q54 16 68 24" stroke="#7fa8a0" stroke-width="4" stroke-linecap="round" opacity="0.55" />
+              <path d="M46 29 Q54 24 62 29" stroke="#7fa8a0" stroke-width="4" stroke-linecap="round" opacity="0.9" />
+              <circle cx="54" cy="33" r="2.6" fill="#e0b36d" />
+              <!-- Foamy beer mug: the pub / meet-up -->
+              <path d="M34 44 Q32 36 40 37 Q42 30 50 32 Q58 28 63 34 Q72 33 70 42 Q75 46 69 50 H36 Q30 49 34 44 Z" fill="#fff7ed" />
+              <circle cx="43" cy="39" r="2" fill="#f3d59f" />
+              <circle cx="57" cy="37" r="1.6" fill="#f3d59f" />
+              <rect x="34" y="48" width="38" height="30" rx="7" fill="url(#np-amber)" stroke="#fff7ed" stroke-width="2.4" />
+              <path d="M72 54 h4 a8 8 0 0 1 0 16 h-4" stroke="#f59e0b" stroke-width="5" stroke-linecap="round" stroke-linejoin="round" />
+              <circle cx="44" cy="63" r="2.4" fill="#1a1208" />
+              <circle cx="53" cy="63" r="2.4" fill="#1a1208" />
+              <circle cx="62" cy="63" r="2.4" fill="#1a1208" />
+              <!-- Subtle Bitcoin coin -->
+              <circle cx="79" cy="77" r="10" fill="url(#np-coin)" stroke="#17120f" stroke-width="2" />
+              <path d="M75.8 71.2 v11.6 M75.8 71.2 h4 a2.5 2.5 0 0 1 0 5 h-4 M75.8 76.2 h4.6 a2.65 2.65 0 0 1 0 5.3 h-4.6 M77.9 69.2 v2 M77.9 81.6 v2.2" stroke="#1a1208" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" />
             </svg>
           </span>
           <span class="brand-text">
-            <strong>Nostr Hall</strong>
-            <small>P2P · Stores · Messenger</small>
+            <strong>Nostr Pub 🍻</strong>
+            <small>Your place to meet, hang out and talk</small>
           </span>
         </a>
 
@@ -150,6 +167,12 @@ function openJoin(room: RoomGroup): void {
           </a>
           <a class="nav-tab" :class="{ active: route === 'p2p' }" href="#/p2p">
             <Antenna :size="15" /> P2P
+          </a>
+          <a class="nav-tab" :class="{ active: route === 'social' }" href="#/social">
+            <Newspaper :size="15" /> Social
+          </a>
+          <a class="nav-tab" :class="{ active: route === 'dating' }" href="#/dating" data-testid="nav-dating">
+            <Heart :size="15" /> Dating
           </a>
           <a class="nav-tab" :class="{ active: route === 'stores' }" href="#/stores">
             <Store :size="15" /> Stores
@@ -165,20 +188,34 @@ function openJoin(room: RoomGroup): void {
             <ShoppingCart :size="15" /> Cart
             <span v-if="cartCount > 0" class="nav-badge">{{ cartCount }}</span>
           </a>
+          <a class="nav-tab" :class="{ active: route === 'orders' }" href="#/orders">
+            <Package :size="15" /> Orders
+          </a>
+          <a class="nav-tab" :class="{ active: route === 'disputes' }" href="#/disputes">
+            <Scale :size="15" /> Disputes
+          </a>
+          <a class="nav-tab" :class="{ active: route === 'developers' }" href="#/developers" data-testid="nav-developers">
+            <Code :size="15" /> Developers
+          </a>
           <a class="nav-tab" :class="{ active: route === 'api' }" href="#/api">
             <BookOpen :size="15" /> API &amp; Protocol
           </a>
         </nav>
 
         <div class="topbar-right">
+          <a class="beer-btn" href="#/donate" data-testid="buy-me-beer-btn" title="Buy me a beer — support free open-source development">
+            <Beer :size="15" />
+            <span class="beer-btn-label">Buy me a beer</span>
+          </a>
           <a
+            v-if="showAndroidApkDownload"
             class="apk-download topbar-apk-btn"
-            :href="ANDROID_APK_URL"
+            :href="androidApkDownloadUrl"
             target="_blank"
             rel="noopener"
             data-testid="topbar-apk-btn"
-            :title="`Download the Nostr Hall Android app · v${ANDROID_APP_VERSION} · ${ANDROID_APK_SIZE}`"
-            aria-label="Download Nostr Hall for Android (APK)"
+            :title="`Download the Nostr Pub Android app · v${androidApkDownloadVersion} · ${ANDROID_APK_SIZE}`"
+            aria-label="Download Nostr Pub for Android (APK)"
           >
             <Download :size="15" />
             <span class="apk-btn-label">APK</span>
@@ -187,6 +224,16 @@ function openJoin(room: RoomGroup): void {
             <span class="live-pill-dot" :class="{ on: livePillActive }"></span>
             <span class="live-pill-text">{{ livePillText }}</span>
           </a>
+          <button
+            type="button"
+            class="icon-btn notif-bell"
+            :aria-label="`Notifications${unreadNotifications ? ` (${unreadNotifications} unread)` : ''}`"
+            data-testid="notifications-btn"
+            @click="showNotifications = true"
+          >
+            <Bell :size="17" />
+            <span v-if="unreadNotifications" class="notif-badge">{{ unreadNotifications }}</span>
+          </button>
           <button type="button" class="identity-btn" title="Identity & settings" @click="showSettings = true">
             <span class="identity-dot"></span>
             <span class="identity-npub mono">{{ npubShort }}</span>
@@ -198,10 +245,17 @@ function openJoin(room: RoomGroup): void {
 
     <main class="app-main">
       <CallView v-if="call" :call="call" />
+      <DonationView v-else-if="route === 'donate'" />
+      <DatingView v-else-if="route === 'dating'" />
+      <DevelopersView v-else-if="route === 'developers'" />
       <ApiDocsView v-else-if="route === 'api'" />
       <StoresView v-else-if="route === 'stores'" />
       <ProductsView v-else-if="route === 'products'" />
       <MessengerView v-else-if="route === 'messenger'" />
+      <CheckoutView v-else-if="route === 'checkout'" />
+      <OrdersView v-else-if="route === 'orders'" />
+      <DisputesView v-else-if="route === 'disputes'" />
+      <SocialView v-else-if="route === 'social'" />
       <CartView v-else-if="route === 'cart'" />
       <HostRoomView v-else-if="activeRoom" :room="activeRoom" />
       <GuestSessionView v-else-if="activeSession" :session="activeSession" />
@@ -221,19 +275,25 @@ function openJoin(room: RoomGroup): void {
     <footer class="site-foot">
       <div class="container site-foot-inner">
         <span class="foot-left">
-          <span class="foot-mark">Nostr Hall v{{ APP_VERSION }} · nostr-webrtc/1</span>
+          <span class="foot-mark">Nostr Pub 🍻 v{{ APP_VERSION }} · nostr-webrtc/1</span>
           <span class="foot-sep">·</span>
-          <span>30069 P2P / 30070 stores / 30071 images / 30072 orders / 30073 escrow / 1074 actions / 1069 answers / 4 DMs / 3 contacts / 5 deletes</span>
+          <span>Your place to meet, hang out and talk. Powered by Nostr.</span>
         </span>
         <span class="foot-right">
           <a href="#/">Home</a>
           <a href="#/p2p">P2P</a>
+          <a href="#/social">Social</a>
+          <a href="#/dating">Dating</a>
           <a href="#/stores">Stores</a>
           <a href="#/products">Products</a>
           <a href="#/messenger">Messenger</a>
           <a href="#/cart">Cart</a>
+          <a href="#/orders">Orders</a>
+          <a href="#/disputes">Disputes</a>
+          <a href="#/donate">Buy me a beer</a>
+          <a href="#/developers">Developers</a>
           <a href="#/api">API &amp; Protocol</a>
-          <a :href="ANDROID_APK_URL" target="_blank" rel="noopener">Android APK</a>
+          <a v-if="showAndroidApkDownload" :href="androidApkDownloadUrl" target="_blank" rel="noopener">Android APK</a>
           <button type="button" class="foot-link-btn" @click="showSettings = true">Settings</button>
         </span>
       </div>
@@ -242,6 +302,7 @@ function openJoin(room: RoomGroup): void {
     <CreateRoomModal v-if="showCreate" @close="showCreate = false" />
     <JoinModal v-if="joinTarget" :room="joinTarget" @close="joinTarget = null" />
     <SettingsModal v-if="showSettings" @close="showSettings = false" />
+    <NotificationsModal v-if="showNotifications" @close="showNotifications = false" />
     <Toasts />
   </div>
 </template>
@@ -257,8 +318,8 @@ function openJoin(room: RoomGroup): void {
   top: 0;
   z-index: 50;
   border-bottom: 1px solid var(--border);
-  background: rgba(6, 10, 19, 0.78);
-  backdrop-filter: blur(18px) saturate(1.25);
+  background: rgba(23, 18, 15, 0.94);
+  backdrop-filter: blur(10px);
 }
 .topbar-inner {
   display: flex;
@@ -282,8 +343,8 @@ function openJoin(room: RoomGroup): void {
   flex: none;
   border-radius: 11px;
   overflow: hidden;
-  background: #071021;
-  box-shadow: 0 8px 22px rgba(102, 126, 255, 0.3), inset 0 0 0 1px rgba(167, 139, 250, 0.3);
+  background: #1a120c;
+  box-shadow: 0 8px 22px rgba(169, 123, 74, 0.3), inset 0 0 0 1px rgba(167, 139, 250, 0.3);
 }
 .brand-mark svg {
   display: block;
@@ -310,10 +371,11 @@ function openJoin(room: RoomGroup): void {
   align-items: center;
   gap: 4px;
   margin-left: 10px;
+  flex: 1 1 0;
   padding: 4px;
   border-radius: 12px;
   border: 1px solid var(--border);
-  background: rgba(148, 163, 184, 0.045);
+  background: rgba(235, 213, 186, 0.045);
   min-width: 0;
   overflow-x: auto;
   scrollbar-width: none;
@@ -341,9 +403,9 @@ function openJoin(room: RoomGroup): void {
   background: rgba(255, 255, 255, 0.05);
 }
 .nav-tab.active {
-  background: rgba(139, 124, 255, 0.17);
-  color: #ebe7ff;
-  box-shadow: inset 0 0 0 1px rgba(139, 124, 255, 0.28);
+  background: rgba(212, 164, 95, 0.17);
+  color: #f6ead8;
+  box-shadow: inset 0 0 0 1px rgba(212, 164, 95, 0.28);
 }
 .nav-badge {
   display: inline-flex;
@@ -354,7 +416,7 @@ function openJoin(room: RoomGroup): void {
   padding: 0 5px;
   border-radius: 99px;
   background: var(--accent-grad);
-  color: #06111f;
+  color: #1a120c;
   font-size: 10px;
   font-weight: 800;
   line-height: 1;
@@ -365,6 +427,31 @@ function openJoin(room: RoomGroup): void {
   align-items: center;
   gap: 10px;
   min-width: 0;
+  flex: none;
+}
+.beer-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 34px;
+  padding: 0 11px;
+  border-radius: 10px;
+  border: 1px solid rgba(224, 179, 109, 0.42);
+  background: linear-gradient(180deg, rgba(224, 179, 109, 0.18), rgba(224, 179, 109, 0.08));
+  color: #f3d59f;
+  font-size: 12px;
+  font-weight: 700;
+  white-space: nowrap;
+  flex: none;
+  transition: background .14s ease, border-color .14s ease, transform .12s ease;
+}
+.beer-btn:hover {
+  border-color: rgba(224, 179, 109, 0.75);
+  background: linear-gradient(180deg, rgba(224, 179, 109, 0.28), rgba(224, 179, 109, 0.12));
+  color: #fff3d6;
+}
+.beer-btn:active {
+  transform: translateY(1px);
 }
 .live-pill {
   display: inline-flex;
@@ -373,16 +460,16 @@ function openJoin(room: RoomGroup): void {
   height: 34px;
   padding: 0 12px;
   border-radius: 99px;
-  border: 1px solid rgba(139, 124, 255, 0.36);
-  background: rgba(139, 124, 255, 0.12);
-  color: #e4dfff;
+  border: 1px solid rgba(212, 164, 95, 0.36);
+  background: rgba(212, 164, 95, 0.12);
+  color: #f6ead8;
   font-size: 12px;
   font-weight: 600;
   white-space: nowrap;
   transition: background 0.15s ease;
 }
 .live-pill:hover {
-  background: rgba(139, 124, 255, 0.22);
+  background: rgba(212, 164, 95, 0.22);
 }
 .live-pill-dot {
   width: 7px;
@@ -392,12 +479,12 @@ function openJoin(room: RoomGroup): void {
 }
 .live-pill-dot.on {
   background: var(--green);
-  box-shadow: 0 0 0 3px rgba(52, 211, 153, 0.18);
+  box-shadow: 0 0 0 3px rgba(143, 184, 138, 0.18);
   animation: pulse 1.8s ease-in-out infinite;
 }
 @keyframes pulse {
   50% {
-    box-shadow: 0 0 0 5px rgba(52, 211, 153, 0.06);
+    box-shadow: 0 0 0 5px rgba(143, 184, 138, 0.06);
   }
 }
 .apk-download {
@@ -407,18 +494,40 @@ function openJoin(room: RoomGroup): void {
   height: 34px;
   padding: 0 10px;
   border-radius: 10px;
-  border: 1px solid rgba(52, 211, 153, 0.34);
-  background: rgba(52, 211, 153, 0.09);
-  color: #a7f3d0;
+  border: 1px solid rgba(143, 184, 138, 0.34);
+  background: rgba(143, 184, 138, 0.09);
+  color: #d6e8d2;
   font-size: 11.5px;
   font-weight: 700;
   white-space: nowrap;
   transition: background 0.15s ease, border-color 0.15s ease, color 0.15s ease;
 }
 .apk-download:hover {
-  background: rgba(52, 211, 153, 0.17);
-  border-color: rgba(52, 211, 153, 0.55);
-  color: #d1fae5;
+  background: rgba(143, 184, 138, 0.17);
+  border-color: rgba(143, 184, 138, 0.55);
+  color: #e0eddf;
+}
+.notif-bell {
+  position: relative;
+  border-color: var(--border);
+  background: rgba(255, 255, 255, 0.03);
+}
+.notif-badge {
+  position: absolute;
+  top: -4px;
+  right: -4px;
+  min-width: 16px;
+  height: 16px;
+  padding: 0 4px;
+  border-radius: 99px;
+  background: var(--amber);
+  color: #1a120c;
+  font-size: 9.5px;
+  font-weight: 800;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  line-height: 1;
 }
 .identity-btn {
   display: inline-flex;
@@ -446,7 +555,7 @@ function openJoin(room: RoomGroup): void {
   height: 8px;
   border-radius: 50%;
   background: var(--green);
-  box-shadow: 0 0 0 3px rgba(52, 211, 153, 0.16);
+  box-shadow: 0 0 0 3px rgba(143, 184, 138, 0.16);
   flex: none;
 }
 .identity-npub {
@@ -463,7 +572,7 @@ function openJoin(room: RoomGroup): void {
 }
 .site-foot {
   border-top: 1px solid var(--border);
-  background: rgba(5, 9, 17, 0.55);
+  background: rgba(20, 15, 12, 0.55);
   padding: 16px 0;
   margin-top: 20px;
 }
@@ -492,7 +601,9 @@ function openJoin(room: RoomGroup): void {
 .foot-right {
   display: inline-flex;
   align-items: center;
-  gap: 14px;
+  flex-wrap: wrap;
+  gap: 8px 14px;
+  max-width: 100%;
 }
 .foot-right a,
 .foot-link-btn {
@@ -509,6 +620,12 @@ function openJoin(room: RoomGroup): void {
 }
 @media (max-width: 860px) {
   .brand-text small {
+    display: none;
+  }
+  .beer-btn {
+    padding: 0 9px;
+  }
+  .beer-btn-label {
     display: none;
   }
   .nav {
@@ -547,6 +664,9 @@ function openJoin(room: RoomGroup): void {
   .foot-sep,
   .foot-left span:last-child {
     display: none;
+  }
+  .foot-right {
+    gap: 7px 11px;
   }
 }
 </style>

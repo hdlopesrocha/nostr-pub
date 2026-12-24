@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, ref } from 'vue'
+import { computed, onMounted, ref, watch } from 'vue'
 import {
   Check,
   CircleCheck,
@@ -21,6 +21,7 @@ import { nostr } from '../lib/nostr'
 import { TIMINGS } from '../lib/timings'
 import { describeError, toast } from '../lib/ui'
 import { iceServersToLines, parseIceServerLines } from '../lib/webrtc'
+import { profileService } from '../lib/profileService'
 
 const emit = defineEmits<{ (e: 'close'): void }>()
 
@@ -48,6 +49,67 @@ async function copy(text: string, key: string): Promise<void> {
     }, 1600)
   } catch {
     toast('Could not copy to clipboard', 'warning')
+  }
+}
+
+// Public kind-0 profile
+const profileName = ref('')
+const profileDisplayName = ref('')
+const profileAbout = ref('')
+const profilePicture = ref('')
+const profileNip05 = ref('')
+const profileBusy = ref(false)
+const profileError = ref('')
+const profileSaved = ref(false)
+const profileLoadedFor = ref('')
+let profileDirty = false
+function fillProfile(pubkey: string): void {
+  const profile = profileService.get(pubkey)
+  if (profile) {
+    profileName.value = profile.name
+    profileDisplayName.value = profile.displayName
+    profileAbout.value = profile.about
+    profilePicture.value = profile.picture
+    profileNip05.value = profile.nip05
+  }
+}
+watch(pubkey, (pk) => {
+  profileLoadedFor.value = ''
+  profileService.ensureProfiles([pk])
+  fillProfile(pk)
+  profileLoadedFor.value = pk
+}, { immediate: true })
+watch(
+  () => profileService.get(pubkey.value),
+  (profile) => {
+    if (profile && !profileDirty) fillProfile(pubkey.value)
+  },
+)
+onMounted(() => profileService.ensureProfiles([pubkey.value]))
+function markProfileDirty(): void {
+  profileDirty = true
+  profileSaved.value = false
+}
+async function saveProfile(): Promise<void> {
+  if (profileBusy.value) return
+  profileError.value = ''
+  profileSaved.value = false
+  profileBusy.value = true
+  try {
+    await profileService.publishProfile({
+      name: profileName.value,
+      displayName: profileDisplayName.value,
+      about: profileAbout.value,
+      picture: profilePicture.value,
+      nip05: profileNip05.value,
+    })
+    profileDirty = false
+    profileSaved.value = true
+    toast('Nostr profile published', 'success')
+  } catch (err) {
+    profileError.value = describeError(err)
+  } finally {
+    profileBusy.value = false
   }
 }
 
@@ -125,8 +187,8 @@ function saveIce(): void {
     <div v-if="locked" class="banner banner-amber">
       <LockKeyhole :size="16" />
       <span>
-        Identity, relays and hashtag are locked while you host a room or attend a session. Close your room or leave the
-        session to edit them.
+        Identity, relays and hashtag are locked while you are the Pub Host or in a Pub. Leave your Pub or session to
+        edit them.
       </span>
     </div>
 
@@ -200,6 +262,45 @@ function saveIce(): void {
           <CircleCheck :size="15" /> <span>Key imported. Your npub and feed ownership markers were updated.</span>
         </div>
       </div>
+    </section>
+
+    <!-- Public Nostr profile -->
+    <section class="sec" data-testid="profile-settings">
+      <header class="sec-head">
+        <h3><KeyRound :size="15" /> Public profile</h3>
+        <span class="badge">Kind 0 metadata</span>
+      </header>
+      <p class="sec-desc">
+        Optional public profile metadata shown as your name and avatar beside posts, audio conversations and donations.
+        It is published as a signed kind-0 event to your relays.
+      </p>
+      <div class="form-grid two">
+        <label class="field">
+          <span class="field-label">Name</span>
+          <input v-model="profileName" class="input" maxlength="60" placeholder="alice" data-testid="profile-name-input" @input="markProfileDirty" />
+        </label>
+        <label class="field">
+          <span class="field-label">Display name</span>
+          <input v-model="profileDisplayName" class="input" maxlength="60" placeholder="Alice 🍻" data-testid="profile-display-name-input" @input="markProfileDirty" />
+        </label>
+        <label class="field">
+          <span class="field-label">Picture URL (optional)</span>
+          <input v-model="profilePicture" class="input" maxlength="500" placeholder="https://…" data-testid="profile-picture-input" @input="markProfileDirty" />
+        </label>
+        <label class="field">
+          <span class="field-label">NIP-05 identifier (optional)</span>
+          <input v-model="profileNip05" class="input" maxlength="120" placeholder="alice@example.com" data-testid="profile-nip05-input" @input="markProfileDirty" />
+        </label>
+      </div>
+      <label class="field">
+        <span class="field-label">About (optional)</span>
+        <textarea v-model="profileAbout" class="textarea" rows="2" maxlength="400" placeholder="A few words about you" data-testid="profile-about-input" @input="markProfileDirty"></textarea>
+      </label>
+      <div v-if="profileError" class="banner banner-error"><CircleX :size="15" /><span>{{ profileError }}</span></div>
+      <div v-else-if="profileSaved" class="banner banner-info"><CircleCheck :size="15" /><span>Profile published to relays.</span></div>
+      <button type="button" class="btn btn-outline" data-testid="profile-save-btn" :disabled="profileBusy" @click="saveProfile">
+        <Save :size="14" /> {{ profileBusy ? 'Publishing profile…' : 'Publish profile' }}
+      </button>
     </section>
 
     <!-- Relays & hashtag -->
@@ -285,11 +386,14 @@ function saveIce(): void {
       </div>
     </section>
 
-    <div class="banner banner-info">
+    <div class="banner banner-info" data-testid="settings-docs-banner">
       <Info :size="15" />
       <span>
         Looking for event formats and the JavaScript API? Open the
-        <a class="doc-link" href="#/api" @click="emit('close')">API &amp; Protocol</a> page.
+        <a class="doc-link" href="#/api" @click="emit('close')">API &amp; Protocol</a> page, or read the
+        <a class="doc-link" href="#/developers" data-testid="settings-developers-link" @click="emit('close')">Developer Documentation</a>
+        for the protocol manual, audio network, recording and MP4 export details. Enjoying Nostr Pub?
+        <a class="doc-link" href="#/donate" data-testid="settings-donate-link" @click="emit('close')">Buy me a beer</a>.
       </span>
     </div>
 
@@ -326,6 +430,23 @@ function saveIce(): void {
 .sec-head h3 svg {
   color: var(--accent-2);
 }
+.form-grid.two {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+}
+.form-grid.two .field:nth-child(3),
+.form-grid.two .field:nth-child(4) {
+  grid-column: span 1;
+}
+.sec > .btn {
+  align-self: flex-start;
+}
+@media (max-width: 620px) {
+  .form-grid.two {
+    grid-template-columns: 1fr;
+  }
+}
 .sec-desc {
   font-size: 12.5px;
   line-height: 1.55;
@@ -338,7 +459,7 @@ function saveIce(): void {
   padding: 10px 12px;
   border-radius: 12px;
   border: 1px solid var(--border);
-  background: rgba(6, 10, 19, 0.5);
+  background: rgba(23, 18, 15, 0.5);
 }
 .key-label {
   display: flex;
@@ -382,7 +503,7 @@ function saveIce(): void {
   line-height: 1.5;
 }
 .key-text.secret {
-  color: #d9d3ff;
+  color: #f4e2c2;
 }
 .key-hex {
   font-size: 10.5px;
@@ -440,8 +561,8 @@ function saveIce(): void {
 .mini-code {
   font-family: var(--font-mono);
   font-size: 11px;
-  color: #cfc8ff;
-  background: rgba(139, 124, 255, 0.12);
+  color: #f4e2c2;
+  background: rgba(212, 164, 95, 0.12);
   padding: 1px 5px;
   border-radius: 5px;
 }

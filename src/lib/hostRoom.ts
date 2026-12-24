@@ -224,7 +224,7 @@ export class HostRoom extends Emitter<HostRoomEvents> {
     super()
     this.nostr = nostr
     const password = options.password ?? ''
-    if (options.isPrivate && !password) throw new Error('A password is required for private rooms')
+    if (options.isPrivate && !password) throw new Error('A password is required for Private Pubs')
     const poolSize = Math.min(
       LIMITS.maxPoolSize,
       Math.max(1, Math.floor(Number(options.poolSize) || LIMITS.defaultPoolSize)),
@@ -340,7 +340,7 @@ export class HostRoom extends Emitter<HostRoomEvents> {
         peer.fileTransfer = null
       }
       if (peer.disconnectTimer !== null) window.clearTimeout(peer.disconnectTimer)
-      if (peer.reneg.inFlight) this.failPending(peer.reneg.inFlight, new Error('Room closed'))
+      if (peer.reneg.inFlight) this.failPending(peer.reneg.inFlight, new Error('Pub closed'))
       try {
         peer.dc?.close()
       } catch {
@@ -384,7 +384,7 @@ export class HostRoom extends Emitter<HostRoomEvents> {
             addresses,
             kinds: [KINDS.OFFER],
             hashtag: this.hashtag,
-            reason: 'Room closed',
+            reason: 'Pub closed',
           },
           `close room ${this.roomId}`,
         )
@@ -778,7 +778,7 @@ export class HostRoom extends Emitter<HostRoomEvents> {
     }
 
     this.nostr.log('info', 'peer', `${peer.name} answered offer ${slot.offerId} (session ${sessionId})`)
-    this.addSystemMessage(`${peer.name} joined the room`)
+    this.addSystemMessage(`${peer.name} joined the Pub`)
     this.refreshTiles()
     this.refreshPeers()
     this.emit('peer', this.summarizePeer(peer))
@@ -1385,7 +1385,7 @@ export class HostRoom extends Emitter<HostRoomEvents> {
   private fsGate(): boolean {
     if (this.closed) return false
     if (!this.state.caps.data) {
-      toast('Data (chat + files) is disabled for this room', 'warning')
+      toast('Data (Pub Chat + files) is disabled for this Pub', 'warning')
       return false
     }
     return true
@@ -1659,7 +1659,7 @@ export class HostRoom extends Emitter<HostRoomEvents> {
   async setLocalTrack(slot: SlotName, enabled: boolean): Promise<void> {
     if (this.closed) return
     if (!this.capsAllows(slot)) {
-      toast(`${SLOT_LABELS[slot]} is disabled for this room`, 'warning')
+      toast(`${SLOT_LABELS[slot]} is disabled for this Pub`, 'warning')
       return
     }
     const st = this.state.localTracks[slot]

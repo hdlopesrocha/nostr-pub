@@ -776,7 +776,7 @@ export class GuestSession extends Emitter<GuestSessionEvents> {
       const transferId = Number(msg.transferId) >>> 0
       if (this.incoming && this.incoming.transferId === transferId) {
         this.clearIncoming()
-        toast('The host cancelled the download', 'warning')
+        toast('The Pub Host cancelled the download', 'warning')
       }
       return
     }
@@ -835,11 +835,11 @@ export class GuestSession extends Emitter<GuestSessionEvents> {
   sendChat(text: string): boolean {
     if (this.closed || this.state.status !== 'connected') return false
     if (!this.state.caps.data) {
-      toast('Data (chat + files) is disabled for this room', 'warning')
+      toast('Data (Pub Chat + files) is disabled for this Pub', 'warning')
       return false
     }
     if (this.state.mode === 'broadcast') {
-      toast('This is a send-only room — only the host can chat', 'warning')
+      toast('This is a send-only Pub — only the Pub Host can chat', 'warning')
       return false
     }
     const clean = text.replace(/\r/g, '').trim().slice(0, LIMITS.maxChatLength)
@@ -847,7 +847,7 @@ export class GuestSession extends Emitter<GuestSessionEvents> {
     if (!this.dc || this.dc.readyState !== 'open') {
       const msg = { v: 1, type: 'chat', id: randomId(6), from: this.state.name, text: clean, ts: Date.now() }
       this.dcQueue.push(msg)
-      toast('Chat channel is still opening — message queued', 'info', 2500)
+      toast('Pub Chat is still opening — message queued', 'info', 2500)
       const chat: ChatMessage = { id: msg.id, from: this.state.name, text: clean, ts: msg.ts, self: true }
       this.pushMessage(chat)
       this.emit('chat', chat)
@@ -870,11 +870,11 @@ export class GuestSession extends Emitter<GuestSessionEvents> {
   sendLocation(input: LocationShareData): boolean {
     if (this.closed || this.state.status !== 'connected') return false
     if (!this.state.caps.data) {
-      toast('Data (chat + files) is disabled for this room', 'warning')
+      toast('Data (Pub Chat + files) is disabled for this Pub', 'warning')
       return false
     }
     if (this.state.mode === 'broadcast') {
-      toast('This is a send-only room — only the host can share location', 'warning')
+      toast('This is a send-only Pub — only the Pub Host can share location', 'warning')
       return false
     }
     const location = normalizeLocationShareData(input)
@@ -951,11 +951,11 @@ export class GuestSession extends Emitter<GuestSessionEvents> {
   requestFile(fileId: string): boolean {
     if (this.closed) return false
     if (!this.state.caps.data) {
-      toast('Data (chat + files) is disabled for this room', 'warning')
+      toast('Data (Pub Chat + files) is disabled for this Pub', 'warning')
       return false
     }
     if (this.state.status !== 'connected') {
-      toast('Connect to the host before downloading files', 'warning')
+      toast('Connect to the Pub Host before downloading files', 'warning')
       return false
     }
     if (!this.dc || this.dc.readyState !== 'open') {
@@ -964,7 +964,7 @@ export class GuestSession extends Emitter<GuestSessionEvents> {
     }
     const meta = this.state.sharedNodes.find((n) => n.id === fileId && n.kind === 'file')
     if (!meta) {
-      toast('That file is no longer shared by the host', 'warning')
+      toast('That file is no longer shared by the Pub Host', 'warning')
       return false
     }
     if (this.incoming) {
@@ -1138,7 +1138,7 @@ export class GuestSession extends Emitter<GuestSessionEvents> {
   async setTrack(slot: SlotName, enabled: boolean): Promise<void> {
     if (this.closed) return
     if (!this.slotTx[slot]) {
-      toast(`${SLOT_LABELS[slot]} is not available in this room`, 'warning')
+      toast(`${SLOT_LABELS[slot]} is not available in this Pub`, 'warning')
       return
     }
     if (enabled) await this.enableTrack(slot)

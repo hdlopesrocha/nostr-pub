@@ -130,14 +130,14 @@ function dismiss(): void {
       <div class="avatar-ring incoming-ring">
         <span class="call-avatar">{{ avatarInitial }}</span>
       </div>
-      <span class="call-eyebrow"><PhoneIncoming :size="14" /> Incoming {{ mediaWord }} call via Nostr</span>
+      <span class="call-eyebrow"><PhoneIncoming :size="14" /> Incoming Call via Nostr</span>
       <h1 class="call-name">{{ call.peerName }}</h1>
       <p class="call-sub">
-        {{ call.title }} · password-protected private WebRTC call. The generated strong password and invite were
+        {{ call.title }} · password-protected Private Pub call. The generated strong password and invite were
         delivered inside an encrypted NIP-04 DM.
       </p>
       <div class="call-badges">
-        <span class="badge badge-amber"><LockKeyhole :size="12" /> Password-protected room</span>
+        <span class="badge badge-amber"><LockKeyhole :size="12" /> Password-protected Private Pub</span>
         <span class="badge badge-violet">
           <component :is="call.media === 'audio' ? Phone : Video" :size="12" /> {{ call.media === 'audio' ? 'Audio' : 'Video' }} call
         </span>
@@ -150,7 +150,7 @@ function dismiss(): void {
           data-testid="decline-call-btn"
           @click="decline"
         >
-          <PhoneOff :size="18" /> Decline
+          <PhoneOff :size="18" /> Decline Call
         </button>
         <button
           type="button"
@@ -161,10 +161,10 @@ function dismiss(): void {
         >
           <LoaderCircle v-if="acceptBusy" :size="18" class="spin" />
           <Phone v-else :size="18" />
-          {{ acceptBusy ? 'Joining call…' : 'Accept call' }}
+          {{ acceptBusy ? 'Joining call…' : 'Answer Call' }}
         </button>
       </div>
-      <p class="call-foot-note">Accepting joins a hidden invite-only private room — it is never listed in WebRTC rooms.</p>
+      <p class="call-foot-note">Answering joins a hidden invite-only Private Pub — it is never listed in Pubs Open Now.</p>
     </div>
 
     <!-- Outgoing ringing screen -->
@@ -175,11 +175,11 @@ function dismiss(): void {
       <span class="call-eyebrow"><PhoneOutgoing :size="14" /> Calling via Nostr</span>
       <h1 class="call-name">{{ call.peerName }}</h1>
       <p class="call-sub">
-        Ringing securely — a fresh strong password and private WebRTC room invite were sent to
+        Ringing securely — a fresh strong password and Private Pub invite were sent to
         {{ call.peerName }} in an encrypted NIP-04 DM. Their incoming call screen opens when they are online.
       </p>
       <div class="call-badges">
-        <span class="badge badge-amber"><LockKeyhole :size="12" /> Password-protected room</span>
+        <span class="badge badge-amber"><LockKeyhole :size="12" /> Password-protected Private Pub</span>
         <span class="badge badge-violet">
           <component :is="call.media === 'audio' ? Phone : Video" :size="12" /> {{ call.media === 'audio' ? 'Audio' : 'Video' }} call
         </span>
@@ -192,7 +192,7 @@ function dismiss(): void {
           data-testid="cancel-call-btn"
           @click="hangup"
         >
-          <PhoneOff :size="18" /> Cancel call
+          <PhoneOff :size="18" /> Cancel Call
         </button>
       </div>
     </div>
@@ -200,10 +200,10 @@ function dismiss(): void {
     <!-- Ended screen (declined / busy / no answer) -->
     <div v-else-if="call.phase === 'ended'" class="call-card panel ended-card" data-testid="call-ended-screen">
       <span class="ended-icon"><PhoneOff :size="26" /></span>
-      <span class="call-eyebrow">Call ended</span>
-      <h1 class="call-name">{{ call.error || 'Call ended' }}</h1>
+      <span class="call-eyebrow">Call Ended</span>
+      <h1 class="call-name">{{ call.error || 'Call Ended' }}</h1>
       <p class="call-sub">
-        The private room was closed. You can call {{ call.peerName }} again from the Messenger tab at any time.
+        The Private Pub call was closed. You can call {{ call.peerName }} again from the Messenger tab at any time.
       </p>
       <div class="call-actions">
         <button type="button" class="btn btn-outline btn-lg close-call-btn" data-testid="close-call-btn" @click="dismiss">
@@ -232,7 +232,7 @@ function dismiss(): void {
             <CircleCheck :size="12" /> Connected
           </span>
           <span v-else class="badge badge-amber"><LoaderCircle :size="11" class="spin" /> Connecting…</span>
-          <span class="badge badge-amber"><LockKeyhole :size="12" /> Private</span>
+          <span class="badge badge-amber"><LockKeyhole :size="12" /> Private Pub</span>
         </div>
       </header>
 
@@ -285,11 +285,11 @@ function dismiss(): void {
           data-testid="hangup-call-btn"
           @click="hangup"
         >
-          <PhoneOff :size="18" /> Hang up
+          <PhoneOff :size="18" /> Hang Up
         </button>
       </div>
       <p class="call-foot-note">
-        <ShieldCheck :size="12" /> DTLS-SRTP media · private room password generated locally and delivered via Nostr
+        <ShieldCheck :size="12" /> DTLS-SRTP media · Private Pub password generated locally and delivered via Nostr
       </p>
     </div>
   </div>
@@ -319,8 +319,8 @@ function dismiss(): void {
   padding: 34px 28px 30px !important;
   border-radius: 24px;
   background:
-    radial-gradient(120% 90% at 50% 0%, rgba(139, 124, 255, 0.16), transparent 55%),
-    radial-gradient(100% 80% at 50% 100%, rgba(34, 211, 238, 0.08), transparent 60%),
+    radial-gradient(120% 90% at 50% 0%, rgba(212, 164, 95, 0.16), transparent 55%),
+    radial-gradient(100% 80% at 50% 100%, rgba(127, 168, 160, 0.08), transparent 60%),
     var(--panel-strong);
   box-shadow: var(--shadow-lg);
 }
@@ -340,7 +340,7 @@ function dismiss(): void {
   position: absolute;
   inset: 0;
   border-radius: 50%;
-  border: 1px solid rgba(139, 124, 255, 0.5);
+  border: 1px solid rgba(212, 164, 95, 0.5);
   animation: callPulse 2s ease-out infinite;
 }
 .avatar-ring::after {
@@ -348,7 +348,7 @@ function dismiss(): void {
 }
 .outgoing-ring::before,
 .outgoing-ring::after {
-  border-color: rgba(34, 211, 238, 0.45);
+  border-color: rgba(127, 168, 160, 0.45);
 }
 @keyframes callPulse {
   0% {
@@ -367,11 +367,11 @@ function dismiss(): void {
   width: 86px;
   height: 86px;
   border-radius: 50%;
-  background: linear-gradient(135deg, #9b8cff, #6aa8ff 55%, #22d3ee);
-  color: #07101f;
+  background: linear-gradient(135deg, #e0b36d, #c98f52 55%, #7fa8a0);
+  color: #1a120c;
   font-size: 34px;
   font-weight: 850;
-  box-shadow: 0 12px 34px rgba(102, 126, 255, 0.35);
+  box-shadow: 0 12px 34px rgba(169, 123, 74, 0.35);
   position: relative;
   z-index: 1;
 }
@@ -510,8 +510,8 @@ function dismiss(): void {
   width: 58px;
   height: 58px;
   border-radius: 18px;
-  background: rgba(139, 124, 255, 0.14);
-  color: #cfc8ff;
+  background: rgba(212, 164, 95, 0.14);
+  color: #f4e2c2;
 }
 .call-stage-empty h3 {
   font-size: 16px;
@@ -543,9 +543,9 @@ function dismiss(): void {
   border-color: var(--border-strong);
 }
 .call-control-btn.is-on {
-  background: rgba(139, 124, 255, 0.18);
-  border-color: rgba(139, 124, 255, 0.55);
-  color: #e4dfff;
+  background: rgba(212, 164, 95, 0.18);
+  border-color: rgba(212, 164, 95, 0.55);
+  color: #f6ead8;
 }
 .call-hangup-btn {
   min-width: 130px;

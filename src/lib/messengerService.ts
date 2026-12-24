@@ -60,6 +60,17 @@ export interface MessengerMessage {
   status: MessageStatus
 }
 
+export interface IncomingDatingLetter {
+  eventId: string
+  peerPubkey: string
+  peerNpub: string
+  fromMe: boolean
+  ts: number
+  letter: unknown
+}
+
+export type DatingLetterHandler = (input: IncomingDatingLetter) => void
+
 export interface ConversationSummary {
   peerPubkey: string
   peerNpub: string
@@ -155,6 +166,7 @@ export class MessengerService {
   private stopIdentityWatch: (() => void) | null = null
   private started = false
   private hashtag = ''
+  private readonly datingLetterHandlers = new Set<DatingLetterHandler>()
 
   constructor(nostr: NostrService) {
     this.nostr = nostr
@@ -193,6 +205,43 @@ export class MessengerService {
 
   refresh(): void {
     this.resubscribe()
+  }
+
+  /** Subscribe to encrypted Dating letter envelopes carried over the existing kind-4 DM transport. */
+  onDatingLetter(handler: DatingLetterHandler): () => void {
+    this.datingLetterHandlers.add(handler)
+    return () => this.datingLetterHandlers.delete(handler)
+  }
+
+  /**
+   * Send a Dating envelope using NIP-44 encryption over the existing DM
+   * subscription/publish infrastructure. Older clients cannot decrypt NIP-44
+   * envelopes as NIP-04 and ignore them.
+   */
+  async sendDatingLetter(peerInput: string, letter: unknown): Promise<{ eventId: string; ts: number }> {
+    const me = this.nostr.pubkey.value
+    if (!me) throw new Error('No Nostr identity available')
+    const peer = normalizePubkeyInput(peerInput)
+    if (!peer) throw new Error('Enter a valid npub1… or hex public key for Dating')
+    if (peer === me) throw new Error('You cannot send a Dating letter to yourself')
+    const hashtag = this.hashtag || normalizeHashtag(this.nostr.hashtag.value)
+    const plaintext = JSON.stringify(letter)
+    const ciphertext = this.nostr.encryptDm44(peer, plaintext)
+    const template = buildDmTemplate(ciphertext, { recipient: peer, hashtag })
+    const event = this.nostr.sign(template)
+    const { ok } = await this.nostr.publishSigned(event, `dating letter→${peer.slice(0, 8)}…`)
+    if (ok === 0) throw new Error('No relay accepted the Dating message — check Settings → Relays')
+    return { eventId: event.id, ts: event.created_at * 1000 }
+  }
+
+  private dispatchDatingLetter(input: IncomingDatingLetter): void {
+    for (const handler of [...this.datingLetterHandlers]) {
+      try {
+        handler(input)
+      } catch (err) {
+        this.nostr.log('warn', 'dating', `Dating letter handler failed: ${describeError(err)}`)
+      }
+    }
   }
 
   private loadLocalState(): void {
@@ -294,13 +343,31 @@ export class MessengerService {
     if (!peer) return
     let plaintext: string
     try {
-      plaintext = this.nostr.decryptDm(peer, event.content)
+      plaintext = this.nostr.decryptAnyDm(peer, event.content)
     } catch {
       this.nostr.log('warn', 'messenger', `Could not decrypt DM ${event.id.slice(0, 10)}…`)
       return
     }
-    const content = parseDmContent(plaintext)
     const fromMe = event.pubkey === me
+    if (plaintext.trim().startsWith('{')) {
+      try {
+        const parsed = JSON.parse(plaintext) as { type?: unknown; v?: unknown }
+        if (parsed && parsed.v === 1 && parsed.type === 'dating-envelope') {
+          this.dispatchDatingLetter({
+            eventId: event.id,
+            peerPubkey: peer,
+            peerNpub: contactNpub(peer),
+            fromMe,
+            ts: event.created_at * 1000,
+            letter: parsed,
+          })
+          return
+        }
+      } catch {
+        /* fall through to ordinary DM parsing */
+      }
+    }
+    const content = parseDmContent(plaintext)
     if (content.kind === 'call-signal') {
       if (this.callSignalMap.has(event.id)) return
       const record: CallSignalRecord = {
@@ -331,6 +398,14 @@ export class MessengerService {
     }
     if (content.kind === 'location') {
       this.indexLocationMessage(event, peer, fromMe, content.location)
+      return
+    }
+    // Structured order/dispute coordination DMs are handled by dedicated services.
+    if (
+      content.kind === 'order-snapshot' ||
+      content.kind === 'order-update' ||
+      content.kind === 'dispute-message'
+    ) {
       return
     }
     const existing = this.messageMap.get(event.id)
@@ -740,7 +815,7 @@ export class MessengerService {
       kind,
       text:
         kind === 'invite'
-          ? `${invite?.purpose === 'call' ? 'WebRTC call' : 'WebRTC invite'} · ${invite?.title ?? 'Private room'}`
+          ? `${invite?.purpose === 'call' ? 'Pub Call' : 'Private Pub invite'} · ${invite?.title ?? 'Private Pub'}`
           : plaintext,
       ...(kind === 'invite' && invite ? { invite: { ...invite } } : {}),
       ts: event.created_at * 1000,

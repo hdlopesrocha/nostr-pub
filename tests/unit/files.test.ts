@@ -32,7 +32,7 @@ describe('file helpers', () => {
 
   it('base64-encodes arbitrary bytes in chunks for the Android download bridge', () => {
     expect(bytesToBase64(new Uint8Array([]))).toBe('')
-    expect(bytesToBase64(new TextEncoder().encode('Nostr Hall'))).toBe('Tm9zdHIgSGFsbA==')
+    expect(bytesToBase64(new TextEncoder().encode('Nostr Pub'))).toBe('Tm9zdHIgUHVi')
     const large = new Uint8Array(100_000)
     for (let i = 0; i < large.length; i++) large[i] = i % 256
     const encoded = bytesToBase64(large)

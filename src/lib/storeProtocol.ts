@@ -28,6 +28,7 @@ import {
 import { FIAT_CURRENCIES, isFiatCurrency, type FiatCurrency } from './fx'
 import { normalizeGeoPoint, type GeoPoint } from './geo'
 import { normalizeCategory } from './catalog'
+import { categoryRegistry, resolveProductCategoryIds } from './categories'
 
 export const STORE_MARKERS = {
   STORE: 'nostr-store',
@@ -50,17 +51,106 @@ export interface StoreImageRef {
   alt: string
 }
 
+export type ProductAvailability = 'in_stock' | 'out_of_stock' | 'made_to_order' | 'preorder'
+
+export function isProductAvailability(v: unknown): v is ProductAvailability {
+  return v === 'in_stock' || v === 'out_of_stock' || v === 'made_to_order' || v === 'preorder'
+}
+
+/** Stable category ids for any product, including legacy events that only carry `category`. */
+export function productCategoryIds(product: Pick<StoreProduct, 'categoryIds' | 'category'>): string[] {
+  if (Array.isArray(product.categoryIds) && product.categoryIds.length) return product.categoryIds
+  return resolveProductCategoryIds({ category: product.category })
+}
+
+export interface ProductVariant {
+  id: string
+  name: string
+  /** Optional human-readable option values (size, colour, …). */
+  options?: string[]
+  /** Price adjustment in integer minor units (cents), may be negative. */
+  priceDeltaMinor?: number
+  availability?: ProductAvailability
+  stock?: number
+}
+
+export type ProductStatus = 'active' | 'deprecated'
+
+export function isProductStatus(v: unknown): v is ProductStatus {
+  return v === 'active' || v === 'deprecated'
+}
+
 export interface StoreProduct {
   id: string
   name: string
   description: string
-  /** Product category used by the cross-store product catalog. */
+  /** Legacy/display category label used by the cross-store product catalog. */
   category: string
+  /** Stable category identifiers, primary category first (present on new/updated products). */
+  categoryIds?: string[]
   price: number
   currency: FiatCurrency
   images: StoreImageRef[]
+  /** Optional product variants (size/colour/model). */
+  variants?: ProductVariant[]
+  availability?: ProductAvailability
+  /** Remaining stock when tracked; undefined means not tracked/unlimited. */
+  stock?: number
+  /** Flat shipping cost in integer minor units (cents), when applicable. */
+  shippingMinor?: number
+  /** Product schema version (absent = legacy v1 product from older clients). */
+  schemaVersion?: number
+  /** Monotonic product version, bumped on every edit. */
+  productVersion?: number
+  status?: ProductStatus
+  deprecatedAt?: number
+  updatedAt?: number
+  /** Optional replacement product id when this product was deprecated/replaced. */
+  supersededBy?: string
   /** Creation timestamp (ms); 0 for legacy events that predate product timestamps. */
   createdAt: number
+}
+
+export const PRODUCT_SCHEMA_VERSION = 2
+
+export function isProductDeprecated(product: Pick<StoreProduct, 'status' | 'deprecatedAt'>): boolean {
+  return product.status === 'deprecated' || typeof product.deprecatedAt === 'number'
+}
+
+export function isLegacyProduct(product: Pick<StoreProduct, 'schemaVersion' | 'productVersion'>): boolean {
+  return product.schemaVersion !== PRODUCT_SCHEMA_VERSION || !product.productVersion
+}
+
+export function productVersionOf(product: Pick<StoreProduct, 'productVersion'>): number {
+  return typeof product.productVersion === 'number' && Number.isInteger(product.productVersion) && product.productVersion >= 1
+    ? product.productVersion
+    : 1
+}
+
+/** Products shown in public catalogue/search/listings (deprecated products are filtered out). */
+export function isProductListed(product: Pick<StoreProduct, 'status' | 'deprecatedAt'>): boolean {
+  return !isProductDeprecated(product)
+}
+
+export function isProductAvailable(
+  product: Pick<StoreProduct, 'availability' | 'stock' | 'variants'>,
+  variantId?: string,
+): boolean {
+  const variant = variantId ? product.variants?.find((item) => item.id === variantId) : undefined
+  const availability = variant?.availability ?? product.availability
+  if (availability === 'out_of_stock') return false
+  const stock = variant?.stock ?? product.stock
+  if (typeof stock === 'number' && stock <= 0) return false
+  return true
+}
+
+export function availableProductStock(
+  product: Pick<StoreProduct, 'stock' | 'variants'>,
+  variantId?: string,
+): number | undefined {
+  const variant = product.variants?.find((item) => item.id === variantId)
+  const stock = variant?.stock ?? product.stock
+  return typeof stock === 'number' ? stock : undefined
 }
 
 export interface StorePayload {
@@ -162,6 +252,37 @@ function validImageRef(v: unknown): StoreImageRef | null {
   return { id: rec.id, alt: cleanText(rec.alt, 80) }
 }
 
+function cleanMinorInt(v: unknown, opts: { min?: number; max?: number; allowNegative?: boolean } = {}): number | undefined {
+  if (typeof v !== 'number' || !Number.isFinite(v) || !Number.isInteger(v)) return undefined
+  if (!opts.allowNegative && v < (opts.min ?? 0)) return undefined
+  if (v < (opts.min ?? (opts.allowNegative ? -1_000_000_000 : 0))) return undefined
+  if (v > (opts.max ?? 1_000_000_000_000)) return undefined
+  return v
+}
+
+function normalizeVariant(v: unknown): ProductVariant | null {
+  const rec = asRecord(v)
+  if (!rec) return null
+  if (typeof rec.id !== 'string' || !ID_RE.test(rec.id)) return null
+  const name = cleanText(rec.name, 80)
+  if (!name) return null
+  const out: ProductVariant = { id: rec.id, name }
+  if (Array.isArray(rec.options)) {
+    const opts = rec.options
+      .map((item) => cleanText(item, 40))
+      .filter(Boolean)
+      .slice(0, 8)
+    if (opts.length) out.options = opts
+  }
+  const delta = cleanMinorInt(rec.priceDeltaMinor, { allowNegative: true, min: -1_000_000_000 })
+  if (delta !== undefined) out.priceDeltaMinor = delta
+  if (isProductAvailability(rec.availability)) out.availability = rec.availability
+  if (typeof rec.stock === 'number' && Number.isInteger(rec.stock) && rec.stock >= 0 && rec.stock <= 1_000_000) {
+    out.stock = rec.stock
+  }
+  return out
+}
+
 export function normalizeProduct(v: unknown, fallbackCurrency: FiatCurrency): StoreProduct | null {
   const rec = asRecord(v)
   if (!rec) return null
@@ -178,6 +299,52 @@ export function normalizeProduct(v: unknown, fallbackCurrency: FiatCurrency): St
       if (ref && !images.some((i) => i.id === ref.id) && images.length < 6) images.push(ref)
     }
   }
+  const hasExplicitCategoryIds = Array.isArray(rec.categoryIds)
+  const categoryIds = resolveProductCategoryIds({
+    categoryIds: rec.categoryIds,
+    category: rec.category,
+    legacyCategory: rec.legacyCategory,
+  })
+  // Legacy `category` stays a display label; stable ids live in `categoryIds`.
+  const category =
+    typeof rec.category === 'string' && rec.category.trim()
+      ? normalizeCategory(rec.category)
+      : categoryRegistry.displayName(categoryIds[0])
+  const variants: ProductVariant[] = []
+  if (Array.isArray(rec.variants)) {
+    for (const raw of rec.variants) {
+      const variant = normalizeVariant(raw)
+      if (variant && !variants.some((item) => item.id === variant.id) && variants.length < 40) variants.push(variant)
+    }
+  }
+  const availability = isProductAvailability(rec.availability)
+    ? rec.availability
+    : variants.length && variants.every((variant) => variant.availability === 'out_of_stock')
+      ? 'out_of_stock'
+      : undefined
+  const stock = typeof rec.stock === 'number' && Number.isInteger(rec.stock) && rec.stock >= 0 && rec.stock <= 10_000_000
+    ? rec.stock
+    : undefined
+  const shippingMinor = cleanMinorInt(rec.shippingMinor, { max: 100_000_000 })
+  const schemaVersion =
+    typeof rec.schemaVersion === 'number' && Number.isInteger(rec.schemaVersion) && rec.schemaVersion >= 1
+      ? rec.schemaVersion
+      : undefined
+  const productVersion =
+    typeof rec.productVersion === 'number' && Number.isInteger(rec.productVersion) && rec.productVersion >= 1
+      ? rec.productVersion
+      : undefined
+  const status = isProductStatus(rec.status) ? rec.status : undefined
+  const deprecatedAt =
+    typeof rec.deprecatedAt === 'number' && Number.isFinite(rec.deprecatedAt) && rec.deprecatedAt > 0
+      ? Math.floor(rec.deprecatedAt)
+      : undefined
+  const updatedAt =
+    typeof rec.updatedAt === 'number' && Number.isFinite(rec.updatedAt) && rec.updatedAt > 0
+      ? Math.floor(rec.updatedAt)
+      : undefined
+  const supersededBy =
+    typeof rec.supersededBy === 'string' && ID_RE.test(rec.supersededBy) ? rec.supersededBy : undefined
   const createdAt =
     typeof rec.createdAt === 'number' && Number.isFinite(rec.createdAt) && rec.createdAt > 0
       ? Math.floor(rec.createdAt)
@@ -186,10 +353,24 @@ export function normalizeProduct(v: unknown, fallbackCurrency: FiatCurrency): St
     id: rec.id,
     name,
     description: cleanDescription(rec.description, 600),
-    category: normalizeCategory(rec.category),
+    category,
+    // Only add stable ids / version fields when present so legacy payloads remain structurally stable.
+    ...(hasExplicitCategoryIds || schemaVersion === PRODUCT_SCHEMA_VERSION || status || productVersion
+      ? { categoryIds }
+      : {}),
     price: Math.round(price * 100) / 100,
     currency,
     images,
+    ...(variants.length ? { variants } : {}),
+    ...(availability ? { availability } : {}),
+    ...(stock !== undefined ? { stock } : {}),
+    ...(shippingMinor !== undefined ? { shippingMinor } : {}),
+    ...(schemaVersion !== undefined ? { schemaVersion } : {}),
+    ...(productVersion !== undefined ? { productVersion } : {}),
+    ...(status ? { status } : {}),
+    ...(deprecatedAt !== undefined ? { deprecatedAt } : {}),
+    ...(updatedAt !== undefined ? { updatedAt } : {}),
+    ...(supersededBy ? { supersededBy } : {}),
     createdAt,
   }
 }
@@ -290,7 +471,13 @@ export async function buildStoreTemplate(payload: StorePayload, opts: BuildPriva
     ['t', STORE_MARKERS.STORE],
     ['t', opts.isPrivate ? STORE_MARKERS.PRIVATE : STORE_MARKERS.PUBLIC],
   ]
-  if (!opts.isPrivate) tags.push(['subject', payload.name])
+  if (!opts.isPrivate) {
+    tags.push(['subject', payload.name])
+    // Category metadata is also exposed as tags so other clients can filter without parsing JSON.
+    // Private stores never leak category tags.
+    const categoryIds = [...new Set(payload.products.flatMap((product) => productCategoryIds(product)))].slice(0, 100)
+    for (const categoryId of categoryIds) tags.push(['category', categoryId])
+  }
   tags.push(['client', CLIENT_TAG])
   const content = opts.isPrivate ? await encryptJSON(payload, opts.password as string) : JSON.stringify(payload)
   return { kind: KINDS.STORE, created_at: opts.createdAt ?? nowSec(), tags, content }

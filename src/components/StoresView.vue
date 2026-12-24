@@ -36,7 +36,18 @@ import EscrowPanel from './EscrowPanel.vue'
 import StoreEditorModal from './StoreEditorModal.vue'
 import { app } from '../lib/app'
 import { storeService, type OrderRecord, type StoreSummary } from '../lib/storeService'
-import { storeIdForPubkey, type StoreProduct } from '../lib/storeProtocol'
+import {
+  isProductAvailable,
+  isProductDeprecated,
+  isLegacyProduct,
+  productCategoryIds,
+  productVersionOf,
+  storeIdForPubkey,
+  type StoreProduct,
+} from '../lib/storeProtocol'
+import { cartService } from '../lib/cartService'
+import { categoryRegistry } from '../lib/categories'
+import { orderService } from '../lib/orderService'
 import { formatCoords } from '../lib/geo'
 import {
   CURRENCY_SYMBOLS,
@@ -126,7 +137,11 @@ const filteredStores = computed(() => {
   return visibleStores.value.filter((store) => {
     const payload = storeService.payloadFor(store)
     const visibleProducts = payload
-      ? payload.products.filter((product) => !reportService.isProductHidden(store, product.id))
+      ? payload.products.filter(
+          (product) =>
+            !isProductDeprecated(product) &&
+            (store.isMine || !reportService.isProductHidden(store, product.id)),
+        )
       : []
     const haystack = [
       store.name,
@@ -148,15 +163,83 @@ const productCards = computed(() => {
   const payload = selectedPayload.value
   if (!store || !payload) return []
   return payload.products
-    .filter((product) => !reportService.isProductHidden(store, product.id))
+    .filter(
+      (product) =>
+        !isProductDeprecated(product) &&
+        (store.isMine || !reportService.isProductHidden(store, product.id)),
+    )
     .map((product) => ({
       product,
       order: storeService.orderForProduct(store.pubkey, store.storeId, product.id) ?? null,
+      cartItem:
+        cartService.items.value.find(
+          (item) =>
+            item.storePubkey === store.pubkey &&
+            item.storeId === store.storeId &&
+            item.productId === product.id,
+        ) ?? null,
+      available: isProductAvailable(product),
+      deprecated: isProductDeprecated(product),
+      version: productVersionOf(product),
+      categoryLabels: productCategoryIds(product).map((id) => categoryRegistry.displayName(id)),
       images: product.images
         .map((ref) => ({ ref, src: storeService.imageFor(store.pubkey, ref.id) ?? '' }))
         .filter((img) => !!img.src),
     }))
 })
+
+const deprecatedProductCards = computed(() => {
+  const store = selectedStore.value
+  const payload = selectedPayload.value
+  if (!store || !payload || !store.isMine) return []
+  return payload.products.filter((product) => isProductDeprecated(product))
+})
+
+const legacyProductCount = computed(() => {
+  const store = selectedStore.value
+  if (!store || !store.isMine) return 0
+  return payloadLegacyCount(store)
+})
+
+function payloadLegacyCount(store: StoreSummary): number {
+  const payload = storeService.payloadFor(store)
+  return payload ? payload.products.filter((product) => isLegacyProduct(product) && !isProductDeprecated(product)).length : 0
+}
+
+const pruningProducts = ref(false)
+
+async function pruneDeprecatedFromNostr(): Promise<void> {
+  const store = selectedStore.value
+  if (!store || !store.isMine || pruningProducts.value) return
+  pruningProducts.value = true
+  storeError.value = ''
+  try {
+    const res = await storeService.pruneDeprecatedProducts(store, { includeLegacy: true })
+    if (!res.removed.length) {
+      toast('No deprecated or legacy products to remove', 'info')
+    } else {
+      toast(
+        `Removed ${res.removed.length} old product(s) and requested NIP-09 deletion of superseded Nostr events`,
+        'success',
+      )
+    }
+  } catch (err) {
+    storeError.value = describeError(err)
+    toast(describeError(err), 'error')
+  } finally {
+    pruningProducts.value = false
+  }
+}
+
+const sellerOrdersV2 = computed(() => {
+  const store = selectedStore.value
+  if (!store || !store.isMine) return []
+  return orderService
+    .sellerOrders()
+    .filter((order) => order.snapshot.sellerPubkey === store.pubkey && order.snapshot.storeId === store.storeId)
+})
+
+void sellerOrdersV2
 
 const selectedHiddenProductCount = computed(() => {
   const store = selectedStore.value
@@ -354,9 +437,18 @@ async function lockProduct(store: StoreSummary, product: StoreProduct): Promise<
   storeError.value = ''
   lockingProductId.value = product.id
   try {
-    const buyerName = loadStoredName(LS_KEYS.guestName, 'Guest') || 'Guest'
-    await storeService.lockProduct(store, product, buyerName)
-    toast(`Locked “${product.name}” — added to your cart`, 'success')
+    if (isProductDeprecated(product)) throw new Error('This product has been deprecated and is unavailable')
+    const payload = storeService.payloadFor(store)
+    cartService.addProduct({
+      storeAddress: store.address,
+      storeId: store.storeId,
+      storePubkey: store.pubkey,
+      storeName: payload?.name ?? store.name,
+      storeNpub: store.npub,
+      product,
+      quantity: 1,
+    })
+    toast(`Added “${product.name}” to your cart`, 'success')
   } catch (err) {
     storeError.value = describeError(err)
     toast(describeError(err), 'error')
@@ -396,11 +488,11 @@ function openPublicModal(): void {
   const store = selectedStore.value
   if (!store) return
   if (app.activeRoom.value || app.activeSession.value) {
-    toast('Close your current room or leave your session before publishing a public room', 'warning')
+    toast('Leave your current Pub or guest session before publishing a Public Pub', 'warning')
     return
   }
   const payload = selectedPayload.value
-  publicForm.title = `${payload?.name ?? store.name} · Public room`.slice(0, 80)
+  publicForm.title = `${payload?.name ?? store.name} · Public Pub`.slice(0, 80)
   publicForm.mode = 'duplex'
   publicForm.video = true
   publicForm.audio = true
@@ -427,7 +519,7 @@ async function publishPublicRoom(): Promise<void> {
       poolSize: publicForm.poolSize,
     })
     showPublicModal.value = false
-    toast('Public room is live under your store name', 'success')
+    toast('Your Public Pub is live under your store name', 'success')
     location.hash = '#/'
   } catch (err) {
     publicRoomError.value = describeError(err)
@@ -585,27 +677,27 @@ onBeforeUnmount(() => {
         >
           <div class="public-room-info">
             <span v-if="publicRoom" class="badge badge-green">
-              <span class="live-dot"></span> Public room live
+              <span class="live-dot"></span> Public Pub live
             </span>
-            <span v-else class="badge"><Radio :size="12" /> Public room</span>
-            <h3>{{ publicRoom ? publicRoom.title : 'Publish a public room under your store name' }}</h3>
+            <span v-else class="badge"><Radio :size="12" /> Public Pub</span>
+            <h3>{{ publicRoom ? publicRoom.title : 'Open a Public Pub under your store name' }}</h3>
             <p v-if="publicRoom">
-              Hosted by <strong>{{ publicRoom.hostName || detailName }}</strong> ·
-              {{ publicRoom.openSlots }} open slot{{ publicRoom.openSlots === 1 ? '' : 's' }} · {{ publicRoom.mode ? MODE_LABELS[publicRoom.mode] : 'Public' }}
-              — anyone viewing your store can join without a password.
+              Pub Host <strong>{{ publicRoom.hostName || detailName }}</strong> ·
+              {{ publicRoom.openSlots }} open slot{{ publicRoom.openSlots === 1 ? '' : 's' }} · {{ publicRoom.mode ? MODE_LABELS[publicRoom.mode] : 'Public Pub' }}
+              — anyone viewing your store can pull up a seat without a password.
             </p>
             <p v-else>
-              Create a public WebRTC room linked to this store. It appears on the P2P feed and right here under
-              <strong>{{ detailName }}</strong>, so viewers can join your room directly.
+              Open a public P2P Pub linked to this store. It appears in Pubs Open Now and right here under
+              <strong>{{ detailName }}</strong>, so viewers can enter your Pub directly.
             </p>
           </div>
           <div class="public-room-actions">
             <template v-if="publicRoom">
               <a v-if="publicRoom.isMine" class="btn btn-outline btn-sm" href="#/">
-                <Radio :size="14" /> Open hosted room
+                <Radio :size="14" /> Open hosted Pub
               </a>
               <button v-else type="button" class="btn btn-primary btn-sm join-public-btn" @click="joinPublic(publicRoom)">
-                <Radio :size="14" /> Join public room
+                <Radio :size="14" /> Enter the Pub
               </button>
             </template>
             <button
@@ -614,7 +706,7 @@ onBeforeUnmount(() => {
               class="btn btn-soft btn-sm publish-room-btn"
               @click="openPublicModal"
             >
-              <Radio :size="14" /> Publish public room
+              <Radio :size="14" /> Open a Public Pub
             </button>
           </div>
         </div>
@@ -665,8 +757,8 @@ onBeforeUnmount(() => {
                 <h3>Pay in BTC directly with the seller</h3>
                 <p>
                   Prices are shown in {{ selectedPayload.defaultCurrency }} and converted from live BTC rates — transfers
-                  always settle in BTC. Lock a product first; payment is arranged on delivery/confirmation via Nostr
-                  messages.
+                  always settle in BTC. Add a product to your cart first; payment is arranged on delivery/confirmation
+                  via Nostr messages.
                 </p>
               </div>
             </div>
@@ -704,8 +796,8 @@ onBeforeUnmount(() => {
               <div>
                 <h3><Package :size="17" /> Buyer orders ({{ orderRows.length }})</h3>
                 <p>
-                  Buyers can pay with self-custodial 2-of-2 escrow or direct BTC, then confirm delivery through Nostr
-                  messages. Message each buyer to coordinate.
+                  Marketplace checkout creates encrypted immutable order snapshots and non-custodial 2-of-3 Bitcoin
+                  escrow (buyer + seller + independent arbitrator). Message each buyer to coordinate.
                 </p>
               </div>
             </div>
@@ -714,8 +806,8 @@ onBeforeUnmount(() => {
                 <div class="order-row" :data-order-id="row.order.orderId">
                   <div v-if="row.image" class="order-thumb"><img :src="row.image" alt="" /></div>
                   <span class="badge" :class="row.order.status === 'paid' ? 'badge-green' : 'badge-amber'">
-                    <component :is="row.order.status === 'paid' ? CircleCheck : LockKeyhole" :size="12" />
-                    {{ row.order.status === 'paid' ? 'Paid' : 'Locked' }}
+                    <component :is="row.order.status === 'paid' ? CircleCheck : ShoppingCart" :size="12" />
+                    {{ row.order.status === 'paid' ? 'Paid' : 'Pending' }}
                   </span>
                   <div class="order-main">
                     <strong>{{ row.productName }}</strong>
@@ -751,13 +843,35 @@ onBeforeUnmount(() => {
           <div class="products-head">
             <div>
               <h2>Products <span class="count-pill">{{ productCards.length }}</span></h2>
-              <p>Add products to your cart to reserve them. Payments are settled peer-to-peer in BTC.</p>
+              <p>Add products to your cart, then checkout with non-custodial 2-of-3 Bitcoin escrow.</p>
               <p v-if="selectedHiddenProductCount > 0" class="moderation-note" data-testid="hidden-products-note">
                 <Flag :size="13" />
                 <span>
                   {{ selectedHiddenProductCount }} product{{ selectedHiddenProductCount === 1 ? '' : 's' }} hidden by
                   community reports.
                 </span>
+              </p>
+              <p v-if="selectedStore.isMine && deprecatedProductCards.length > 0" class="moderation-note" data-testid="deprecated-products-note">
+                <Trash2 :size="13" />
+                <span>
+                  {{ deprecatedProductCards.length }} deprecated product{{ deprecatedProductCards.length === 1 ? '' : 's' }} hidden from buyers.
+                  <button
+                    type="button"
+                    class="btn btn-soft btn-sm prune-deprecated-btn"
+                    :disabled="pruningProducts"
+                    @click="pruneDeprecatedFromNostr"
+                  >
+                    <LoaderCircle v-if="pruningProducts" :size="13" class="spin" />
+                    <Trash2 v-else :size="13" />
+                    Remove old products &amp; request Nostr deletion
+                  </button>
+                </span>
+              </p>
+              <p v-else-if="selectedStore.isMine && legacyProductCount > 0" class="moderation-note">
+                <span>{{ legacyProductCount }} legacy product(s) without version metadata.</span>
+                <button type="button" class="btn btn-soft btn-sm" :disabled="pruningProducts" @click="pruneDeprecatedFromNostr">
+                  Clean up &amp; request Nostr deletion
+                </button>
               </p>
             </div>
             <button
@@ -769,6 +883,15 @@ onBeforeUnmount(() => {
             >
               <Plus :size="14" /> Add product
             </button>
+          </div>
+
+          <div v-if="selectedStore.isMine && deprecatedProductCards.length > 0" class="deprecated-products-box panel">
+            <strong><Trash2 :size="13" /> Deprecated products (not visible to buyers)</strong>
+            <ul>
+              <li v-for="product in deprecatedProductCards" :key="product.id">
+                {{ product.name }} · v{{ productVersionOf(product) }} — removed from catalogue; use “Remove old products” above to publish deletion requests.
+              </li>
+            </ul>
           </div>
 
           <div v-if="!productCards.length" class="empty-card panel">
@@ -801,7 +924,11 @@ onBeforeUnmount(() => {
                   <h3 class="product-name">{{ card.product.name }}</h3>
                   <div class="product-badges">
                     <span v-if="card.product.category" class="badge product-cat">{{ card.product.category }}</span>
+                    <span v-if="card.categoryLabels.length > 1" class="badge">+{{ card.categoryLabels.length - 1 }} more</span>
                     <span class="product-currency badge">{{ card.product.currency }} {{ CURRENCY_SYMBOLS[card.product.currency] }}</span>
+                    <span class="badge">v{{ card.version }}</span>
+                    <span v-if="!card.available" class="badge badge-red">Out of stock</span>
+                    <span v-if="card.product.availability === 'made_to_order'" class="badge badge-amber">Made to order</span>
                   </div>
                 </div>
                 <p v-if="card.product.description" class="product-desc">{{ card.product.description }}</p>
@@ -822,31 +949,23 @@ onBeforeUnmount(() => {
                       <Pencil :size="14" /> Edit product
                     </button>
                   </template>
-                  <template v-else-if="orderFor(selectedStore, card.product.id)">
-                    <template v-if="orderFor(selectedStore, card.product.id)!.isMine">
-                      <span
-                        class="badge"
-                        :class="orderFor(selectedStore, card.product.id)!.status === 'paid' ? 'badge-green' : 'badge-amber'"
-                      >
-                        <LockKeyhole :size="12" />
-                        In your cart · {{ orderFor(selectedStore, card.product.id)!.status === 'paid' ? 'Paid' : 'Locked' }}
-                      </span>
-                      <a class="btn btn-outline btn-sm" href="#/cart"><Package :size="14" /> View cart</a>
-                    </template>
-                    <span v-else class="badge badge-amber">
-                      <LockKeyhole :size="12" /> Locked by {{ orderFor(selectedStore, card.product.id)!.buyerName }}
+                  <template v-else-if="card.cartItem">
+                    <span class="badge badge-amber">
+                      <ShoppingCart :size="12" />
+                      In your cart · {{ card.cartItem.quantity }}
                     </span>
+                    <a class="btn btn-outline btn-sm" href="#/cart"><Package :size="14" /> View cart</a>
                   </template>
                   <button
                     v-else
                     type="button"
                     class="btn btn-primary btn-sm lock-btn"
-                    :disabled="lockingProductId === card.product.id"
+                    :disabled="lockingProductId === card.product.id || !card.available"
                     @click="lockProduct(selectedStore, card.product)"
                   >
                     <LoaderCircle v-if="lockingProductId === card.product.id" :size="14" class="spin" />
                     <ShoppingCart v-else :size="14" />
-                    {{ lockingProductId === card.product.id ? 'Adding…' : 'Add to cart' }}
+                    {{ lockingProductId === card.product.id ? 'Adding…' : card.available ? 'Add to cart' : 'Unavailable' }}
                   </button>
                   <button
                     v-if="!selectedStore.isMine"
@@ -869,13 +988,13 @@ onBeforeUnmount(() => {
     <template v-else>
       <section class="page-hero container">
         <div class="hero-copy">
-          <span class="eyebrow"><Store :size="13" /> Nostr marketplace</span>
+          <span class="eyebrow"><Store :size="13" /> Nostr Pub marketplace</span>
           <h1 class="page-title">Stores on Nostr.<br /><span class="grad-text">Paid in Bitcoin.</span></h1>
           <p class="page-lead">
             Anyone can publish a store to Nostr relays — public or encrypted with a password, with product images,
-            prices in EUR / USD / GBP / CHF, categories, an optional OpenStreetMap GPS location and payment via your own
-            Bitcoin wallet address or Lightning LNURL. Buyers search every store's products or sort by distance, lock
-            products in their cart and settle in BTC via encrypted Nostr messages or self-custodial 2-of-2 escrow.
+            prices in EUR / USD / GBP / CHF, hierarchical categories, product versions and an optional OpenStreetMap GPS
+            location. Buyers search every store's products or sort by distance, add products to a persistent cart and
+            checkout with non-custodial 2-of-3 Bitcoin escrow.
           </p>
           <div class="hero-actions">
             <button type="button" class="btn btn-primary btn-lg publish-store-btn" @click="openEditor()">
@@ -902,8 +1021,8 @@ onBeforeUnmount(() => {
           </div>
           <div class="feature-row"><ShieldCheck :size="15" /><span>Password-encrypted stores &amp; images (AES-256-GCM)</span></div>
           <div class="feature-row"><Image :size="15" /><span>Product photos published as kind 30071 events</span></div>
-          <div class="feature-row"><LockKeyhole :size="15" /><span>Add to cart (kind 30072) — pay in BTC on delivery</span></div>
-          <div class="feature-row"><MessageSquare :size="15" /><span>Encrypted NIP-04 DMs + private WebRTC room invites</span></div>
+          <div class="feature-row"><ShoppingCart :size="15" /><span>Persistent cart → multi-seller checkout → 2-of-3 Bitcoin escrow</span></div>
+          <div class="feature-row"><MessageSquare :size="15" /><span>Encrypted NIP-04 DMs + Private Pub invites</span></div>
         </div>
       </section>
 
@@ -971,7 +1090,7 @@ onBeforeUnmount(() => {
               <span v-if="store.isPrivate" class="badge badge-amber"><LockKeyhole :size="12" /> Encrypted</span>
               <span v-else class="badge badge-green"><Globe :size="12" /> Public</span>
               <span v-if="roomForStore(store)" class="badge badge-cyan public-live-badge">
-                <span class="live-dot"></span> Public room live
+                <span class="live-dot"></span> Public Pub live
               </span>
             </div>
 
@@ -1042,20 +1161,20 @@ onBeforeUnmount(() => {
 
     <BaseModal
       v-if="showPublicModal"
-      title="Publish a public room"
-      subtitle="Viewers can join your room directly from this store, listed under your store name."
+      title="Open a Public Pub"
+      subtitle="Viewers can enter your Pub directly from this store, listed under your store name."
       size="lg"
       :close-disabled="publishingRoom"
       @close="showPublicModal = false"
     >
       <label class="field">
-        <span class="field-label">Room title</span>
-        <input v-model="publicForm.title" class="input" maxlength="80" placeholder="Public room" />
+        <span class="field-label">Pub title</span>
+        <input v-model="publicForm.title" class="input" maxlength="80" placeholder="Public Pub" />
       </label>
 
       <div class="form-grid two">
         <label class="field">
-          <span class="field-label">Room mode</span>
+          <span class="field-label">Pub mode</span>
           <select v-model="publicForm.mode" class="input">
             <option value="duplex">{{ MODE_LABELS.duplex }} (duplex)</option>
             <option value="broadcast">{{ MODE_LABELS.broadcast }} (broadcast)</option>
@@ -1099,8 +1218,8 @@ onBeforeUnmount(() => {
           This publishes <strong>{{ publicForm.poolSize }}</strong> plaintext kind-30069 offer slot{{
             publicForm.poolSize === 1 ? '' : 's'
           }}
-          tagged with your store id <code class="inline-code">{{ storeIdForPubkey(nostr.pubkey.value) }}</code>. The room
-          appears on the P2P feed and under your store name.
+          tagged with your store id <code class="inline-code">{{ storeIdForPubkey(nostr.pubkey.value) }}</code>. The Pub
+          appears in Pubs Open Now and under your store name.
         </span>
       </div>
 
@@ -1121,7 +1240,7 @@ onBeforeUnmount(() => {
         >
           <LoaderCircle v-if="publishingRoom" :size="16" class="spin" />
           <Radio v-else :size="16" />
-          <span>{{ publishingRoom ? 'Publishing P2P room…' : 'Publish public room' }}</span>
+          <span>{{ publishingRoom ? 'Opening Public Pub…' : 'Open a Public Pub' }}</span>
         </button>
       </template>
     </BaseModal>
@@ -1278,12 +1397,12 @@ onBeforeUnmount(() => {
     background 0.16s ease;
 }
 .store-card:hover {
-  border-color: rgba(139, 124, 255, 0.42);
+  border-color: rgba(212, 164, 95, 0.42);
   transform: translateY(-2px);
 }
 .store-card.is-private {
   background:
-    linear-gradient(160deg, rgba(251, 191, 36, 0.05), transparent 55%),
+    linear-gradient(160deg, rgba(224, 179, 109, 0.05), transparent 55%),
     var(--panel);
 }
 .card-top {
@@ -1298,7 +1417,7 @@ onBeforeUnmount(() => {
   border-radius: 50%;
   background: var(--green);
   display: inline-block;
-  box-shadow: 0 0 0 3px rgba(52, 211, 153, 0.16);
+  box-shadow: 0 0 0 3px rgba(143, 184, 138, 0.16);
 }
 .store-card-title {
   display: flex;
@@ -1336,14 +1455,14 @@ onBeforeUnmount(() => {
   width: 36px;
   height: 36px;
   border-radius: 11px;
-  background: linear-gradient(135deg, rgba(139, 124, 255, 0.85), rgba(34, 211, 238, 0.75));
-  color: #07101f;
+  background: linear-gradient(135deg, rgba(212, 164, 95, 0.85), rgba(127, 168, 160, 0.75));
+  color: #1a120c;
   font-weight: 800;
   font-size: 14px;
   flex: none;
 }
 .host-avatar.private {
-  background: linear-gradient(135deg, rgba(251, 191, 36, 0.85), rgba(251, 113, 133, 0.7));
+  background: linear-gradient(135deg, rgba(224, 179, 109, 0.85), rgba(217, 122, 108, 0.7));
 }
 .seller-info {
   display: flex;
@@ -1409,8 +1528,8 @@ onBeforeUnmount(() => {
   width: 58px;
   height: 58px;
   border-radius: 18px;
-  background: rgba(139, 124, 255, 0.14);
-  color: #cfc8ff;
+  background: rgba(212, 164, 95, 0.14);
+  color: #f4e2c2;
 }
 .empty-card h3 {
   font-size: 18px;
@@ -1435,7 +1554,7 @@ onBeforeUnmount(() => {
 }
 .sk {
   border-radius: 8px;
-  background: linear-gradient(90deg, rgba(148, 163, 184, 0.08), rgba(148, 163, 184, 0.16), rgba(148, 163, 184, 0.08));
+  background: linear-gradient(90deg, rgba(235, 213, 186, 0.08), rgba(235, 213, 186, 0.16), rgba(235, 213, 186, 0.08));
   background-size: 200% 100%;
   animation: shimmer 1.4s infinite;
 }
@@ -1541,9 +1660,9 @@ onBeforeUnmount(() => {
   border-radius: 16px;
 }
 .public-room-panel.live {
-  border-color: rgba(52, 211, 153, 0.32);
+  border-color: rgba(143, 184, 138, 0.32);
   background:
-    linear-gradient(120deg, rgba(52, 211, 153, 0.07), transparent 50%),
+    linear-gradient(120deg, rgba(143, 184, 138, 0.07), transparent 50%),
     var(--panel);
 }
 .public-room-info {
@@ -1636,7 +1755,7 @@ onBeforeUnmount(() => {
   height: 38px;
   border-radius: 12px;
   background: rgba(247, 147, 26, 0.16);
-  color: #fbbf24;
+  color: #e0b36d;
   flex: none;
 }
 .payment-head h3 {
@@ -1936,7 +2055,7 @@ onBeforeUnmount(() => {
 .price-btc {
   font-size: 12.5px;
   font-weight: 600;
-  color: #fcd34d;
+  color: #e6bc7f;
 }
 .price-sats {
   font-size: 11px;
@@ -1991,9 +2110,9 @@ onBeforeUnmount(() => {
   font-weight: 700;
 }
 .slot-btn.active {
-  border-color: rgba(139, 124, 255, 0.65);
-  background: rgba(139, 124, 255, 0.2);
-  color: #ebe7ff;
+  border-color: rgba(212, 164, 95, 0.65);
+  background: rgba(212, 164, 95, 0.2);
+  color: #f6ead8;
 }
 
 @media (max-width: 1020px) {

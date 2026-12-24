@@ -83,20 +83,20 @@ watch(
   border-radius: 16px;
   overflow: hidden;
   background:
-    radial-gradient(120% 120% at 10% 0%, rgba(139, 124, 255, 0.16), transparent 55%),
-    radial-gradient(120% 120% at 100% 100%, rgba(34, 211, 238, 0.1), transparent 55%),
+    radial-gradient(120% 120% at 10% 0%, rgba(212, 164, 95, 0.16), transparent 55%),
+    radial-gradient(120% 120% at 100% 100%, rgba(127, 168, 160, 0.1), transparent 55%),
     #0a101d;
   border: 1px solid var(--border);
-  box-shadow: 0 12px 32px rgba(2, 6, 16, 0.35);
+  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.35);
   transition:
     border-color 0.2s ease,
     box-shadow 0.2s ease;
 }
 .tile:hover {
-  border-color: rgba(148, 163, 184, 0.3);
+  border-color: rgba(235, 213, 186, 0.3);
 }
 .tile--local {
-  border-color: rgba(139, 124, 255, 0.28);
+  border-color: rgba(212, 164, 95, 0.28);
 }
 .tile-media {
   position: absolute;
@@ -128,7 +128,7 @@ watch(
   width: 46px;
   height: 46px;
   border-radius: 50%;
-  background: rgba(148, 163, 184, 0.12);
+  background: rgba(235, 213, 186, 0.12);
   border: 1px solid var(--border);
 }
 .tile-caption {
@@ -144,7 +144,7 @@ watch(
   max-width: calc(100% - 20px);
   border-radius: 9px;
   background: rgba(5, 9, 18, 0.72);
-  border: 1px solid rgba(148, 163, 184, 0.16);
+  border: 1px solid rgba(235, 213, 186, 0.16);
   backdrop-filter: blur(8px);
   font-size: 12px;
   font-weight: 600;
@@ -156,7 +156,7 @@ watch(
   height: 7px;
   border-radius: 50%;
   background: var(--green);
-  box-shadow: 0 0 0 3px rgba(52, 211, 153, 0.16);
+  box-shadow: 0 0 0 3px rgba(143, 184, 138, 0.16);
 }
 .tile-live-dot.off {
   background: var(--faint);
@@ -176,8 +176,8 @@ watch(
   gap: 14px;
   padding: 18px;
   background:
-    radial-gradient(90% 140% at 0% 50%, rgba(139, 124, 255, 0.22), transparent 60%),
-    linear-gradient(135deg, rgba(15, 23, 42, 0.9), rgba(8, 13, 25, 0.95));
+    radial-gradient(90% 140% at 0% 50%, rgba(212, 164, 95, 0.22), transparent 60%),
+    linear-gradient(135deg, rgba(35, 27, 22, 0.9), rgba(8, 13, 25, 0.95));
 }
 .audio-icon {
   flex: none;
@@ -187,12 +187,12 @@ watch(
   width: 48px;
   height: 48px;
   border-radius: 14px;
-  background: rgba(139, 124, 255, 0.18);
-  border: 1px solid rgba(139, 124, 255, 0.36);
+  background: rgba(212, 164, 95, 0.18);
+  border: 1px solid rgba(212, 164, 95, 0.36);
   color: #ddd7ff;
 }
 .audio-icon.muted {
-  background: rgba(148, 163, 184, 0.1);
+  background: rgba(235, 213, 186, 0.1);
   border-color: var(--border);
   color: var(--muted);
 }

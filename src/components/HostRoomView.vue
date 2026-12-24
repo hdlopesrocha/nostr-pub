@@ -59,9 +59,9 @@ onBeforeUnmount(() => {
 
 const modeIcons: Record<RoomMode, unknown> = { duplex: Repeat, broadcast: Radio, relay: Waypoints }
 const modeDescriptions: Record<RoomMode, string> = {
-  duplex: 'Everyone shares. You relay guest streams so all guests can see and hear each other.',
-  broadcast: 'Send-only room. You broadcast media and chat; guests receive.',
-  relay: 'Receive & redistribute. Guest streams are forwarded to other guests; you can also share your own.',
+  duplex: 'Everyone shares. As Pub Host you relay guest streams so all regulars can see and hear each other.',
+  broadcast: 'Send-only Pub. You broadcast media and Pub Chat; guests receive.',
+  relay: 'Receive & redistribute. Guest streams are forwarded to other regulars; you can also share your own.',
 }
 
 const allTiles = computed(() => [...state.localTiles, ...state.tiles])
@@ -71,16 +71,16 @@ const ttlLeft = computed(() => (state.earliestExpiry ? formatCountdown(state.ear
 const emptyHint = computed(() => {
   if (!state.caps.audio && !state.caps.video) {
     return state.caps.data
-      ? 'This is a data-only room. Use the chat and files panels to talk and share files with your guests.'
-      : 'There are no media capabilities enabled for this room.'
+      ? 'This is a data-only Pub. Use Pub Chat and the files panels to talk and share files with your regulars.'
+      : 'There are no media capabilities enabled for this Pub.'
   }
   if (state.mode === 'relay') {
-    return 'Guests’ cameras and microphones will appear here when they join and share. You can also share your own camera or screen below.'
+    return 'Regulars’ cameras and microphones will appear here when they pull up a seat and share. You can also share your own camera or screen below.'
   }
   if (state.mode === 'broadcast') {
-    return 'Start sharing below. Your camera, microphone and screen are broadcast to every guest.'
+    return 'Start sharing below. Your camera, microphone and screen are broadcast to everyone in the Pub.'
   }
-  return 'Turn on your camera, microphone or screen share below. Guest media appears here as they join.'
+  return 'Turn on your camera, microphone or screen share below. Regulars’ media appears here as they join.'
 })
 
 const canToggle = computed(() => state.status === 'live')
@@ -124,7 +124,7 @@ async function closeRoom(): Promise<void> {
 }
 
 async function copyInvite(): Promise<void> {
-  const text = `Join my P2P room “${state.title}” on Nostr Hall — look for #${state.hashtag} (room ${state.roomId}).${state.isPrivate ? ' Ask me for the password.' : ''}`
+  const text = `Join my Pub “${state.title}” on Nostr Pub — look for #${state.hashtag} (Pub ${state.roomId}).${state.isPrivate ? ' Ask me for the password.' : ''}`
   try {
     await navigator.clipboard.writeText(text)
   } catch {
@@ -132,7 +132,7 @@ async function copyInvite(): Promise<void> {
     return
   }
   copied.value = true
-  toast('Invite info copied', 'success', 2500)
+  toast('Invite copied — send it to your mates', 'success', 2500)
   if (copyTimer !== null) window.clearTimeout(copyTimer)
   copyTimer = window.setTimeout(() => (copied.value = false), 1600)
 }
@@ -143,10 +143,10 @@ async function copyInvite(): Promise<void> {
     <header class="ws-head">
       <div class="ws-head-main">
         <div class="ws-badges">
-          <span class="badge badge-violet"><Server :size="12" /> Hosting</span>
+          <span class="badge badge-violet"><Server :size="12" /> Pub Host</span>
           <span class="badge badge-lg"><component :is="modeIcons[state.mode]" :size="12" /> {{ MODE_LABELS[state.mode] }}</span>
-          <span v-if="state.isPrivate" class="badge badge-amber badge-lg"><LockKeyhole :size="12" /> Private</span>
-          <span v-else class="badge badge-cyan badge-lg"><Globe :size="12" /> Public</span>
+          <span v-if="state.isPrivate" class="badge badge-amber badge-lg"><LockKeyhole :size="12" /> Private Pub</span>
+          <span v-else class="badge badge-cyan badge-lg"><Globe :size="12" /> Public Pub</span>
           <span class="badge"><Hash :size="12" /> {{ state.hashtag }}</span>
           <span v-if="state.status === 'live'" class="badge badge-green"><i class="live-dot"></i> Live</span>
           <span v-else-if="state.status === 'starting'" class="badge badge-amber"><LoaderCircle :size="11" class="spin" /> Starting</span>
@@ -170,16 +170,16 @@ async function copyInvite(): Promise<void> {
           <span class="stat-sub">offer expires in {{ ttlLeft }}</span>
         </div>
         <div class="stat-box">
-          <span class="stat-label"><Users :size="11" /> Guests</span>
+          <span class="stat-label"><Users :size="11" /> Regulars</span>
           <span class="stat-value" data-testid="host-peers">{{ state.peers.length }}</span>
-          <span class="stat-sub">{{ state.peers.length === 1 ? 'peer in room' : 'peers in room' }}</span>
+          <span class="stat-sub">{{ state.peers.length === 1 ? 'regular in the Pub' : 'regulars in the Pub' }}</span>
         </div>
       </div>
     </header>
 
     <div v-if="state.status === 'starting'" class="banner banner-info">
       <LoaderCircle :size="16" class="spin" />
-      <span>Publishing your first P2P slots to Nostr relays. This usually takes a couple of seconds…</span>
+      <span>Opening your Pub — publishing your first P2P slots to Nostr relays. This usually takes a couple of seconds…</span>
     </div>
 
     <div class="ws-grid">
@@ -190,7 +190,7 @@ async function copyInvite(): Promise<void> {
           </div>
           <div v-else class="stage-empty">
             <span class="stage-empty-icon"><Clapperboard :size="26" /></span>
-            <h3>Nothing on stage yet</h3>
+            <h3>Your Pub is open!</h3>
             <p>{{ emptyHint }}</p>
           </div>
         </div>
@@ -237,16 +237,16 @@ async function copyInvite(): Promise<void> {
               <span>{{ state.localTracks.screen.active ? 'Stop screen' : 'Share screen' }}</span>
             </button>
             <span v-if="!state.caps.audio && !state.caps.video" class="badge badge-lg">
-              <MessageSquare :size="12" /> Data-only room
+              <MessageSquare :size="12" /> Data-only Pub
             </span>
           </div>
           <div class="controls-right">
             <button type="button" class="btn btn-outline" @click="copyInvite">
               <component :is="copied ? Check : Copy" :size="15" />
-              <span>{{ copied ? 'Copied' : 'Copy invite' }}</span>
+              <span>{{ copied ? 'Copied' : 'Invite your mates' }}</span>
             </button>
             <button type="button" class="btn btn-danger" data-testid="host-close" @click="closeRoom">
-              <PhoneOff :size="16" /> Close room
+              <PhoneOff :size="16" /> Leave the Pub
             </button>
           </div>
         </div>
@@ -255,12 +255,12 @@ async function copyInvite(): Promise<void> {
       <aside class="side-col">
         <section class="panel peers-box">
           <header class="side-head">
-            <span class="side-title"><Users :size="15" /> Guests</span>
+            <span class="side-title"><Users :size="15" /> Regulars</span>
             <span class="count-pill">{{ state.peers.length }}</span>
           </header>
           <div v-if="!state.peers.length" class="peers-empty">
-            Waiting for guests. Your P2P room slots are listed under <code class="inline-code">#{{ state.hashtag }}</code> and
-            renew automatically.
+            Looks like you're the first one here. Invite your mates! Your Pub slots are listed under
+            <code class="inline-code">#{{ state.hashtag }}</code> and renew automatically.
           </div>
           <ul v-else class="peers-list">
             <li v-for="p in state.peers" :key="p.sessionId" class="peer-row">
@@ -318,7 +318,7 @@ async function copyInvite(): Promise<void> {
 
         <section v-else class="panel data-off">
           <Info :size="15" />
-          <span>Data (chat + files) is disabled for this room.</span>
+          <span>Data (Pub Chat + files) is disabled for this Pub.</span>
         </section>
       </aside>
     </div>
@@ -356,12 +356,12 @@ async function copyInvite(): Promise<void> {
   height: 6px;
   border-radius: 50%;
   background: var(--green);
-  box-shadow: 0 0 0 3px rgba(52, 211, 153, 0.18);
+  box-shadow: 0 0 0 3px rgba(143, 184, 138, 0.18);
   animation: livePulse 1.8s ease-in-out infinite;
 }
 @keyframes livePulse {
   50% {
-    box-shadow: 0 0 0 5px rgba(52, 211, 153, 0.05);
+    box-shadow: 0 0 0 5px rgba(143, 184, 138, 0.05);
   }
 }
 .ws-title {
@@ -462,9 +462,9 @@ async function copyInvite(): Promise<void> {
   width: 58px;
   height: 58px;
   border-radius: 17px;
-  background: rgba(139, 124, 255, 0.12);
-  border: 1px solid rgba(139, 124, 255, 0.26);
-  color: #cfc8ff;
+  background: rgba(212, 164, 95, 0.12);
+  border: 1px solid rgba(212, 164, 95, 0.26);
+  color: #f4e2c2;
   margin-bottom: 4px;
 }
 .stage-empty h3 {
@@ -541,8 +541,8 @@ async function copyInvite(): Promise<void> {
 .inline-code {
   font-family: var(--font-mono);
   font-size: 0.9em;
-  color: #cfc8ff;
-  background: rgba(139, 124, 255, 0.12);
+  color: #f4e2c2;
+  background: rgba(212, 164, 95, 0.12);
   padding: 1px 5px;
   border-radius: 6px;
 }
@@ -574,8 +574,8 @@ async function copyInvite(): Promise<void> {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  background: linear-gradient(135deg, rgba(139, 124, 255, 0.85), rgba(34, 211, 238, 0.75));
-  color: #06111f;
+  background: linear-gradient(135deg, rgba(212, 164, 95, 0.85), rgba(127, 168, 160, 0.75));
+  color: #1a120c;
   font-size: 12.5px;
   font-weight: 800;
 }
@@ -606,12 +606,12 @@ async function copyInvite(): Promise<void> {
   width: 20px;
   height: 20px;
   border-radius: 6px;
-  background: rgba(148, 163, 184, 0.08);
+  background: rgba(235, 213, 186, 0.08);
   color: var(--faint);
 }
 .mini-on.on {
-  background: rgba(52, 211, 153, 0.14);
-  color: #86efac;
+  background: rgba(143, 184, 138, 0.14);
+  color: #a9c9a4;
 }
 .peer-dot {
   width: 7px;
@@ -622,7 +622,7 @@ async function copyInvite(): Promise<void> {
 }
 .peer-dot.connected {
   background: var(--green);
-  box-shadow: 0 0 0 3px rgba(52, 211, 153, 0.14);
+  box-shadow: 0 0 0 3px rgba(143, 184, 138, 0.14);
 }
 
 .files-summary {
@@ -660,7 +660,7 @@ async function copyInvite(): Promise<void> {
 .fs-bar {
   height: 5px;
   border-radius: 99px;
-  background: rgba(148, 163, 184, 0.16);
+  background: rgba(235, 213, 186, 0.16);
   overflow: hidden;
 }
 .fs-bar i {
@@ -682,8 +682,8 @@ async function copyInvite(): Promise<void> {
   gap: 7px;
   padding: 8px 9px;
   border-radius: 10px;
-  border: 1px solid rgba(52, 211, 153, 0.26);
-  background: rgba(52, 211, 153, 0.06);
+  border: 1px solid rgba(143, 184, 138, 0.26);
+  background: rgba(143, 184, 138, 0.06);
 }
 .fs-transfer {
   display: flex;

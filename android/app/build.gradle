@@ -96,7 +96,7 @@ android {
 // Use -PskipWebBuild to reuse an existing dist/ folder.
 def buildWebApp = tasks.register('buildWebApp', Exec) {
     group = 'nostr hall'
-    description = 'Builds the Nostr Hall web app (npm run build) into dist/'
+    description = 'Builds the Nostr Pub web app (npm run build) into dist/'
     workingDir webRoot
     commandLine 'npm', 'run', 'build'
     onlyIf { !project.hasProperty('skipWebBuild') }

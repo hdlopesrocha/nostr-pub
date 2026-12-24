@@ -71,7 +71,7 @@ test('host creates a public duplex room, guest joins, media + chat flow, posts a
 
   // Close the room: offers disappear from relay and from the guest feed.
   await host.page.locator('[data-testid="host-close"]').click()
-  await expect(host.page.getByRole('button', { name: /Create a room/i }).first()).toBeVisible({ timeout: 15_000 })
+  await expect(host.page.getByRole('button', { name: /Open a Pub/i }).first()).toBeVisible({ timeout: 15_000 })
   await expect.poll(async () => (await relayEvents(request, 30069)).length, { timeout: 15_000 }).toBe(0)
   await expect
     .poll(async () => (await relayEvents(request, 1069)).length, { timeout: 15_000 })

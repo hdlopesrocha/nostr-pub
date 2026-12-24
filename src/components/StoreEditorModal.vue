@@ -28,8 +28,16 @@ import {
   type StoreProduct,
 } from '../lib/storeProtocol'
 import { CATEGORY_SUGGESTIONS, normalizeCategory } from '../lib/catalog'
+import { categoryRegistry, resolveProductCategoryIds } from '../lib/categories'
+import {
+  PRODUCT_SCHEMA_VERSION,
+  productCategoryIds,
+  productVersionOf,
+  type ProductAvailability,
+  type ProductStatus,
+} from '../lib/storeProtocol'
 import { formatCoords, normalizeGeoPoint } from '../lib/geo'
-import { CURRENCY_SYMBOLS, FIAT_CURRENCIES, formatBtc, type FiatCurrency } from '../lib/fx'
+import { CURRENCY_SYMBOLS, FIAT_CURRENCIES, fiatToMinor, formatBtc, type FiatCurrency } from '../lib/fx'
 import {
   MAX_IMAGES_PER_PRODUCT,
   MAX_IMAGES_PER_STORE,
@@ -53,10 +61,38 @@ interface EditableProduct {
   name: string
   description: string
   category: string
+  categoryId: string
+  additionalCategoryIds: string[]
   price: string
   currency: FiatCurrency
   images: EditableImageRef[]
+  availability: ProductAvailability
+  stock: string
+  shipping: string
+  schemaVersion: number
+  productVersion: number
+  status: ProductStatus
+  deprecatedAt?: number
+  updatedAt?: number
   createdAt: number
+}
+
+const categoryOptions = computed(() =>
+  categoryRegistry.flat().map((node) => ({
+    id: node.id,
+    label: `${'— '.repeat(node.depth)}${node.name}`,
+    name: node.name,
+  })),
+)
+
+function resolvePrimaryCategory(product: EditableProduct): string {
+  const raw = product.category.trim()
+  if (raw) {
+    const resolved = categoryRegistry.resolve(raw)?.id ?? categoryRegistry.resolveAlias(raw)
+    if (resolved) return resolved
+    return categoryRegistry.stableIdForUnknown(raw)
+  }
+  return product.categoryId || 'other'
 }
 
 const me = nostr.pubkey.value
@@ -146,27 +182,52 @@ function blankProduct(currency: FiatCurrency): EditableProduct {
     name: '',
     description: '',
     category: 'Other',
+    categoryId: 'other',
+    additionalCategoryIds: [],
     price: '',
     currency,
     images: [],
+    availability: 'in_stock',
+    stock: '',
+    shipping: '',
+    schemaVersion: PRODUCT_SCHEMA_VERSION,
+    productVersion: 1,
+    status: 'active',
+    updatedAt: Date.now(),
     createdAt: Date.now(),
   }
 }
 
 const products = reactive<EditableProduct[]>(
   basePayload?.products.length
-    ? basePayload.products.map((p) => ({
-        id: p.id,
-        name: p.name,
-        description: p.description,
-        category: normalizeCategory(p.category),
-        price: String(p.price),
-        currency: p.currency,
-        images: p.images.map((img) => ({ id: img.id, alt: img.alt })),
-        createdAt: p.createdAt || Date.now(),
-      }))
+    ? basePayload.products.map((p) => {
+        const ids = productCategoryIds(p)
+        return {
+          id: p.id,
+          name: p.name,
+          description: p.description,
+          category: p.category || categoryRegistry.displayName(ids[0] ?? 'other'),
+          categoryId: ids[0] ?? 'other',
+          additionalCategoryIds: ids.slice(1),
+          price: String(p.price),
+          currency: p.currency,
+          images: p.images.map((img) => ({ id: img.id, alt: img.alt })),
+          availability: p.availability ?? 'in_stock',
+          stock: typeof p.stock === 'number' ? String(p.stock) : '',
+          shipping: typeof p.shippingMinor === 'number' && p.shippingMinor > 0 ? (p.shippingMinor / 100).toFixed(2) : '',
+          schemaVersion: p.schemaVersion ?? 1,
+          productVersion: productVersionOf(p),
+          status: p.status ?? 'active',
+          ...(p.deprecatedAt ? { deprecatedAt: p.deprecatedAt } : {}),
+          ...(p.updatedAt ? { updatedAt: p.updatedAt } : {}),
+          createdAt: p.createdAt || Date.now(),
+        }
+      })
     : [blankProduct(form.defaultCurrency)],
 )
+function toggleProductDeprecated(product: EditableProduct): void {
+  product.status = product.status === 'deprecated' ? 'active' : 'deprecated'
+}
 if (props.addProduct && basePayload?.products.length) {
   products.push(blankProduct(form.defaultCurrency))
 }
@@ -409,15 +470,40 @@ async function submit(): Promise<void> {
         return
       }
     }
+    const primaryId = resolvePrimaryCategory(product)
+    product.categoryId = primaryId
+    const categoryIds = [primaryId, ...product.additionalCategoryIds]
+      .filter((id, index, arr) => !!id && id !== primaryId ? arr.indexOf(id) === index : index === 0)
+    const categoryLabel = categoryRegistry.displayName(primaryId)
+    const stockNum = product.stock.trim() ? Number(product.stock) : undefined
+    if (stockNum !== undefined && (!Number.isInteger(stockNum) || stockNum < 0)) {
+      error.value = `Product “${productName}” stock must be a non-negative whole number.`
+      return
+    }
+    const shippingNum = product.shipping.trim() ? Number(product.shipping) : 0
+    if (!Number.isFinite(shippingNum) || shippingNum < 0) {
+      error.value = `Product “${productName}” shipping cost is invalid.`
+      return
+    }
+    const now = Date.now()
     mapped.push({
       id: product.id,
       name: productName,
       description: product.description.trim(),
-      category: normalizeCategory(product.category),
+      category: categoryLabel,
+      categoryIds: categoryIds.length ? categoryIds : ['other'],
       price,
       currency: product.currency,
       images: product.images.map((img) => ({ id: img.id, alt: img.alt })),
-      createdAt: product.createdAt || Date.now(),
+      availability: product.availability,
+      ...(stockNum !== undefined ? { stock: stockNum } : {}),
+      ...(shippingNum > 0 ? { shippingMinor: fiatToMinor(shippingNum) } : {}),
+      schemaVersion: PRODUCT_SCHEMA_VERSION,
+      productVersion: product.productVersion,
+      status: product.status,
+      ...(product.status === 'deprecated' ? { deprecatedAt: product.deprecatedAt ?? now } : {}),
+      updatedAt: now,
+      createdAt: product.createdAt || now,
     })
   }
 
@@ -550,7 +636,18 @@ async function submit(): Promise<void> {
         :data-editor-product-id="product.id"
       >
         <div class="product-editor-head">
-          <span class="product-index mono">Product {{ index + 1 }}</span>
+          <span class="product-index mono">
+            Product {{ index + 1 }} · v{{ product.productVersion }}
+            <span v-if="product.status === 'deprecated'" class="badge badge-red" data-testid="product-deprecated-badge">Deprecated</span>
+          </span>
+          <button
+            type="button"
+            class="btn btn-ghost btn-sm deprecate-product-btn"
+            :data-deprecate-product="product.id"
+            @click="toggleProductDeprecated(product)"
+          >
+            {{ product.status === 'deprecated' ? 'Restore product' : 'Deprecate product' }}
+          </button>
           <button
             type="button"
             class="icon-btn"
@@ -569,15 +666,19 @@ async function submit(): Promise<void> {
             <input v-model="product.name" class="input" maxlength="100" placeholder="Product name" />
           </label>
           <label class="field">
-            <span class="field-label">Category</span>
+            <span class="field-label">Primary category</span>
             <input
               v-model="product.category"
               class="input product-category"
               list="hall-category-suggestions"
-              maxlength="40"
+              maxlength="80"
               placeholder="e.g. Electronics"
               data-testid="product-category-input"
             />
+            <span class="field-hint">
+              Type a category ID/name or pick a hierarchical category ·
+              stable ID: <code class="mono">{{ resolvePrimaryCategory(product) }}</code>
+            </span>
           </label>
           <label class="field">
             <span class="field-label">Price</span>
@@ -598,6 +699,45 @@ async function submit(): Promise<void> {
                 {{ currency }} · {{ CURRENCY_SYMBOLS[currency] }}
               </option>
             </select>
+          </label>
+        </div>
+
+        <div class="form-grid product-main">
+          <label class="field">
+            <span class="field-label">Additional categories</span>
+            <select
+              v-model="product.additionalCategoryIds"
+              class="input product-additional-categories"
+              multiple
+              size="3"
+              data-testid="product-additional-categories"
+            >
+              <option
+                v-for="cat in categoryOptions"
+                :key="`extra-${cat.id}`"
+                :value="cat.id"
+                :disabled="cat.id === resolvePrimaryCategory(product)"
+              >
+                {{ cat.label }}
+              </option>
+            </select>
+          </label>
+          <label class="field">
+            <span class="field-label">Availability</span>
+            <select v-model="product.availability" class="input product-availability">
+              <option value="in_stock">In stock</option>
+              <option value="made_to_order">Made to order</option>
+              <option value="preorder">Pre-order</option>
+              <option value="out_of_stock">Out of stock</option>
+            </select>
+          </label>
+          <label class="field">
+            <span class="field-label">Stock (optional)</span>
+            <input v-model="product.stock" class="input product-stock" type="number" min="0" step="1" placeholder="Unlimited" />
+          </label>
+          <label class="field">
+            <span class="field-label">Shipping ({{ product.currency }}, optional)</span>
+            <input v-model="product.shipping" class="input product-shipping" type="number" min="0" step="any" placeholder="0.00" />
           </label>
         </div>
 
@@ -653,8 +793,14 @@ async function submit(): Promise<void> {
     </div>
 
     <datalist id="hall-category-suggestions">
+      <option v-for="cat in categoryOptions" :key="cat.id" :value="cat.id">{{ cat.label }}</option>
+      <option v-for="cat in categoryOptions" :key="`name-${cat.id}`" :value="cat.name">{{ cat.label }}</option>
       <option v-for="category in CATEGORY_SUGGESTIONS" :key="category" :value="category">{{ category }}</option>
     </datalist>
+    <p class="field-hint deprecated-hint">
+      Deprecated products are hidden from buyers and search results. After saving, use your store page to remove
+      them from Nostr and request relay deletion of superseded product event versions (NIP-09).
+    </p>
 
     <div class="location-box">
       <div class="location-head">
@@ -857,8 +1003,8 @@ async function submit(): Promise<void> {
   padding-right: 4px;
 }
 .product-editor.focused {
-  border-color: rgba(139, 124, 255, 0.6);
-  box-shadow: 0 0 0 2px rgba(139, 124, 255, 0.16);
+  border-color: rgba(212, 164, 95, 0.6);
+  box-shadow: 0 0 0 2px rgba(212, 164, 95, 0.16);
 }
 .image-loading {
   display: flex;
@@ -893,7 +1039,7 @@ async function submit(): Promise<void> {
   padding: 14px;
   border-radius: 14px;
   border: 1px solid var(--border);
-  background: rgba(34, 211, 238, 0.03);
+  background: rgba(127, 168, 160, 0.03);
 }
 .location-head {
   display: flex;
@@ -976,7 +1122,7 @@ async function submit(): Promise<void> {
   height: 22px;
   border-radius: 7px;
   border: 1px solid rgba(255, 255, 255, 0.2);
-  background: rgba(3, 6, 13, 0.72);
+  background: rgba(10, 7, 5, 0.72);
   color: #fff;
 }
 .image-add {
@@ -1004,7 +1150,7 @@ async function submit(): Promise<void> {
 .image-add:hover {
   border-color: var(--accent);
   color: var(--text);
-  background: rgba(139, 124, 255, 0.08);
+  background: rgba(212, 164, 95, 0.08);
 }
 .image-add.disabled {
   opacity: 0.5;
@@ -1027,8 +1173,8 @@ async function submit(): Promise<void> {
   background: rgba(255, 255, 255, 0.025);
 }
 .private-box.on {
-  border-color: rgba(251, 191, 36, 0.3);
-  background: rgba(251, 191, 36, 0.05);
+  border-color: rgba(224, 179, 109, 0.3);
+  background: rgba(224, 179, 109, 0.05);
 }
 .password-row {
   display: flex;

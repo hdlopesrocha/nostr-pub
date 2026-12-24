@@ -34,4 +34,4 @@ if (fs.existsSync(forbiddenPublicApk)) {
   process.exit(1)
 }
 const [major, minor, patch] = version.split('.').map(Number)
-console.log(`Nostr Hall v${version} · tag v${version} · Android versionCode ${major * 10000 + minor * 100 + patch}`)
+console.log(`Nostr Pub v${version} · tag v${version} · Android versionCode ${major * 10000 + minor * 100 + patch}`)

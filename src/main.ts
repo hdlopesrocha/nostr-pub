@@ -4,6 +4,7 @@ import 'leaflet/dist/leaflet.css'
 import './style.css'
 import { app } from './lib/app'
 import { api } from './lib/api'
+import { initAndroidApkUpdate } from './lib/androidUpdate'
 import { startBackgroundCallListener } from './lib/backgroundCallListener'
 
 const isBackgroundCallListener =
@@ -14,8 +15,10 @@ if (isBackgroundCallListener) {
   startBackgroundCallListener()
 } else {
   app.init()
+  window.NostrPub = api
   window.NostrWebRTC = api
   window.NostrHall = api
+  initAndroidApkUpdate()
   try {
     window.NostrHallAndroid?.startCallListenerService?.()
   } catch {

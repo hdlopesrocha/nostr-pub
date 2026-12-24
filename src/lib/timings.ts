@@ -65,6 +65,20 @@ export const TIMINGS = {
   reportThreshold: Math.max(1, Math.floor(paramNum('reportThreshold', 2))),
   /** Days without a store update before a single seller_inactive report hides it (?staleDays=). */
   reportStaleDays: paramNonNegative('staleDays', 30),
+  /** Audio conversation presence heartbeat interval. */
+  audioHeartbeatMs: Math.max(1000, paramNum('audioHeartbeatMs', 10_000)),
+  /** Audio presence records older than this are considered offline. */
+  audioPresenceTtlMs: Math.max(3000, paramNum('audioPresenceTtlMs', 32_000)),
+  /** Time to allow a WebRTC audio-tree connection to establish before retrying/failing over. */
+  audioConnectTimeoutMs: Math.max(2000, paramNum('audioConnectTimeoutMs', 12_000)),
+  /** Maintenance interval for presence pruning, failover and reconnect checks. */
+  audioMaintenanceMs: Math.max(500, paramNum('audioMaintenanceMs', 2500)),
+  /** Per-packet forwarding TTL across the audio relay tree. */
+  audioPacketTtl: Math.max(2, Math.min(16, Math.floor(paramNum('audioTtl', 8)))),
+  /** Minimum time between Dating reports from one identity (override ?datingReportCooldownMs=). */
+  datingReportCooldownMs: paramNonNegative('datingReportCooldownMs', 5000),
+  /** Minimum time between Dating profile refreshes / discovery resyncs. */
+  datingRefreshMs: paramNum('datingRefreshMs', 10_000),
 }
 
 export const LIMITS = {

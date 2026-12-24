@@ -16,31 +16,31 @@ test.describe('UI', () => {
     const client = await newClient(browser, FAST, '#/')
     const page = client.page
 
-    await expect(page.locator('.brand-text strong')).toHaveText('Nostr Hall')
+    await expect(page.locator('.brand-text strong')).toHaveText('Nostr Pub 🍻')
     await expect(page.locator('.home-view')).toBeVisible()
-    await expect(page.locator('.home-view .hero-title')).toContainText('Meet, chat & trade.')
+    await expect(page.locator('.home-view .hero-title')).toContainText('Welcome to Nostr Pub 🍻')
     await expect(page.locator('.hero-stats')).toContainText('#nostr-webrtc')
     await expect(page.locator('.hero-stats')).toContainText('1 relay')
     await expect(page.locator('[data-testid="home-tab-card"]')).toHaveCount(6)
 
     // Main page links to every tab; P2P is the renamed Offers feed.
     await page.locator('.nav-tab', { hasText: 'API & Protocol' }).click()
-    await expect(page.locator('.docs-hero h1')).toContainText('Nostr Hall protocol')
+    await expect(page.locator('.docs-hero h1')).toContainText('Nostr Pub protocol')
     expect(page.url()).toContain('#/api')
     await page.locator('.nav-tab', { hasText: 'P2P' }).click()
     await expect(page.locator('.offers-view .hero-title')).toBeVisible()
-    await expect(page.locator('.empty-card h3')).toContainText('No open P2P rooms on #nostr-webrtc yet', { timeout: 20_000 })
+    await expect(page.locator('.empty-card h3')).toContainText("It's quiet in here. Why not open the first Pub?", { timeout: 20_000 })
 
     // Create modal: private room requires a password of at least 4 characters.
-    await page.getByRole('button', { name: /Create a room/i }).first().click()
+    await page.getByRole('button', { name: /Open a Pub/i }).first().click()
     const modal = page.locator('.modal')
     await expect(modal).toBeVisible()
     await modal.locator('input[placeholder="Friday demo"]').fill('Validation room')
     await modal.locator('.mode-card', { hasText: 'Send only' }).click()
     await expect(modal.locator('.mode-card', { hasText: 'Send only' })).toHaveClass(/active/)
     await modal.locator('.switch').click()
-    await expect(modal.locator('input[placeholder="Room password"]')).toBeVisible()
-    await modal.getByRole('button', { name: /Create & publish/i }).click()
+    await expect(modal.locator('input[placeholder="Pub password"]')).toBeVisible()
+    await modal.getByRole('button', { name: /Open the Pub/i }).click()
     await expect(modal.locator('.banner-error')).toContainText('at least 4 characters')
     await expect(modal).toBeVisible()
     // Nothing was published.

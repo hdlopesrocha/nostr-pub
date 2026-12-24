@@ -198,7 +198,7 @@ describe('OfferFeed', () => {
     const privateOffer = privateGroup?.offers[0]
     expect(privateOffer?.offerId).toBe('room1-s3')
     expect(privateOffer?.isPrivate).toBe(true)
-    expect(privateOffer?.title).toBe('Private room')
+    expect(privateOffer?.title).toBe('Private Pub')
     expect(privateOffer?.mode).toBeNull()
     expect(privateOffer?.caps).toBeNull()
     expect(privateOffer?.hostName).toBeNull()

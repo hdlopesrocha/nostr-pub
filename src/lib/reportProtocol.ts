@@ -4,7 +4,7 @@
  * A report targets a store (address 30070:<seller>:<storeId>) or one product
  * inside that store (`product` tag). Reports are signed by the reporter's
  * identity, tagged with the app hashtag and include standard NIP-56 `p`/`e`/
- * `report` tags plus Nostr Hall's `category` tag:
+ * `report` tags plus Nostr Pub's `category` tag:
  *
  *   1984 report
  *     ["t", hashtag], ["t", "nostr-hall-report"]
@@ -115,7 +115,7 @@ export function buildMarketReportTemplate(
 
 export function parseMarketReportEvent(event: Event): MarketReportRecord {
   if (event.kind !== KINDS.REPORT) throw new ProtocolError('Not a report event')
-  if (!hasTag(event, 't', REPORT_MARKERS.REPORT)) throw new ProtocolError('Event is not marked as a Nostr Hall report')
+  if (!hasTag(event, 't', REPORT_MARKERS.REPORT)) throw new ProtocolError('Event is not marked as a Nostr Pub report')
   const reporterPubkey = event.pubkey
   if (!HEX64_RE.test(reporterPubkey)) throw new ProtocolError('Report author pubkey is invalid')
   const storePubkey = firstTag(event, 'p')

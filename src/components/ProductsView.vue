@@ -23,10 +23,17 @@ import BaseModal from './BaseModal.vue'
 import ReportModal from './ReportModal.vue'
 import { storeService, type StoreSummary } from '../lib/storeService'
 import { reportService } from '../lib/reportService'
-import { catalogCategories, type CatalogProduct } from '../lib/catalog'
-import type { StoreProduct } from '../lib/storeProtocol'
+import { catalogCategories, catalogCategoryFacets, type CatalogProduct } from '../lib/catalog'
+import {
+  isProductAvailable,
+  productCategoryIds,
+  productVersionOf,
+  type StoreProduct,
+} from '../lib/storeProtocol'
+import { cartService } from '../lib/cartService'
+import { categoryRegistry } from '../lib/categories'
 import { formatCoords, formatDistanceKm, loadUserLocation, normalizeGeoPoint, saveUserLocation, type GeoPoint } from '../lib/geo'
-import { CURRENCY_SYMBOLS, formatBtc, formatFiat, formatSats } from '../lib/fx'
+import { CURRENCY_SYMBOLS, formatBtc, formatFiat, formatSats, fiatToMinor, minorToFiat } from '../lib/fx'
 import { shortNpub } from '../lib/protocol'
 import { LS_KEYS, loadStoredName } from '../lib/nostr'
 import { describeError, toast } from '../lib/ui'
@@ -70,6 +77,31 @@ const products = computed(() =>
   }),
 )
 const totalCategories = computed(() => new Set(allProducts.value.map((entry) => entry.category)).size)
+const categoryFacets = computed(() => catalogCategoryFacets(allProducts.value))
+const topCategoryFacets = computed(() =>
+  categoryFacets.value.filter((facet) => facet.parentId === null && facet.count > 0),
+)
+const selectedTreeId = computed(() => {
+  const raw = category.value
+  if (!raw || raw === 'All') return ''
+  return (
+    categoryRegistry.resolve(raw)?.id ??
+    categoryRegistry.resolveAlias(raw) ??
+    ''
+  )
+})
+const subCategoryFacets = computed(() => {
+  const id = selectedTreeId.value
+  if (!id) return []
+  return categoryFacets.value.filter((facet) => facet.parentId === id)
+})
+
+function selectTreeCategory(id: string): void {
+  category.value = id
+}
+function selectLegacyCategory(label: string): void {
+  category.value = label
+}
 const hiddenProductsCount = computed(() => storeService.catalog().length - allProducts.value.length)
 const locatedStores = computed(
   () => visibleStores.value.filter((store) => !!storeService.payloadFor(store)?.location).length,
@@ -110,26 +142,94 @@ const detailImages = computed(() => {
   }
   return out
 })
-const detailOrder = computed(() => {
+const detailCartItem = computed(() => {
   const entry = detailEntry.value
   if (!entry) return null
-  return storeService.orderForProduct(entry.storePubkey, entry.storeId, entry.product.id) ?? null
+  return (
+    cartService.items.value.find(
+      (item) =>
+        item.storePubkey === entry.storePubkey &&
+        item.storeId === entry.storeId &&
+        item.productId === entry.product.id,
+    ) ?? null
+  )
 })
-const myDetailOrder = computed(() => (detailOrder.value?.isMine ? detailOrder.value : null))
-const otherDetailOrder = computed(() =>
-  detailOrder.value && !detailOrder.value.isMine ? detailOrder.value : null,
+const detailVariantId = ref('')
+const detailQuantity = ref(1)
+const detailVariant = computed(() => detailProduct.value?.variants?.find((v) => v.id === detailVariantId.value) ?? null)
+const detailBasePriceMinor = computed(() => (detailProduct.value ? fiatToMinor(detailProduct.value.price) : 0))
+const detailPriceMinor = computed(
+  () => detailBasePriceMinor.value + (detailVariant.value?.priceDeltaMinor ?? 0),
 )
+const detailPriceFiat = computed(() => minorToFiat(detailPriceMinor.value))
+const detailAvailable = computed(() => {
+  const product = detailProduct.value
+  if (!product) return false
+  return isProductAvailable(product, detailVariantId.value || undefined)
+})
 const addingToCart = ref(false)
+const addingCardKey = ref('')
 const detailError = ref('')
 
 function openDetails(entry: CatalogProduct): void {
   detailError.value = ''
   detailKey.value = entry.key
+  detailVariantId.value = entry.product.variants?.[0]?.id ?? ''
+  detailQuantity.value = 1
 }
 
 function closeDetails(): void {
   detailError.value = ''
   detailKey.value = ''
+}
+
+function cartQuantityForStoreProduct(storePubkey: string, storeId: string, productId: string): number {
+  return cartService.items.value
+    .filter(
+      (item) => item.storePubkey === storePubkey && item.storeId === storeId && item.productId === productId,
+    )
+    .reduce((sum, item) => sum + item.quantity, 0)
+}
+
+function addProductToCart(
+  store: StoreSummary,
+  product: StoreProduct,
+  options: { quantity?: number; variantId?: string } = {},
+): void {
+  const payload = storeService.payloadFor(store)
+  if (!payload) throw new Error('Unlock this private store before adding its products')
+  if (isProductAvailable(product, options.variantId) === false) throw new Error('This product is not available')
+  const productPayload = payload.products.find((p) => p.id === product.id) ?? product
+  cartService.addProduct({
+    storeAddress: store.address,
+    storeId: store.storeId,
+    storePubkey: store.pubkey,
+    storeName: payload.name || store.name,
+    storeNpub: store.npub,
+    product: productPayload,
+    quantity: options.quantity ?? 1,
+    ...(options.variantId ? { variantId: options.variantId } : {}),
+  })
+  toast(`Added “${product.name}” to your cart`, 'success')
+}
+
+function addCardToCart(entry: CatalogProduct): void {
+  if (entry.isMine || addingCardKey.value) return
+  const store = storeService.storeByAddress(entry.storeAddress)
+  if (!store) return
+  if (entry.product.variants?.length) {
+    openDetails(entry)
+    return
+  }
+  detailError.value = ''
+  addingCardKey.value = entry.key
+  try {
+    addProductToCart(store, entry.product)
+  } catch (err) {
+    toast(describeError(err), 'error')
+  } finally {
+    addingCardKey.value = ''
+  }
 }
 
 async function addDetailToCart(): Promise<void> {
@@ -140,9 +240,10 @@ async function addDetailToCart(): Promise<void> {
   detailError.value = ''
   addingToCart.value = true
   try {
-    const buyerName = loadStoredName(LS_KEYS.guestName, 'Guest') || 'Guest'
-    await storeService.lockProduct(store, product, buyerName)
-    toast(`Added “${product.name}” to your cart`, 'success')
+    addProductToCart(store, product, {
+      quantity: detailQuantity.value,
+      ...(detailVariantId.value ? { variantId: detailVariantId.value } : {}),
+    })
   } catch (err) {
     detailError.value = describeError(err)
     toast(describeError(err), 'error')
@@ -274,7 +375,7 @@ onBeforeUnmount(() => {
   <div class="products-view">
     <section class="catalog-hero container">
       <div class="hero-copy">
-        <span class="eyebrow"><Package :size="13" /> Nostr Hall product catalog</span>
+        <span class="eyebrow"><Package :size="13" /> Nostr Pub product catalog</span>
         <h1 class="hero-title">Every product.<br /><span class="grad-text">All Nostr stores.</span></h1>
         <p class="page-lead">
           Search products across every public store (and the private stores you have unlocked), filter by category,
@@ -415,10 +516,50 @@ onBeforeUnmount(() => {
             :class="{ active: category.toLowerCase() === entry.category.toLowerCase() }"
             data-testid="category-chip"
             :data-category="entry.category"
-            @click="category = entry.category"
+            @click="selectLegacyCategory(entry.category)"
           >
             {{ entry.category }} <span class="chip-count">{{ entry.count }}</span>
           </button>
+        </div>
+        <div class="category-tree" role="navigation" aria-label="Browse category hierarchy">
+          <span class="category-tree-label">Browse categories:</span>
+          <div class="category-tree-row">
+            <button
+              type="button"
+              class="category-tree-btn"
+              :class="{ active: !selectedTreeId }"
+              data-testid="category-nav-all"
+              @click="selectTreeCategory('All')"
+            >
+              All
+            </button>
+            <button
+              v-for="facet in topCategoryFacets"
+              :key="facet.id"
+              type="button"
+              class="category-tree-btn"
+              :class="{ active: selectedTreeId === facet.id || selectedTreeId.startsWith(`${facet.id}.`) }"
+              :data-category-id="facet.id"
+              data-testid="category-nav-item"
+              @click="selectTreeCategory(facet.id)"
+            >
+              {{ facet.name }} <span class="chip-count">{{ facet.count }}</span>
+            </button>
+          </div>
+          <div v-if="subCategoryFacets.length" class="category-tree-row sub">
+            <button
+              v-for="facet in subCategoryFacets"
+              :key="facet.id"
+              type="button"
+              class="category-tree-btn sub-btn"
+              :class="{ active: selectedTreeId === facet.id }"
+              :data-category-id="facet.id"
+              data-testid="subcategory-nav-item"
+              @click="selectTreeCategory(facet.id)"
+            >
+              {{ facet.name }} <span class="chip-count">{{ facet.count }}</span>
+            </button>
+          </div>
         </div>
       </div>
 
@@ -486,7 +627,8 @@ onBeforeUnmount(() => {
             <img v-if="entry.image" :src="entry.image" :alt="entry.product.name" loading="lazy" />
             <div v-else class="media-placeholder"><Image :size="30" /></div>
             <span class="category-badge badge"><Tag :size="11" /> {{ entry.category }}</span>
-            <span v-if="entry.distanceKm !== null" class="distance-badge badge badge-cyan">
+            <span v-if="!isProductAvailable(entry.product)" class="distance-badge badge badge-red">Out of stock</span>
+            <span v-else-if="entry.distanceKm !== null" class="distance-badge badge badge-cyan">
               <Navigation :size="11" /> {{ distanceLabel(entry.distanceKm) }}
             </span>
           </div>
@@ -494,6 +636,11 @@ onBeforeUnmount(() => {
           <div class="product-body">
             <div class="product-top">
               <h3 class="product-name">{{ entry.product.name }}</h3>
+              <div class="product-top-badges">
+                <span class="badge">v{{ productVersionOf(entry.product) }}</span>
+                <span v-if="entry.product.availability === 'made_to_order'" class="badge badge-amber">Made to order</span>
+                <span v-if="entry.product.availability === 'preorder'" class="badge badge-cyan">Pre-order</span>
+              </div>
             </div>
             <p v-if="entry.product.description" class="product-desc">{{ entry.product.description }}</p>
 
@@ -545,6 +692,23 @@ onBeforeUnmount(() => {
                 >
                   <Info :size="14" /> More details
                 </button>
+                <template v-if="!entry.isMine">
+                  <span v-if="cartQuantityForStoreProduct(entry.storePubkey, entry.storeId, entry.product.id) > 0" class="badge badge-amber" data-testid="product-in-cart-badge">
+                    <ShoppingCart :size="12" /> In your cart · {{ cartQuantityForStoreProduct(entry.storePubkey, entry.storeId, entry.product.id) }}
+                  </span>
+                  <button
+                    type="button"
+                    class="btn btn-primary btn-sm catalog-add-to-cart-btn"
+                    data-testid="product-card-add-to-cart"
+                    :disabled="addingCardKey === entry.key || !isProductAvailable(entry.product)"
+                    @click="addCardToCart(entry)"
+                  >
+                    <LoaderCircle v-if="addingCardKey === entry.key" :size="14" class="spin" />
+                    <ShoppingCart v-else :size="14" />
+                    {{ entry.product.variants?.length ? 'Choose options' : isProductAvailable(entry.product) ? 'Add to cart' : 'Unavailable' }}
+                  </button>
+                  <a v-if="cartQuantityForStoreProduct(entry.storePubkey, entry.storeId, entry.product.id) > 0" class="btn btn-outline btn-sm" href="#/cart">View cart</a>
+                </template>
               </div>
             </div>
           </div>
@@ -582,6 +746,28 @@ onBeforeUnmount(() => {
           <span v-if="detailEntry.isMine" class="badge badge-violet">
             <UserRound :size="12" /> Your product
           </span>
+          <span class="badge">v{{ productVersionOf(detailProduct) }}</span>
+          <span v-if="!detailAvailable" class="badge badge-red">Unavailable</span>
+          <span v-else-if="detailProduct.availability === 'made_to_order'" class="badge badge-amber">Made to order</span>
+        </div>
+
+        <div class="detail-category-ids">
+          <span class="field-label">Categories</span>
+          <span v-for="cid in productCategoryIds(detailProduct)" :key="cid" class="badge">
+            {{ categoryRegistry.displayName(cid) }} <code class="mono">{{ cid }}</code>
+          </span>
+        </div>
+
+        <div v-if="detailProduct.variants?.length" class="detail-variants">
+          <label class="field">
+            <span class="field-label">Variant</span>
+            <select v-model="detailVariantId" class="input" data-testid="product-variant-select">
+              <option value="">Base product</option>
+              <option v-for="variant in detailProduct.variants" :key="variant.id" :value="variant.id">
+                {{ variant.name }}{{ variant.priceDeltaMinor ? ` (${variant.priceDeltaMinor > 0 ? '+' : ''}${(variant.priceDeltaMinor / 100).toFixed(2)} ${detailProduct.currency})` : '' }}
+              </option>
+            </select>
+          </label>
         </div>
 
         <div class="detail-description-block">
@@ -593,15 +779,23 @@ onBeforeUnmount(() => {
         <div class="detail-price">
           <div>
             <span class="field-label">Price</span>
-            <strong class="price-fiat">{{ formatFiat(detailProduct.price, detailProduct.currency) }}</strong>
+            <strong class="price-fiat">{{ formatFiat(detailPriceFiat, detailProduct.currency) }}</strong>
           </div>
           <div class="detail-price-mono">
-            <span class="price-btc mono">≈ {{ formatBtc(detailProduct.price, detailProduct.currency) }}</span>
-            <span class="price-sats mono">{{ formatSats(detailProduct.price, detailProduct.currency) }}</span>
+            <span class="price-btc mono">≈ {{ formatBtc(detailPriceFiat, detailProduct.currency) }}</span>
+            <span class="price-sats mono">{{ formatSats(detailPriceFiat, detailProduct.currency) }}</span>
             <span class="currency-chip badge">
               {{ detailProduct.currency }} {{ CURRENCY_SYMBOLS[detailProduct.currency] }}
             </span>
           </div>
+        </div>
+        <div class="detail-purchase-row">
+          <label class="field detail-qty-field">
+            <span class="field-label">Quantity</span>
+            <input v-model.number="detailQuantity" class="input qty-input" type="number" min="1" :max="detailProduct.stock ?? 999" step="1" data-testid="product-detail-quantity" />
+          </label>
+          <span v-if="detailProduct.stock !== undefined" class="muted small">Stock: {{ detailProduct.stock }}</span>
+          <span v-else class="muted small">Availability: {{ detailProduct.availability ?? 'in_stock' }}</span>
         </div>
 
         <div class="detail-store">
@@ -649,30 +843,25 @@ onBeforeUnmount(() => {
             <Store :size="15" /> Open your store
           </button>
         </template>
-        <template v-else-if="myDetailOrder">
-          <span class="badge badge-green">
-            <ShoppingCart :size="12" />
-            {{ myDetailOrder.status === 'paid' ? 'Paid' : 'In your cart' }}
+        <template v-else>
+          <span v-if="detailCartItem" class="badge badge-amber">
+            <ShoppingCart :size="12" /> In your cart · {{ detailCartItem.quantity }}
           </span>
-          <a class="btn btn-primary" href="#/cart" @click="closeDetails">
+          <a v-if="detailCartItem" class="btn btn-outline" href="#/cart" @click="closeDetails">
             <ShoppingCart :size="15" /> View cart
           </a>
+          <button
+            type="button"
+            class="btn btn-primary add-to-cart-btn"
+            data-testid="product-detail-add-to-cart"
+            :disabled="addingToCart || !detailAvailable || !Number.isInteger(detailQuantity) || detailQuantity < 1"
+            @click="addDetailToCart"
+          >
+            <LoaderCircle v-if="addingToCart" :size="15" class="spin" />
+            <ShoppingCart v-else :size="15" />
+            {{ addingToCart ? 'Adding…' : detailCartItem ? 'Add more to cart' : 'Add to cart' }}
+          </button>
         </template>
-        <template v-else-if="otherDetailOrder">
-          <span class="badge badge-amber">Currently reserved by another buyer</span>
-        </template>
-        <button
-          v-else
-          type="button"
-          class="btn btn-primary add-to-cart-btn"
-          data-testid="product-detail-add-to-cart"
-          :disabled="addingToCart"
-          @click="addDetailToCart"
-        >
-          <LoaderCircle v-if="addingToCart" :size="15" class="spin" />
-          <ShoppingCart v-else :size="15" />
-          {{ addingToCart ? 'Adding…' : 'Add to cart' }}
-        </button>
       </template>
     </BaseModal>
 
@@ -836,9 +1025,9 @@ onBeforeUnmount(() => {
   background: rgba(255, 255, 255, 0.05);
 }
 .sort-btn.active {
-  background: rgba(139, 124, 255, 0.2);
-  color: #ebe7ff;
-  box-shadow: inset 0 0 0 1px rgba(139, 124, 255, 0.34);
+  background: rgba(212, 164, 95, 0.2);
+  color: #f6ead8;
+  box-shadow: inset 0 0 0 1px rgba(212, 164, 95, 0.34);
 }
 .near-box {
   display: flex;
@@ -858,8 +1047,8 @@ onBeforeUnmount(() => {
   gap: 7px;
   padding: 8px 11px;
   border-radius: 10px;
-  border: 1px solid rgba(34, 211, 238, 0.22);
-  background: rgba(34, 211, 238, 0.06);
+  border: 1px solid rgba(127, 168, 160, 0.22);
+  background: rgba(127, 168, 160, 0.06);
   color: var(--text-soft);
   font-size: 12px;
   line-height: 1.45;
@@ -870,8 +1059,8 @@ onBeforeUnmount(() => {
   color: var(--accent-2);
 }
 .near-warn {
-  border-color: rgba(251, 191, 36, 0.25);
-  background: rgba(251, 191, 36, 0.07);
+  border-color: rgba(224, 179, 109, 0.25);
+  background: rgba(224, 179, 109, 0.07);
 }
 .near-warn svg {
   color: var(--amber);
@@ -903,9 +1092,9 @@ onBeforeUnmount(() => {
   border-color: var(--border-strong);
 }
 .category-chip.active {
-  background: rgba(139, 124, 255, 0.18);
-  border-color: rgba(139, 124, 255, 0.42);
-  color: #ebe7ff;
+  background: rgba(212, 164, 95, 0.18);
+  border-color: rgba(212, 164, 95, 0.42);
+  color: #f6ead8;
 }
 .chip-count {
   display: inline-flex;
@@ -973,7 +1162,7 @@ onBeforeUnmount(() => {
 }
 .product-card:hover {
   transform: translateY(-2px);
-  border-color: rgba(139, 124, 255, 0.4);
+  border-color: rgba(212, 164, 95, 0.4);
 }
 .product-media {
   position: relative;
@@ -1000,16 +1189,16 @@ onBeforeUnmount(() => {
   position: absolute;
   top: 10px;
   left: 10px;
-  background: rgba(6, 10, 19, 0.78);
+  background: rgba(23, 18, 15, 0.78);
   backdrop-filter: blur(8px);
   color: #e6e2ff;
-  border-color: rgba(139, 124, 255, 0.35);
+  border-color: rgba(212, 164, 95, 0.35);
 }
 .distance-badge {
   position: absolute;
   right: 10px;
   bottom: 10px;
-  background: rgba(6, 10, 19, 0.8);
+  background: rgba(23, 18, 15, 0.8);
 }
 .product-body {
   display: flex;
@@ -1100,7 +1289,7 @@ onBeforeUnmount(() => {
 .price-btc {
   font-size: 12px;
   font-weight: 600;
-  color: #fcd34d;
+  color: #e6bc7f;
 }
 .price-sats {
   font-size: 10.5px;
@@ -1237,8 +1426,8 @@ onBeforeUnmount(() => {
   width: 36px;
   height: 36px;
   border-radius: 11px;
-  background: rgba(139, 124, 255, 0.16);
-  color: #cfc8ff;
+  background: rgba(212, 164, 95, 0.16);
+  color: #f4e2c2;
   flex: none;
 }
 .detail-store-info > div {
@@ -1290,8 +1479,8 @@ onBeforeUnmount(() => {
   width: 58px;
   height: 58px;
   border-radius: 18px;
-  background: rgba(139, 124, 255, 0.14);
-  color: #cfc8ff;
+  background: rgba(212, 164, 95, 0.14);
+  color: #f4e2c2;
 }
 .empty-card p {
   max-width: 520px;
@@ -1314,7 +1503,7 @@ onBeforeUnmount(() => {
 }
 .sk {
   border-radius: 8px;
-  background: linear-gradient(90deg, rgba(148, 163, 184, 0.08), rgba(148, 163, 184, 0.16), rgba(148, 163, 184, 0.08));
+  background: linear-gradient(90deg, rgba(235, 213, 186, 0.08), rgba(235, 213, 186, 0.16), rgba(235, 213, 186, 0.08));
   background-size: 200% 100%;
   animation: shimmer 1.4s infinite;
 }

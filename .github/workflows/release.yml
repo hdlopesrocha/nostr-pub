@@ -135,9 +135,9 @@ jobs:
             gh release upload "$TAG" release-assets/* --clobber
           else
             if [ -f "docs/releases/${TAG}.md" ]; then
-              gh release create "$TAG" release-assets/* --title "Nostr Hall $TAG" --notes-file "docs/releases/${TAG}.md"
+              gh release create "$TAG" release-assets/* --title "Nostr Pub $TAG" --notes-file "docs/releases/${TAG}.md"
             else
-              gh release create "$TAG" release-assets/* --title "Nostr Hall $TAG" --generate-notes
+              gh release create "$TAG" release-assets/* --title "Nostr Pub $TAG" --generate-notes
             fi
           fi
           gh release view "$TAG" --json url,assets --jq '{url: .url, assets: [.assets[].name]}'
@@ -167,4 +167,4 @@ jobs:
           force_orphan: true
           user_name: github-actions[bot]
           user_email: 41898282+github-actions[bot]@users.noreply.github.com
-          commit_message: 'Deploy Nostr Hall ${{ steps.version.outputs.tag }} web app'
+          commit_message: 'Deploy Nostr Pub ${{ steps.version.outputs.tag }} web app'

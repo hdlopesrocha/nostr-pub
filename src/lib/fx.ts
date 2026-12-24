@@ -101,6 +101,44 @@ export function satsAmount(amount: number, currency: FiatCurrency): number {
   return Math.round(btcAmount(amount, currency) * 1e8)
 }
 
+/** Safe integer minor units (cents) for fiat amounts. Avoid float arithmetic for totals. */
+export function fiatToMinor(amount: number): number {
+  if (!Number.isFinite(amount)) return 0
+  return Math.round(amount * 100)
+}
+
+export function minorToFiat(minor: number): number {
+  return Math.round(minor) / 100
+}
+
+/**
+ * Convert integer minor units (cents) to integer satoshis using integer math
+ * on the rate rational. Rates are stored as fiat-per-BTC numbers; we scale
+ * both sides to safe integers before dividing (BigInt prevents precision loss).
+ */
+export function satsFromMinor(minor: number, currency: FiatCurrency): number {
+  const rate = fx.rates[currency] || FALLBACK_RATES[currency]
+  if (!Number.isFinite(rate) || rate <= 0 || !Number.isFinite(minor)) return 0
+  const minorInt = BigInt(Math.max(0, Math.round(minor)))
+  // Convert rate to micro-fiat per BTC so 92,000.123456 is exact to 6 decimals.
+  // sats = (minor / 100) / rate * 1e8 = minor * 1e6 / rate
+  const rateMicro = BigInt(Math.max(1, Math.round(rate * 1_000_000)))
+  const sats = (minorInt * 1_000_000n * 1_000_000n) / rateMicro
+  const result = Number(sats)
+  return Number.isSafeInteger(result) && result > 0 ? result : 0
+}
+
+export function formatMinor(minor: number, currency: FiatCurrency): string {
+  return formatFiat(minorToFiat(minor), currency)
+}
+
+export function formatBtcFromSats(sats: number): string {
+  const n = Math.max(0, Math.round(Number.isFinite(sats) ? sats : 0))
+  const whole = Math.floor(n / 1e8)
+  const frac = String(n % 1e8).padStart(8, '0').replace(/0+$/, '')
+  return `${whole}${frac ? `.${frac}` : ''} BTC`
+}
+
 export function formatSats(amount: number, currency: FiatCurrency): string {
   return `${satsAmount(amount, currency).toLocaleString('en-US')} sats`
 }

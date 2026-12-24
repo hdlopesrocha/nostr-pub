@@ -57,7 +57,7 @@ final class CallAlerts {
             if (manager == null || manager.getNotificationChannel(CHANNEL_ID) != null) return;
             NotificationChannel channel = new NotificationChannel(
                     CHANNEL_ID, "Incoming calls", NotificationManager.IMPORTANCE_HIGH);
-            channel.setDescription("Incoming Nostr Hall calls with Accept and Decline actions");
+            channel.setDescription("Incoming Nostr Pub calls with Accept and Decline actions");
             channel.setSound(null, null);
             channel.enableVibration(false);
             channel.setLockscreenVisibility(Notification.VISIBILITY_PUBLIC);
@@ -172,7 +172,7 @@ final class CallAlerts {
             notification = new Notification.Builder(app, CHANNEL_ID)
                     .setSmallIcon(R.drawable.ic_call_notification)
                     .setContentTitle("Incoming " + activeMedia + " call")
-                    .setContentText(activeCaller + " is calling on Nostr Hall")
+                    .setContentText(activeCaller + " is calling on Nostr Pub")
                     .setCategory(Notification.CATEGORY_CALL)
                     .setVisibility(Notification.VISIBILITY_PUBLIC)
                     .setPriority(Notification.PRIORITY_MAX)

@@ -6,7 +6,7 @@ declare module '*.vue' {
   export default component
 }
 
-/** Native bridge exposed by the bundled Nostr Hall Android WebView shell. */
+/** Native bridge exposed by the bundled Nostr Pub Android WebView shell. */
 interface NostrHallAndroidBridge {
   beginDownload(filename: string, mime: string): boolean
   appendDownloadChunk(base64: string): boolean
@@ -27,4 +27,20 @@ interface Window {
   __nostrHallNativeCallAction?: (action: 'accept' | 'decline', callId?: string) => boolean
   /** Set by the lightweight `?callListener=1` headless background listener mode. */
   __nostrHallBackgroundListener?: boolean
+}
+
+
+declare module 'qrcode' {
+  const QRCode: {
+    toCanvas(
+      canvas: HTMLCanvasElement,
+      text: string,
+      options?: {
+        width?: number
+        margin?: number
+        color?: { dark?: string; light?: string }
+      },
+    ): Promise<void>
+  }
+  export default QRCode
 }

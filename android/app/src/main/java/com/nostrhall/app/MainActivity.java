@@ -74,7 +74,7 @@ import java.util.Locale;
 import java.util.Map;
 
 /**
- * Nostr Hall — full Android app.
+ * Nostr Pub — full Android app.
  *
  * The complete web app (P2P WebRTC rooms, calls, stores, product catalog, OSM maps,
  * Messenger with live location, self-custodial escrow) is bundled in assets/www and
@@ -261,7 +261,7 @@ public class MainActivity extends Activity {
             s.setUserAgentString(ua + " NostrHallAndroid/1.0");
         }
 
-        webView.setBackgroundColor(Color.parseColor("#060A13"));
+        webView.setBackgroundColor(Color.parseColor("#0A0714"));
         webView.setOverScrollMode(View.OVER_SCROLL_NEVER);
         webView.setVerticalScrollBarEnabled(false);
         webView.setHorizontalScrollBarEnabled(false);
@@ -273,7 +273,7 @@ public class MainActivity extends Activity {
 
     private View buildLoadingView() {
         FrameLayout overlay = new FrameLayout(this);
-        overlay.setBackgroundColor(Color.parseColor("#060A13"));
+        overlay.setBackgroundColor(Color.parseColor("#0A0714"));
 
         LinearLayout box = new LinearLayout(this);
         box.setOrientation(LinearLayout.VERTICAL);
@@ -281,13 +281,13 @@ public class MainActivity extends Activity {
 
         ImageView mark = new ImageView(this);
         mark.setImageResource(R.drawable.ic_nostr_hall);
-        mark.setContentDescription("Nostr Hall emblem");
+        mark.setContentDescription("Nostr Pub emblem");
         mark.setScaleType(ImageView.ScaleType.FIT_CENTER);
         LinearLayout.LayoutParams markLp = new LinearLayout.LayoutParams(dp(84), dp(84));
         box.addView(mark, markLp);
 
         TextView title = new TextView(this);
-        title.setText("Nostr Hall");
+        title.setText("Nostr Pub");
         title.setTextColor(Color.parseColor("#F1EFFF"));
         title.setTextSize(TypedValue.COMPLEX_UNIT_SP, 26);
         title.setTypeface(Typeface.create("sans-serif", Typeface.BOLD));
@@ -298,8 +298,8 @@ public class MainActivity extends Activity {
         box.addView(title, titleLp);
 
         TextView sub = new TextView(this);
-        sub.setText("P2P  ·  STORES  ·  MESSENGER");
-        sub.setTextColor(Color.parseColor("#22D3EE"));
+        sub.setText("MEET  ·  HANG OUT  ·  TALK");
+        sub.setTextColor(Color.parseColor("#FBBF24"));
         sub.setTextSize(TypedValue.COMPLEX_UNIT_SP, 10);
         sub.setLetterSpacing(0.18f);
         sub.setTypeface(Typeface.MONOSPACE);
@@ -605,7 +605,7 @@ public class MainActivity extends Activity {
         if ("https".equals(scheme) && APP_HOST.equals(uri.getHost())) {
             String path = uri.getPath();
             if (path != null && path.toLowerCase(Locale.ROOT).endsWith(".apk")) {
-                Toast.makeText(this, "You are already using the Nostr Hall Android app", Toast.LENGTH_SHORT).show();
+                Toast.makeText(this, "You are already using the Nostr Pub Android app", Toast.LENGTH_SHORT).show();
                 return true;
             }
             return false;
@@ -782,7 +782,7 @@ public class MainActivity extends Activity {
                     String filename = URLUtil.guessFileName(url, contentDisposition, mimetype);
                     DownloadManager.Request request = new DownloadManager.Request(uri);
                     request.setTitle(filename);
-                    request.setDescription("Downloading with Nostr Hall");
+                    request.setDescription("Downloading with Nostr Pub");
                     request.setNotificationVisibility(DownloadManager.Request.VISIBILITY_VISIBLE_NOTIFY_COMPLETED);
                     request.setDestinationInExternalPublicDir(Environment.DIRECTORY_DOWNLOADS, filename);
                     DownloadManager manager = (DownloadManager) getSystemService(DOWNLOAD_SERVICE);

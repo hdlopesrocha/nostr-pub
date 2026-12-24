@@ -334,7 +334,7 @@ function confirmMove(): void {
         </template>
         <template v-else-if="!hasHostNodes">
           <FolderOpen :size="22" />
-          <span>The host hasn’t shared any files yet. Shared items will appear here.</span>
+          <span>The Pub Host hasn’t shared any files yet. Shared items will appear here.</span>
         </template>
         <template v-else>
           <FolderOpen :size="22" />
@@ -415,7 +415,7 @@ function confirmMove(): void {
                 type="button"
                 class="btn btn-soft btn-sm fx-download-btn"
                 :disabled="disabled || downloadsBusy"
-                :title="downloadsBusy ? 'Finish or cancel the current download first' : `Request ${node.name} from the host`"
+                :title="downloadsBusy ? 'Finish or cancel the current download first' : `Request ${node.name} from the Pub Host`"
                 :aria-label="'Download ' + node.name"
                 @click="emit('download', node.id)"
               >
@@ -572,7 +572,7 @@ function confirmMove(): void {
   padding: 5px 6px;
   border-radius: 10px;
   border: 1px solid var(--border);
-  background: rgba(6, 10, 19, 0.5);
+  background: rgba(23, 18, 15, 0.5);
   font-size: 12px;
 }
 .fx-crumb {
@@ -600,8 +600,8 @@ function confirmMove(): void {
   color: var(--text);
 }
 .fx-crumb.current {
-  color: #ebe7ff;
-  background: rgba(139, 124, 255, 0.15);
+  color: #f6ead8;
+  background: rgba(212, 164, 95, 0.15);
 }
 .fx-crumb-sep {
   color: var(--faint);
@@ -646,7 +646,7 @@ function confirmMove(): void {
 }
 .fx-item:hover {
   background: rgba(255, 255, 255, 0.05);
-  border-color: rgba(148, 163, 184, 0.28);
+  border-color: rgba(235, 213, 186, 0.28);
 }
 .fx-item.is-hidden-node {
   opacity: 0.62;
@@ -679,7 +679,7 @@ function confirmMove(): void {
   color: #fff;
 }
 .fx-main:focus-visible {
-  outline: 2px solid rgba(139, 124, 255, 0.8);
+  outline: 2px solid rgba(212, 164, 95, 0.8);
   outline-offset: 1px;
 }
 .fx-icon {
@@ -690,7 +690,7 @@ function confirmMove(): void {
   width: 32px;
   height: 32px;
   border-radius: 9px;
-  background: rgba(148, 163, 184, 0.1);
+  background: rgba(235, 213, 186, 0.1);
   color: var(--text-soft);
 }
 .fx--compact .fx-icon {
@@ -699,12 +699,12 @@ function confirmMove(): void {
   border-radius: 8px;
 }
 .fx-icon.folder {
-  background: rgba(251, 191, 36, 0.13);
-  color: #fcd34d;
+  background: rgba(224, 179, 109, 0.13);
+  color: #e6bc7f;
 }
 .fx-icon.file {
-  background: rgba(34, 211, 238, 0.1);
-  color: #a5f3fc;
+  background: rgba(127, 168, 160, 0.1);
+  color: #d6e6e2;
 }
 .fx-info {
   display: flex;
@@ -743,19 +743,19 @@ function confirmMove(): void {
   font-weight: 700;
   letter-spacing: 0.04em;
   text-transform: uppercase;
-  background: rgba(148, 163, 184, 0.12);
+  background: rgba(235, 213, 186, 0.12);
   color: var(--muted);
-  border: 1px solid rgba(148, 163, 184, 0.16);
+  border: 1px solid rgba(235, 213, 186, 0.16);
 }
 .fx-state.on {
-  background: rgba(52, 211, 153, 0.13);
-  color: #86efac;
-  border-color: rgba(52, 211, 153, 0.3);
+  background: rgba(143, 184, 138, 0.13);
+  color: #a9c9a4;
+  border-color: rgba(143, 184, 138, 0.3);
 }
 .fx-state.partial {
-  background: rgba(251, 191, 36, 0.12);
-  color: #fcd34d;
-  border-color: rgba(251, 191, 36, 0.3);
+  background: rgba(224, 179, 109, 0.12);
+  color: #e6bc7f;
+  border-color: rgba(224, 179, 109, 0.3);
 }
 .fx-edit {
   display: flex;
@@ -787,11 +787,11 @@ function confirmMove(): void {
   background: rgba(255, 255, 255, 0.09);
 }
 .fx-share-btn.on {
-  color: #86efac;
+  color: #a9c9a4;
 }
 .fx-actions .fx-danger:hover {
-  color: #fecdd3;
-  background: rgba(251, 113, 133, 0.16);
+  color: #f0c6bf;
+  background: rgba(217, 122, 108, 0.16);
 }
 .fx-download-btn {
   height: 28px;
@@ -808,9 +808,9 @@ function confirmMove(): void {
   margin: 0 6px 6px;
   padding: 7px 9px;
   border-radius: 9px;
-  background: rgba(251, 113, 133, 0.09);
-  border: 1px solid rgba(251, 113, 133, 0.28);
-  color: #fecdd3;
+  background: rgba(217, 122, 108, 0.09);
+  border: 1px solid rgba(217, 122, 108, 0.28);
+  color: #f0c6bf;
   font-size: 12px;
 }
 .fx-confirm-actions {
@@ -826,7 +826,7 @@ function confirmMove(): void {
 .fx-bar {
   height: 6px;
   border-radius: 99px;
-  background: rgba(148, 163, 184, 0.16);
+  background: rgba(235, 213, 186, 0.16);
   overflow: hidden;
 }
 .fx-bar i {
@@ -842,8 +842,8 @@ function confirmMove(): void {
   gap: 6px;
   padding: 9px 10px;
   border-radius: 11px;
-  border: 1px solid rgba(139, 124, 255, 0.32);
-  background: rgba(139, 124, 255, 0.09);
+  border: 1px solid rgba(212, 164, 95, 0.32);
+  background: rgba(212, 164, 95, 0.09);
 }
 .fx-progress-top {
   display: flex;
@@ -891,8 +891,8 @@ function confirmMove(): void {
   gap: 7px;
   padding: 9px 10px;
   border-radius: 11px;
-  border: 1px solid rgba(52, 211, 153, 0.26);
-  background: rgba(52, 211, 153, 0.06);
+  border: 1px solid rgba(143, 184, 138, 0.26);
+  background: rgba(143, 184, 138, 0.06);
 }
 .fx-transfer {
   display: flex;
@@ -931,7 +931,7 @@ function confirmMove(): void {
   align-items: center;
   justify-content: center;
   padding: 16px;
-  background: rgba(3, 6, 13, 0.7);
+  background: rgba(10, 7, 5, 0.7);
   backdrop-filter: blur(6px);
 }
 .fx-dialog {
@@ -941,8 +941,8 @@ function confirmMove(): void {
   gap: 14px;
   padding: 20px;
   border-radius: 18px;
-  border: 1px solid rgba(148, 163, 184, 0.24);
-  background: linear-gradient(180deg, #101a2e 0%, #0b1322 100%);
+  border: 1px solid rgba(235, 213, 186, 0.24);
+  background: linear-gradient(180deg, #241b15 0%, #1a1410 100%);
   box-shadow: var(--shadow-lg);
 }
 .fx-dialog-title {

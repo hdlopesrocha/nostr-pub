@@ -165,7 +165,7 @@ describe('room invitations inside DMs', () => {
     expect(() => normalizeRoomInvite({ ...base, password: 'short' })).toThrow(ProtocolError)
     expect(() => normalizeRoomInvite({ ...base, v: 2 })).toThrow(ProtocolError)
     expect(normalizeRoomInvite({ ...base, title: '  ', hostName: '' })).toMatchObject({
-      title: 'Private room',
+      title: 'Private Pub',
       hostName: 'Host',
     })
   })

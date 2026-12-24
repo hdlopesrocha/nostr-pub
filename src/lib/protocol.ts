@@ -15,7 +15,7 @@
  * Private rooms encrypt the event `content` (AES-256-GCM, password-derived key)
  * and tag the event with "webrtc-private". No room metadata leaks for private offers.
  */
-import type { Event, EventTemplate } from 'nostr-tools'
+import { getEventHash, verifyEvent, type Event, type EventTemplate } from 'nostr-tools'
 import { decryptJSON, encryptJSON, isEnvelopeString } from './crypto'
 import { isRoomMode, isSlotName, type Caps, type RoomMode, type SlotName } from './types'
 
@@ -33,15 +33,47 @@ export const KINDS = {
   STORE: 30070,
   STORE_IMAGE: 30071,
   STORE_ORDER: 30072,
+  /** NIP-01 text note: social posts, replies, discussion/radio announcements */
+  NOTE: 1,
+  /** Nostr marketplace (see storeProtocol.ts) */
   /** NIP-02 replaceable contact list (messenger contacts) */
   CONTACTS: 3,
   /** NIP-04 encrypted direct message */
   DM: 4,
-  /** Self-custodial 2-of-2 Bitcoin escrow (see escrowProtocol.ts) */
+  /** Social media chunks (images / music), parameterized replaceable d = mediaId-part-N */
+  SOCIAL_MEDIA: 30077,
+  /** Self-custodial 2-of-3 Bitcoin escrow (see escrowProtocol.ts; legacy 2-of-2 v1 also read) */
   ESCROW_CONTRACT: 30073,
   ESCROW_ACTION: 1074,
+  /** Hierarchical product category definitions (parameterized replaceable, d = categoryId) */
+  CATEGORY: 30074,
+  /** Independent arbitrator profile / fee schedule (parameterized replaceable, d = arbitrator pubkey) */
+  ARBITRATOR: 30075,
+  /** Arbitrator reputation reviews (regular immutable event) */
+  ARBITRATOR_REVIEW: 30076,
+  /** NIP-78 application data (self-encrypted cart sync) */
+  APP_DATA: 30078,
+  /** Live audio conversation metadata (parameterized replaceable, d = conversationId) */
+  AUDIO_ROOM: 30079,
+  /** Signed audio conversation control events (speak requests, grants, revocations, moderation) */
+  AUDIO_CONTROL: 1075,
+  /** Ephemeral audio conversation presence + lightweight relay metrics (no live audio) */
+  AUDIO_PRESENCE: 20070,
+  /** Post-linked Bitcoin donation request/config records (parameterized replaceable, d = donationId) */
+  DONATION: 30080,
   /** NIP-56 marketplace reports for spam / unavailable products / stale sellers */
   REPORT: 1984,
+  /** Nostr Dating (privacy-first platform): discoverable encrypted card, owner-private state, encrypted blobs,
+   * reports/appeals/governance/moderation audit/evidence. */
+  DATING_PROFILE: 30090,
+  DATING_PRIVATE: 30091,
+  DATING_PHOTO_CHUNK: 30092,
+  DATING_REPORT: 30094,
+  DATING_GOVERNANCE: 30095,
+  DATING_MODERATION_NOTE: 30097,
+  DATING_EVIDENCE_CHUNK: 30098,
+  DATING_APPEAL: 30099,
+  DATING_MODERATION_ACTION: 1076,
 } as const
 
 export const MARKERS = {
@@ -144,6 +176,22 @@ export type AnyPayload = OfferPayload | AnswerPayload | SignalPayload
 
 export function nowSec(): number {
   return Math.floor(Date.now() / 1000)
+}
+
+/**
+ * Full Nostr event validation: verify the event id is exactly the hash of the
+ * serialized event fields AND the secp256k1 signature commits to that id.
+ * (nostr-tools verifyEvent alone does not re-hash the event fields.)
+ */
+export function verifySignedEvent(event: Event): boolean {
+  try {
+    if (!event || typeof event !== 'object') return false
+    if (typeof event.id !== 'string' || !/^[0-9a-f]{64}$/i.test(event.id)) return false
+    if (getEventHash(event).toLowerCase() !== event.id.toLowerCase()) return false
+    return verifyEvent(event)
+  } catch {
+    return false
+  }
 }
 
 /** Normalize a hashtag: strip leading '#', lowercase, keep [a-z0-9_-]. */

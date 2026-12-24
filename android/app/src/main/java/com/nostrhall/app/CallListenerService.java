@@ -88,7 +88,7 @@ public class CallListenerService extends Service {
             if (manager == null || manager.getNotificationChannel(SERVICE_CHANNEL_ID) != null) return;
             NotificationChannel channel = new NotificationChannel(
                     SERVICE_CHANNEL_ID, "Call listener", NotificationManager.IMPORTANCE_LOW);
-            channel.setDescription("Keeps Nostr Hall listening for incoming calls in the background");
+            channel.setDescription("Keeps Nostr Pub listening for incoming calls in the background");
             channel.setSound(null, null);
             channel.enableVibration(false);
             channel.setShowBadge(false);
@@ -107,7 +107,7 @@ public class CallListenerService extends Service {
         try {
             notification = new Notification.Builder(this, SERVICE_CHANNEL_ID)
                     .setSmallIcon(R.drawable.ic_call_notification)
-                    .setContentTitle("Nostr Hall")
+                    .setContentTitle("Nostr Pub")
                     .setContentText("Listening for incoming calls")
                     .setColor(Color.parseColor("#22D3EE"))
                     .setCategory(Notification.CATEGORY_SERVICE)

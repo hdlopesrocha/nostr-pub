@@ -73,8 +73,8 @@ async function publishStore(
   return address
 }
 
-test.describe('Nostr Hall main page, OSM store location & product catalog', () => {
-  test('main page links every tab, app is renamed Nostr Hall / P2P, and store map picker sets GPS location', async ({
+test.describe('Nostr Pub main page, OSM store location & product catalog', () => {
+  test('main page links every tab, app is branded Nostr Pub / P2P, and store map picker sets GPS location', async ({
     browser,
     request,
   }) => {
@@ -83,20 +83,21 @@ test.describe('Nostr Hall main page, OSM store location & product catalog', () =
     await mockTiles(seller.context)
     const page = seller.page
 
-    await expect(page.locator('.brand-text strong')).toHaveText('Nostr Hall')
-    await expect(page).toHaveTitle(/Nostr Hall/)
-    // Shared descriptive emblem: top-bar brand mark + web favicon (hall, broadcast arcs, chat bubble, Bitcoin coin).
+    await expect(page.locator('.brand-text strong')).toHaveText('Nostr Pub 🍻')
+    await expect(page).toHaveTitle(/Nostr Pub/)
+    // Shared descriptive emblem: top-bar brand mark + web favicon (foamy beer mug, broadcast arcs, conversation dots, Bitcoin coin).
     await expect(page.locator('.brand-mark svg')).toHaveCount(1)
-    await expect(page.locator('.brand-mark svg path[d="M43 26.2 Q54 19 65 26.2"]')).toHaveCount(1)
+    await expect(page.locator('.brand-mark svg path[d="M40 24 Q54 16 68 24"]')).toHaveCount(1)
     await expect(page.locator('link[rel="icon"]')).toHaveAttribute('href', /\/favicon\.svg$/)
     const faviconResponse = await request.get('/favicon.svg')
     expect(faviconResponse.ok()).toBe(true)
     const faviconSvg = await faviconResponse.text()
-    expect(faviconSvg).toContain('M43 26.2 Q54 19 65 26.2')
-    expect(faviconSvg).toContain('M37.5 57 h16')
-    expect(faviconSvg).toContain('M65.8 58.7 v11.6')
+    expect(faviconSvg).toContain('M40 24 Q54 16 68 24')
+    expect(faviconSvg).toContain('M75.8 71.2 v11.6')
+    expect(faviconSvg).toContain('M72 54 h4 a8 8 0 0 1 0 16 h-4')
     await expect(page.locator('.home-view')).toBeVisible()
-    await expect(page.locator('.home-view .hero-title')).toContainText('Meet, chat & trade.')
+    await expect(page.locator('.home-view .hero-title')).toContainText('Welcome to Nostr Pub 🍻')
+    await expect(page.locator('.home-view .hero-tagline')).toContainText('Your place to meet, hang out and talk. Powered by Nostr.')
     const navLabels = await page.locator('.nav-tab').allInnerTexts()
     expect(navLabels.join(' | ')).toContain('P2P')
     expect(navLabels.join(' | ')).not.toMatch(/\bOffers\b/)
@@ -153,7 +154,7 @@ test.describe('Nostr Hall main page, OSM store location & product catalog', () =
     // P2P feed is the renamed Offers feed.
     await page.locator('.nav-tab', { hasText: 'P2P' }).click()
     await expect(page.locator('.offers-view')).toBeVisible()
-    await expect(page.locator('.offers-view .feed-title')).toHaveText('Open P2P rooms')
+    await expect(page.locator('.offers-view .feed-title')).toHaveText('Pubs Open Now')
     await expect(page.locator('.offers-view .filter-chip', { hasText: 'All P2P' })).toBeVisible()
 
     // Publish a store through the editor and pick its location on the OpenStreetMap map.
@@ -203,7 +204,7 @@ test.describe('Nostr Hall main page, OSM store location & product catalog', () =
     expect(summary.location).toEqual({ lat: 52.52, lng: 13.405, label: 'Berlin HQ' })
     expect(summary.payload?.products[0].category).toBe('Electronics')
     const hallApi = await page.evaluate(() => ({
-      alias: typeof window.NostrHall === 'object' && window.NostrHall === window.NostrWebRTC,
+      alias: typeof window.NostrHall === 'object' && window.NostrHall === window.NostrWebRTC && window.NostrPub === window.NostrWebRTC,
       products: typeof window.NostrHall.stores.products,
       sendLocation: typeof window.NostrHall.messenger.sendLocation,
       locationStart: typeof window.NostrHall.location.start,
@@ -398,7 +399,7 @@ test.describe('Live location sharing in encrypted chat', () => {
 
     // Alice starts live location sharing from the chat.
     await alice.page.locator('[data-testid="share-location-btn"]').click()
-    await expect(alice.page.locator('[data-testid="share-location-btn"]')).toContainText('Stop live location', {
+    await expect(alice.page.locator('[data-testid="share-location-btn"]')).toContainText('Stop Sharing Location', {
       timeout: 20_000,
     })
     await expect.poll(async () => (await relayEvents(request, 4)).length).toBeGreaterThanOrEqual(1)
@@ -436,7 +437,7 @@ test.describe('Live location sharing in encrypted chat', () => {
 
     // Bob shares his own location back while Alice is still sharing: both peers share simultaneously.
     await bob.page.locator('[data-testid="share-location-btn"]').click()
-    await expect(bob.page.locator('[data-testid="share-location-btn"]')).toContainText('Stop live location', {
+    await expect(bob.page.locator('[data-testid="share-location-btn"]')).toContainText('Stop Sharing Location', {
       timeout: 20_000,
     })
     const aliceReceived = alice.page.locator('.msg-row:not(.self) .location-card')

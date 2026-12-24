@@ -32,6 +32,7 @@
     "@scure/btc-signer": "^2.5.0",
     "leaflet": "^1.9.4",
     "nostr-tools": "^2.26.1",
+    "qrcode": "^1.5.4",
     "vue": "^3.5.47"
   },
   "devDependencies": {

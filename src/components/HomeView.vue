@@ -3,20 +3,33 @@ import { computed, watch } from 'vue'
 import {
   Antenna,
   ArrowRight,
+  Beer,
+  Bitcoin,
   BookOpen,
   Download,
+  Heart,
   MapPin,
+  MessageSquare,
+  Mic,
   MessagesSquare,
+  Newspaper,
   Package,
   Plus,
   Radio,
   ShoppingCart,
   Sparkles,
   Store,
+  Users,
   Wifi,
 } from '@lucide/vue'
+import ProfileAvatar from './ProfileAvatar.vue'
 import { app } from '../lib/app'
+import { audioService } from '../lib/audioService'
+import { donationService } from '../lib/donationService'
+import { formatDonationSats } from '../lib/donationProtocol'
 import { groupOffersByRoom } from '../lib/offers'
+import { profileService } from '../lib/profileService'
+import { socialService } from '../lib/socialService'
 import { storeService } from '../lib/storeService'
 import { messengerService } from '../lib/messengerService'
 import { reportService } from '../lib/reportService'
@@ -24,7 +37,12 @@ import { nostr } from '../lib/nostr'
 import { formatCoords } from '../lib/geo'
 import { formatBtc, formatFiat } from '../lib/fx'
 import { shortNpub } from '../lib/protocol'
-import { ANDROID_APK_SIZE, ANDROID_APK_URL, ANDROID_APP_VERSION } from '../lib/appLinks'
+import { ANDROID_APK_SIZE } from '../lib/appLinks'
+import {
+  androidApkDownloadUrl,
+  androidApkDownloadVersion,
+  showAndroidApkDownload,
+} from '../lib/androidUpdate'
 
 const emit = defineEmits<{ (e: 'create'): void; (e: 'open-settings'): void }>()
 
@@ -49,6 +67,35 @@ const locatedStores = computed(
   () => visibleStores.value.filter((store) => !!storeService.payloadFor(store)?.location).length,
 )
 
+const rootPosts = computed(() => socialService.rootPosts())
+const recentPosts = computed(() => rootPosts.value.slice(0, 4))
+const liveAudioRooms = computed(() => audioService.rooms.value.filter((room) => room.live))
+const recentDonations = computed(() => donationService.recentConfirmedDonations(4))
+const confirmedDonationTotal = computed(() =>
+  donationService.donations.value
+    .filter((d) => d.status === 'confirmed')
+    .reduce((sum, d) => sum + d.payload.amountSats, 0),
+)
+const popularPosts = computed(() =>
+  [...rootPosts.value]
+    .map((post) => ({
+      post,
+      replies: socialService.repliesFor(post.eventId).length,
+      donated: donationService.summaryFor(post.eventId).totalSats,
+    }))
+    .sort((a, b) => b.replies + (b.donated > 0 ? 1 : 0) - (a.replies + (a.donated > 0 ? 1 : 0)))
+    .slice(0, 3),
+)
+const activePeople = computed(() => {
+  const ids = new Set<string>()
+  for (const post of recentPosts.value) ids.add(post.payload.authorPubkey)
+  for (const post of rootPosts.value.slice(0, 8)) {
+    for (const reply of socialService.repliesFor(post.eventId).slice(-2)) ids.add(reply.payload.authorPubkey)
+  }
+  for (const room of liveAudioRooms.value) ids.add(room.hostPubkey)
+  return [...ids].slice(0, 10)
+})
+
 watch(
   () => recentProducts.value.map((entry) => entry.storeAddress).join(','),
   () => {
@@ -57,6 +104,18 @@ watch(
       if (store) void storeService.ensureStoreImages(store)
     }
   },
+  { immediate: true },
+)
+
+watch(
+  () => {
+    const ids = [npub.value]
+    for (const p of recentPosts.value) ids.push(p.payload.authorPubkey)
+    for (const d of recentDonations.value) ids.push(d.payload.donorPubkey)
+    for (const room of liveAudioRooms.value) ids.push(room.hostPubkey)
+    return ids.filter(Boolean)
+  },
+  (ids) => profileService.ensureProfiles(ids),
   { immediate: true },
 )
 
@@ -69,7 +128,23 @@ function storeLocation(store: (typeof stores.value)[number]) {
 }
 
 function roomHost(room: (typeof rooms.value)[number]): string {
-  return room.hostName || 'Host'
+  return room.hostName || 'Pub Host'
+}
+
+function displayName(pubkey: string, fallback = ''): string {
+  return profileService.displayName(pubkey, fallback || shortNpub(pubkey, 12, 5))
+}
+
+function formatWhen(ts: number): string {
+  try {
+    return new Date(ts).toLocaleString([], { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' })
+  } catch {
+    return ''
+  }
+}
+
+function postDonationTotal(postEventId: string): number {
+  return donationService.summaryFor(postEventId).totalSats
 }
 </script>
 
@@ -77,84 +152,203 @@ function roomHost(room: (typeof rooms.value)[number]): string {
   <div class="home-view">
     <section class="home-hero container">
       <div class="hero-copy">
-        <span class="eyebrow"><Sparkles :size="13" /> Nostr Hall · serverless social marketplace</span>
+        <span class="eyebrow"><Sparkles :size="13" /> The modern digital pub</span>
         <h1 class="hero-title">
-          Meet, chat &amp; trade.<br />
-          <span class="grad-text">Everything on Nostr.</span>
+          Welcome to <span class="grad-text">Nostr Pub 🍻</span>
         </h1>
+        <p class="page-lead hero-tagline">
+          <strong>Your place to meet, hang out and talk. Powered by Nostr.</strong>
+        </p>
         <p class="page-lead">
-          Welcome to <strong>Nostr Hall</strong> — P2P WebRTC rooms, a global product catalog, stores with
-          OpenStreetMap locations and self-custodial Bitcoin escrow, private encrypted Messenger chats with live
-          location sharing, and a complete protocol API. Pick any tab below to start.
+          Pull up a seat. Share a note, join the discussion, listen in to a live audio conversation or tip someone in
+          Bitcoin. No central server, no accounts — just your Nostr identity and the people around the table.
         </p>
         <div class="hero-actions">
           <button type="button" class="btn btn-primary btn-lg" data-testid="home-create-room-btn" @click="emit('create')">
-            <Plus :size="18" /> Create a P2P room
+            <Plus :size="18" /> Open a Pub
           </button>
-          <a class="btn btn-outline btn-lg" href="#/products">
-            <Package :size="17" /> Browse products
+          <a class="btn btn-outline btn-lg" href="#/social">
+            <MessageSquare :size="17" /> Start a Conversation
           </a>
-          <a class="btn btn-outline btn-lg" href="#/stores">
-            <Store :size="17" /> Open stores
+          <a class="btn btn-outline btn-lg" href="#/products">
+            <Store :size="17" /> Visit the shop
+          </a>
+          <a class="btn btn-outline btn-lg" href="#/dating" data-testid="home-dating-btn">
+            <Heart :size="17" /> Dating
+          </a>
+          <a class="btn btn-soft btn-lg" href="#/donate" data-testid="home-buy-me-beer-btn">
+            <Beer :size="17" /> Buy me a beer
           </a>
           <a
+            v-if="showAndroidApkDownload"
             class="btn btn-soft btn-lg apk-download-btn"
-            :href="ANDROID_APK_URL"
+            :href="androidApkDownloadUrl"
             target="_blank"
             rel="noopener"
             data-testid="download-apk-btn"
-            :title="`Download the signed Nostr Hall Android APK from GitHub Releases · v${ANDROID_APP_VERSION} · ${ANDROID_APK_SIZE}`"
+            :title="`Download the signed Nostr Pub Android APK from GitHub Releases · v${androidApkDownloadVersion} · ${ANDROID_APK_SIZE}`"
           >
             <Download :size="17" /> Download Android APK
-            <span class="apk-btn-meta mono">v{{ ANDROID_APP_VERSION }} · {{ ANDROID_APK_SIZE }}</span>
+            <span class="apk-btn-meta mono">v{{ androidApkDownloadVersion }} · {{ ANDROID_APK_SIZE }}</span>
           </a>
         </div>
         <div class="hero-stats">
           <span class="stat-chip"><Wifi :size="13" /> <strong>{{ relayCount }}</strong> relay{{ relayCount === 1 ? '' : 's' }}</span>
           <span class="stat-chip mono">#{{ hashtag }}</span>
-          <span class="stat-chip"><Antenna :size="13" /> <strong>{{ rooms.length }}</strong> live P2P room{{ rooms.length === 1 ? '' : 's' }}</span>
-          <span class="stat-chip"><Store :size="13" /> <strong>{{ visibleStores.length }}</strong> store{{ visibleStores.length === 1 ? '' : 's' }}</span>
-          <span class="stat-chip"><Package :size="13" /> <strong>{{ catalog.length }}</strong> product{{ catalog.length === 1 ? '' : 's' }}</span>
+          <span class="stat-chip"><Antenna :size="13" /> <strong>{{ rooms.length }}</strong> Pub{{ rooms.length === 1 ? '' : 's' }} open now</span>
+          <span class="stat-chip"><Newspaper :size="13" /> <strong>{{ rootPosts.length }}</strong> conversation{{ rootPosts.length === 1 ? '' : 's' }}</span>
+          <span class="stat-chip"><Mic :size="13" /> <strong>{{ liveAudioRooms.length }}</strong> live audio room{{ liveAudioRooms.length === 1 ? '' : 's' }}</span>
         </div>
       </div>
 
-      <div class="hero-card panel">
+      <aside class="hero-card panel">
         <div class="hero-card-head">
-          <span class="badge badge-violet"><span class="spark-dot"></span> Your Hall</span>
+          <span class="badge badge-violet"><span class="spark-dot"></span> Your seat at the Pub</span>
           <span class="mono hero-npub">{{ shortNpub(npub, 18, 6) }}</span>
         </div>
         <div class="hero-card-row">
           <span class="row-icon"><MessagesSquare :size="16" /></span>
           <div>
             <strong>{{ conversations }} conversation{{ conversations === 1 ? '' : 's' }}</strong>
-            <span>{{ contacts }} contact{{ contacts === 1 ? '' : 's' }} · {{ unread }} unread</span>
+            <span>{{ contacts }} regular{{ contacts === 1 ? '' : 's' }} in your Messenger · {{ unread }} unread</span>
           </div>
         </div>
         <div class="hero-card-row">
           <span class="row-icon"><ShoppingCart :size="16" /></span>
           <div>
             <strong>{{ cartCount }} item{{ cartCount === 1 ? '' : 's' }} in your cart</strong>
-            <span>Locked products · direct BTC or 2-of-2 self escrow</span>
+            <span>Bitcoin checkout · immutable orders · 2-of-3 escrow</span>
           </div>
         </div>
         <div class="hero-card-row">
           <span class="row-icon"><MapPin :size="16" /></span>
           <div>
-            <strong>{{ locatedStores }} store{{ locatedStores === 1 ? '' : 's' }} on OpenStreetMap</strong>
-            <span>Sort catalog products by distance</span>
+            <strong>{{ locatedStores }} local shop{{ locatedStores === 1 ? '' : 's' }} on the map</strong>
+            <span>{{ visibleStores.length }} store{{ visibleStores.length === 1 ? '' : 's' }} · {{ catalog.length }} product{{ catalog.length === 1 ? '' : 's' }}</span>
           </div>
         </div>
         <button type="button" class="btn btn-soft btn-sm hero-settings-btn" @click="emit('open-settings')">
           Identity &amp; relay settings
         </button>
+      </aside>
+    </section>
+
+    <!-- Social heartbeat: posts, live audio, people, support -->
+    <section class="home-social container">
+      <div class="social-columns">
+        <div class="preview-panel panel home-feed-panel">
+          <div class="preview-head">
+            <div>
+              <h2><Newspaper :size="17" /> Around the Pub</h2>
+              <p>Fresh conversations and ideas from the community.</p>
+            </div>
+            <a class="btn btn-ghost btn-sm" href="#/social">Open Social <ArrowRight :size="14" /></a>
+          </div>
+          <div v-if="recentPosts.length" class="home-posts">
+            <article v-for="post in recentPosts" :key="post.eventId" class="home-post">
+              <ProfileAvatar :pubkey="post.payload.authorPubkey" :name="displayName(post.payload.authorPubkey)" size="sm" />
+              <div class="home-post-copy">
+                <div class="home-post-meta">
+                  <strong>{{ displayName(post.payload.authorPubkey) }}</strong>
+                  <span class="muted small">{{ formatWhen(post.payload.createdAt) }}</span>
+                </div>
+                <a class="home-post-link" href="#/social">
+                  <strong v-if="post.payload.title">{{ post.payload.title }}</strong>
+                  <span>{{ post.payload.body.slice(0, 150) }}</span>
+                </a>
+                <div class="home-post-stats">
+                  <span><MessageSquare :size="11" /> {{ socialService.repliesFor(post.eventId).length }} replies</span>
+                  <span v-if="postDonationTotal(post.eventId) > 0" class="donated"><Bitcoin :size="11" /> {{ formatDonationSats(postDonationTotal(post.eventId)) }}</span>
+                </div>
+              </div>
+            </article>
+          </div>
+          <div v-else class="preview-empty">
+            <MessageSquare :size="20" />
+            <span>No conversations yet. Be the first to pull up a chair and say hello.</span>
+            <a class="btn btn-soft btn-sm" href="#/social">Start a Conversation</a>
+          </div>
+          <div v-if="popularPosts.length" class="popular-strip">
+            <span class="field-label">Popular corners</span>
+            <div class="popular-list">
+              <a v-for="item in popularPosts" :key="item.post.eventId" href="#/social" class="popular-chip">
+                <Heart :size="12" />
+                <span>{{ item.post.payload.title || item.post.payload.body.slice(0, 42) }}</span>
+                <em>{{ item.replies }} ↗</em>
+              </a>
+            </div>
+          </div>
+        </div>
+
+        <div class="home-side-col">
+          <div class="preview-panel panel">
+            <div class="preview-head">
+              <div>
+                <h2><Mic :size="17" /> Live audio tables</h2>
+                <p>Post conversations you can listen in to.</p>
+              </div>
+              <a class="btn btn-ghost btn-sm" href="#/social">All <ArrowRight :size="14" /></a>
+            </div>
+            <div v-if="liveAudioRooms.length" class="live-rooms">
+              <a v-for="audioRoom in liveAudioRooms.slice(0, 4)" :key="audioRoom.conversationId" class="live-room" href="#/social">
+                <span class="live-dot"></span>
+                <div>
+                  <strong>{{ audioRoom.title }}</strong>
+                  <span>{{ displayName(audioRoom.hostPubkey, audioRoom.hostName) }} · {{ audioRoom.policy.replace('+moderator', ' + moderator') }}</span>
+                </div>
+                <ArrowRight :size="15" class="recent-arrow" />
+              </a>
+            </div>
+            <div v-else class="preview-empty">
+              <Radio :size="20" />
+              <span>No live audio conversations yet. Open a post to start one.</span>
+              <a class="btn btn-soft btn-sm" href="#/social">Go to Social</a>
+            </div>
+          </div>
+
+          <div class="preview-panel panel">
+            <div class="preview-head">
+              <div>
+                <h2><Bitcoin :size="17" /> Community support</h2>
+                <p>{{ formatDonationSats(confirmedDonationTotal) }} confirmed in Bitcoin donations.</p>
+              </div>
+            </div>
+            <div v-if="recentDonations.length" class="support-list">
+              <div v-for="d in recentDonations" :key="d.payload.donationId" class="support-row">
+                <ProfileAvatar :pubkey="d.payload.donorPubkey" :name="d.payload.donorName" size="sm" />
+                <div>
+                  <strong>{{ displayName(d.payload.donorPubkey, d.payload.donorName) }}</strong>
+                  <span class="muted small">donated {{ formatDonationSats(d.payload.amountSats) }} · confirmed on-chain</span>
+                </div>
+              </div>
+            </div>
+            <div v-else class="preview-empty">
+              <Heart :size="20" />
+              <span>No confirmed donations yet. Support a post creator in Bitcoin from their discussion.</span>
+            </div>
+          </div>
+
+          <div v-if="activePeople.length" class="preview-panel panel people-panel">
+            <div class="preview-head">
+              <div>
+                <h2><Users :size="17" /> People in the Pub</h2>
+                <p>Regulars active around recent posts and audio tables.</p>
+              </div>
+            </div>
+            <div class="people-row">
+              <ProfileAvatar v-for="pk in activePeople" :key="pk" :pubkey="pk" :name="displayName(pk)" size="md" />
+            </div>
+          </div>
+        </div>
       </div>
     </section>
 
+    <!-- Six preserved navigation cards (P2P, Stores, Products, Messenger, Cart, API) -->
     <section class="home-tabs container">
       <div class="section-head">
         <div>
-          <h2>All tabs</h2>
-          <p>Every area of Nostr Hall is one click away.</p>
+          <h2>Find your people</h2>
+          <p>Every corner of Nostr Pub is one click away.</p>
         </div>
       </div>
       <div class="tabs-grid">
@@ -162,7 +356,7 @@ function roomHost(room: (typeof rooms.value)[number]): string {
           <span class="tab-icon violet"><Antenna :size="21" /></span>
           <div class="tab-copy">
             <h3>P2P <span class="tab-count">{{ rooms.length }}</span></h3>
-            <p>Public peer-to-peer WebRTC rooms with video, audio, screen sharing, chat and files.</p>
+            <p>Pubs Open Now — open a Pub or join one already at the bar. Video, audio, screen sharing and Pub Chat.</p>
           </div>
           <ArrowRight :size="16" class="tab-arrow" />
         </a>
@@ -170,7 +364,7 @@ function roomHost(room: (typeof rooms.value)[number]): string {
           <span class="tab-icon cyan"><Store :size="21" /></span>
           <div class="tab-copy">
             <h3>Stores <span class="tab-count">{{ visibleStores.length }}</span></h3>
-            <p>Publish public or password-encrypted stores, OSM locations, product images and BTC payment details.</p>
+            <p>Publish public or password-encrypted stores with OSM locations, product images and BTC payment details.</p>
           </div>
           <ArrowRight :size="16" class="tab-arrow" />
         </a>
@@ -178,7 +372,7 @@ function roomHost(room: (typeof rooms.value)[number]): string {
           <span class="tab-icon amber"><Package :size="21" /></span>
           <div class="tab-copy">
             <h3>Products <span class="tab-count">{{ catalog.length }}</span></h3>
-            <p>Search every store's products, filter by category, sort by newest or distance from your location.</p>
+            <p>Browse every store's products, filter by category, sort by newest or distance from your location.</p>
           </div>
           <ArrowRight :size="16" class="tab-arrow" />
         </a>
@@ -189,7 +383,7 @@ function roomHost(room: (typeof rooms.value)[number]): string {
               Messenger
               <span v-if="unread > 0" class="tab-count alert">{{ unread }}</span>
             </h3>
-            <p>Encrypted NIP-04 DMs, contacts, private room invites, audio/video calls and live location sharing.</p>
+            <p>Invite your mates — encrypted NIP-04 DMs, contacts, private Pub invites, calls and live location.</p>
           </div>
           <ArrowRight :size="16" class="tab-arrow" />
         </a>
@@ -197,7 +391,7 @@ function roomHost(room: (typeof rooms.value)[number]): string {
           <span class="tab-icon pink"><ShoppingCart :size="21" /></span>
           <div class="tab-copy">
             <h3>Cart <span class="tab-count">{{ cartCount }}</span></h3>
-            <p>Locked and paid products, direct BTC settlement, self-custodial 2-of-2 escrow and order chat.</p>
+            <p>Persistent multi-seller cart, immutable orders, Bitcoin checkout, 2-of-3 escrow and payment tracking.</p>
           </div>
           <ArrowRight :size="16" class="tab-arrow" />
         </a>
@@ -205,7 +399,7 @@ function roomHost(room: (typeof rooms.value)[number]): string {
           <span class="tab-icon slate"><BookOpen :size="21" /></span>
           <div class="tab-copy">
             <h3>API &amp; Protocol</h3>
-            <p>Complete event kinds, payloads, Nostr store, escrow, location and window.NostrHall documentation.</p>
+            <p>Complete event kinds, payloads, audio network, donations, shop, escrow and window.NostrPub documentation.</p>
           </div>
           <ArrowRight :size="16" class="tab-arrow" />
         </a>
@@ -216,8 +410,8 @@ function roomHost(room: (typeof rooms.value)[number]): string {
       <div class="preview-panel panel">
         <div class="preview-head">
           <div>
-            <h2><Package :size="17" /> Recent products</h2>
-            <p>Newest additions across all searchable stores.</p>
+            <h2><Package :size="17" /> Fresh from the shop</h2>
+            <p>Newest products published by community sellers.</p>
           </div>
           <a class="btn btn-ghost btn-sm" href="#/products">View all <ArrowRight :size="14" /></a>
         </div>
@@ -245,7 +439,7 @@ function roomHost(room: (typeof rooms.value)[number]): string {
         </div>
         <div v-else class="preview-empty">
           <Package :size="20" />
-          <span>No products yet — publish a store to populate the catalog.</span>
+          <span>No products yet — open a store to stock the shelves.</span>
           <a class="btn btn-soft btn-sm" href="#/stores">Open Stores</a>
         </div>
       </div>
@@ -253,10 +447,10 @@ function roomHost(room: (typeof rooms.value)[number]): string {
       <div class="preview-panel panel">
         <div class="preview-head">
           <div>
-            <h2><Radio :size="17" /> Live P2P rooms</h2>
-            <p>Public rooms currently open on #{{ hashtag }}.</p>
+            <h2><Radio :size="17" /> Pubs Open Now</h2>
+            <p>Public Pubs currently open on #{{ hashtag }}.</p>
           </div>
-          <a class="btn btn-ghost btn-sm" href="#/p2p">Open P2P <ArrowRight :size="14" /></a>
+          <a class="btn btn-ghost btn-sm" href="#/p2p">Open Pubs <ArrowRight :size="14" /></a>
         </div>
         <div v-if="rooms.length" class="live-rooms">
           <a v-for="room in rooms.slice(0, 3)" :key="room.key" class="live-room" href="#/p2p">
@@ -270,20 +464,20 @@ function roomHost(room: (typeof rooms.value)[number]): string {
         </div>
         <div v-else class="preview-empty">
           <Radio :size="20" />
-          <span>No public rooms live right now.</span>
+          <span>It's quiet in here. Why not open the first Pub?</span>
           <button type="button" class="btn btn-soft btn-sm" @click="emit('create')">
-            <Plus :size="14" /> Create a P2P room
+            <Plus :size="14" /> Open a Pub
           </button>
         </div>
       </div>
     </section>
 
-    <section class="home-stores container">
-      <div v-if="visibleStores.length" class="preview-panel panel">
+    <section v-if="visibleStores.length" class="home-stores container">
+      <div class="preview-panel panel">
         <div class="preview-head">
           <div>
-            <h2><Store :size="17" /> Stores in the Hall</h2>
-            <p>Open a store to see products, location and seller details.</p>
+            <h2><Store :size="17" /> Stores in Nostr Pub</h2>
+            <p>Visit a shop to see products, location and seller details.</p>
           </div>
           <a class="btn btn-ghost btn-sm" href="#/stores">All stores <ArrowRight :size="14" /></a>
         </div>
@@ -310,468 +504,141 @@ function roomHost(room: (typeof rooms.value)[number]): string {
         </div>
       </div>
     </section>
+
+    <section class="home-about container">
+      <div class="preview-panel panel about-panel">
+        <div class="preview-head">
+          <div>
+            <h2><Sparkles :size="17" /> About Nostr Pub</h2>
+            <p>
+              Nostr Pub is a place for the Nostr community to meet, hang out, talk and share. Open a Pub, invite your
+              mates, make a call or simply pull up a seat. No central server. No accounts. Just Nostr.
+            </p>
+          </div>
+        </div>
+      </div>
+    </section>
   </div>
 </template>
 
 <style scoped>
-.home-view {
-  padding-bottom: 72px;
-}
+.home-view { padding-bottom: 72px; }
 .home-hero {
   display: grid;
-  grid-template-columns: minmax(0, 1.25fr) minmax(0, 0.75fr);
+  grid-template-columns: minmax(0, 1.22fr) minmax(0, 0.78fr);
   gap: 34px;
   align-items: center;
-  padding-top: 42px;
-  padding-bottom: 32px;
-}
-.eyebrow {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  font-size: 11.5px;
-  font-weight: 700;
-  letter-spacing: 0.08em;
-  text-transform: uppercase;
-  color: var(--accent-2);
-}
-.hero-title {
-  margin-top: 12px;
-  font-size: clamp(34px, 4.8vw, 56px);
-  line-height: 1.04;
-  letter-spacing: -0.035em;
-  font-weight: 800;
-}
-.grad-text {
-  background: var(--accent-grad);
-  -webkit-background-clip: text;
-  background-clip: text;
-  color: transparent;
-}
-.page-lead {
-  margin-top: 16px;
-  max-width: 650px;
-  color: var(--text-soft);
-  font-size: 15px;
-  line-height: 1.65;
-}
-.page-lead strong {
-  color: var(--text);
-}
-.hero-actions {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 10px;
-  margin-top: 22px;
-}
-.apk-download-btn {
-  border-color: rgba(52, 211, 153, 0.35);
-  background: rgba(52, 211, 153, 0.09);
-  color: #c7f9e8;
-}
-.apk-download-btn:hover {
-  background: rgba(52, 211, 153, 0.16);
-  border-color: rgba(52, 211, 153, 0.55);
-}
-.apk-btn-meta {
-  margin-left: 4px;
-  font-size: 10.5px;
-  font-weight: 600;
-  color: #86efac;
-  opacity: 0.9;
-}
-.hero-stats {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 8px;
-  margin-top: 20px;
-}
-.stat-chip {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  height: 30px;
-  padding: 0 11px;
-  border-radius: 99px;
-  border: 1px solid var(--border);
-  background: rgba(255, 255, 255, 0.035);
-  color: var(--muted);
-  font-size: 12.5px;
-}
-.stat-chip strong {
-  color: var(--text);
-}
-.hero-card {
-  display: flex;
-  flex-direction: column;
-  gap: 13px;
-  padding: 18px;
-  border-radius: 20px;
-}
-.hero-card-head {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px;
-  padding-bottom: 11px;
-  border-bottom: 1px solid var(--border);
-}
-.spark-dot {
-  width: 6px;
-  height: 6px;
-  border-radius: 50%;
-  background: var(--green);
-  display: inline-block;
-}
-.hero-npub {
-  font-size: 10.5px;
-  color: var(--muted);
-}
-.hero-card-row {
-  display: flex;
-  align-items: flex-start;
-  gap: 10px;
-}
-.row-icon {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  width: 34px;
-  height: 34px;
-  border-radius: 10px;
-  background: rgba(139, 124, 255, 0.13);
-  color: #d9d3ff;
-  flex: none;
-}
-.hero-card-row div {
-  display: flex;
-  flex-direction: column;
-  gap: 1px;
-}
-.hero-card-row strong {
-  font-size: 13px;
-  font-weight: 700;
-}
-.hero-card-row span {
-  font-size: 11.5px;
-  color: var(--muted);
-  line-height: 1.45;
-}
-.hero-settings-btn {
-  align-self: flex-start;
-  margin-top: 2px;
-}
-.section-head {
-  margin-bottom: 14px;
-}
-.section-head h2 {
-  font-size: 23px;
-  font-weight: 770;
-  letter-spacing: -0.025em;
-}
-.section-head p {
-  margin-top: 3px;
-  color: var(--muted);
-  font-size: 13px;
-}
-.tabs-grid {
-  display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: 14px;
-}
-.hall-tab-card {
-  display: flex;
-  align-items: flex-start;
-  gap: 12px;
-  padding: 16px;
-  border-radius: 17px;
-  transition:
-    transform 0.16s ease,
-    border-color 0.16s ease,
-    background 0.16s ease;
-}
-.hall-tab-card:hover {
-  transform: translateY(-2px);
-  border-color: rgba(139, 124, 255, 0.42);
-  background: rgba(139, 124, 255, 0.06);
-}
-.tab-icon {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  width: 42px;
-  height: 42px;
-  border-radius: 13px;
-  flex: none;
-}
-.tab-icon.violet {
-  background: rgba(139, 124, 255, 0.16);
-  color: #cfc8ff;
-}
-.tab-icon.cyan {
-  background: rgba(34, 211, 238, 0.13);
-  color: #a5f3fc;
-}
-.tab-icon.amber {
-  background: rgba(251, 191, 36, 0.14);
-  color: #fde68a;
-}
-.tab-icon.green {
-  background: rgba(52, 211, 153, 0.13);
-  color: #a7f3d0;
-}
-.tab-icon.pink {
-  background: rgba(251, 113, 133, 0.14);
-  color: #fecdd3;
-}
-.tab-icon.slate {
-  background: rgba(148, 163, 184, 0.13);
-  color: #cbd5e1;
-}
-.tab-copy {
-  flex: 1;
-  min-width: 0;
-}
-.tab-copy h3 {
-  display: inline-flex;
-  align-items: center;
-  gap: 7px;
-  font-size: 15.5px;
-  font-weight: 730;
-}
-.tab-count {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  min-width: 20px;
-  height: 19px;
-  padding: 0 6px;
-  border-radius: 99px;
-  background: rgba(255, 255, 255, 0.08);
-  color: var(--muted);
-  font-size: 10.5px;
-  font-weight: 700;
-}
-.tab-count.alert {
-  background: var(--accent-grad);
-  color: #06111f;
-}
-.tab-copy p {
-  margin-top: 4px;
-  color: var(--muted);
-  font-size: 12.5px;
-  line-height: 1.5;
-}
-.tab-arrow {
-  color: var(--faint);
-  flex: none;
-  margin-top: 3px;
-  transition: transform 0.16s ease, color 0.16s ease;
-}
-.hall-tab-card:hover .tab-arrow {
-  color: var(--text);
-  transform: translateX(2px);
-}
-.home-preview {
-  display: grid;
-  grid-template-columns: 1.1fr 0.9fr;
-  gap: 16px;
-  margin-top: 20px;
-}
-.home-stores {
-  margin-top: 16px;
-}
-.preview-panel {
-  display: flex;
-  flex-direction: column;
-  gap: 12px;
-  padding: 16px;
-  border-radius: 18px;
-}
-.preview-head {
-  display: flex;
-  align-items: flex-start;
-  justify-content: space-between;
-  gap: 10px;
-}
-.preview-head h2 {
-  display: inline-flex;
-  align-items: center;
-  gap: 7px;
-  font-size: 16px;
-  font-weight: 740;
-}
-.preview-head h2 svg {
-  color: var(--accent-2);
-}
-.preview-head p {
-  margin-top: 2px;
-  color: var(--muted);
-  font-size: 12px;
-}
-.recent-products,
-.live-rooms {
-  display: flex;
-  flex-direction: column;
-  gap: 7px;
-}
-.recent-product,
-.live-room,
-.mini-store {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  padding: 8px 9px;
-  border-radius: 12px;
-  border: 1px solid var(--border);
-  background: rgba(255, 255, 255, 0.025);
-  color: inherit;
-  transition: border-color 0.15s ease, background 0.15s ease;
-}
-.recent-product:hover,
-.live-room:hover,
-.mini-store:hover {
-  border-color: rgba(139, 124, 255, 0.4);
-  background: rgba(139, 124, 255, 0.06);
-}
-.recent-thumb {
-  width: 44px;
-  height: 44px;
-  border-radius: 10px;
-  overflow: hidden;
-  flex: none;
-  background: rgba(255, 255, 255, 0.04);
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  color: var(--faint);
-}
-.recent-thumb img {
-  width: 100%;
-  height: 100%;
-  object-fit: cover;
-  display: block;
-}
-.recent-copy {
-  display: flex;
-  flex-direction: column;
-  gap: 1px;
-  min-width: 0;
-  flex: 1;
-}
-.recent-copy strong {
-  font-size: 12.5px;
-  font-weight: 680;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-.recent-copy span {
-  font-size: 11px;
-  color: var(--muted);
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-.recent-copy .recent-price {
-  color: var(--text-soft);
-  font-weight: 600;
-}
-.recent-price em {
-  font-style: normal;
-  color: #fcd34d;
-  font-size: 10.5px;
-}
-.recent-arrow {
-  color: var(--faint);
-  flex: none;
-}
-.live-room > div,
-.mini-store > div {
-  display: flex;
-  flex-direction: column;
-  gap: 1px;
-  min-width: 0;
-  flex: 1;
-}
-.live-room strong,
-.mini-store strong {
-  font-size: 12.5px;
-  font-weight: 680;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-.live-room span,
-.mini-store span {
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-  font-size: 11px;
-  color: var(--muted);
-}
-.live-dot {
-  width: 7px;
-  height: 7px;
-  border-radius: 50%;
-  background: var(--green);
-  box-shadow: 0 0 0 3px rgba(52, 211, 153, 0.15);
-  flex: none;
-}
-.preview-empty {
-  display: flex;
-  align-items: center;
-  gap: 9px;
-  flex-wrap: wrap;
-  padding: 12px;
-  border-radius: 12px;
-  border: 1px dashed var(--border);
-  color: var(--muted);
-  font-size: 12.5px;
-}
-.preview-empty span {
-  flex: 1;
-  min-width: 140px;
-}
-.store-strip {
-  display: grid;
-  grid-template-columns: repeat(4, minmax(0, 1fr));
-  gap: 9px;
-}
-.mini-store-mark {
-  width: 34px;
-  height: 34px;
-  border-radius: 10px;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  flex: none;
-  background: linear-gradient(135deg, rgba(139, 124, 255, 0.85), rgba(34, 211, 238, 0.75));
-  color: #07101f;
-  font-size: 13px;
-  font-weight: 800;
-}
+  padding-top: 40px;
+  padding-bottom: 28px;
+}
+.eyebrow { display: inline-flex; align-items: center; gap: 6px; font-size: 11.5px; font-weight: 700; letter-spacing: 0.1em; text-transform: uppercase; color: var(--accent-2); }
+.hero-title { margin-top: 12px; font-size: clamp(34px, 4.8vw, 56px); line-height: 1.04; letter-spacing: -0.035em; font-weight: 800; font-family: var(--font-display); }
+.hero-tagline { margin-top: 10px; color: var(--amber); font-size: 16px; }
+.grad-text { color: var(--accent); }
+.page-lead { margin-top: 16px; max-width: 650px; color: var(--text-soft); font-size: 15px; line-height: 1.65; }
+.page-lead strong { color: var(--text); }
+.hero-actions { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 22px; }
+.apk-download-btn { border-color: rgba(143, 184, 138, 0.32); background: rgba(143, 184, 138, 0.08); color: #d7ead3; }
+.apk-download-btn:hover { background: rgba(143, 184, 138, 0.14); border-color: rgba(143, 184, 138, 0.5); }
+.apk-btn-meta { margin-left: 4px; font-size: 10.5px; font-weight: 600; color: #b7d4b2; opacity: 0.9; }
+.hero-stats { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 20px; }
+.stat-chip { display: inline-flex; align-items: center; gap: 6px; height: 30px; padding: 0 11px; border-radius: 99px; border: 1px solid var(--border); background: rgba(255, 255, 255, 0.03); color: var(--muted); font-size: 12.5px; }
+.stat-chip strong { color: var(--text); }
+.hero-card { display: flex; flex-direction: column; gap: 13px; padding: 18px; border-radius: 20px; background: var(--panel-strong); }
+.hero-card-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding-bottom: 11px; border-bottom: 1px solid var(--border); }
+.spark-dot { width: 6px; height: 6px; border-radius: 50%; background: var(--green); display: inline-block; margin-right: 4px; }
+.hero-npub { font-size: 10.5px; color: var(--muted); }
+.hero-card-row { display: flex; align-items: flex-start; gap: 10px; }
+.row-icon { display: inline-flex; align-items: center; justify-content: center; width: 34px; height: 34px; border-radius: 10px; background: var(--accent-soft); color: var(--amber); flex: none; }
+.hero-card-row div { display: flex; flex-direction: column; gap: 1px; }
+.hero-card-row strong { font-size: 13px; font-weight: 700; }
+.hero-card-row span { font-size: 11.5px; color: var(--muted); line-height: 1.45; }
+.hero-settings-btn { align-self: flex-start; margin-top: 2px; }
+.home-social { margin-top: 4px; }
+.social-columns { display: grid; grid-template-columns: minmax(0, 1.12fr) minmax(0, 0.88fr); gap: 16px; align-items: start; }
+.home-side-col { display: flex; flex-direction: column; gap: 16px; }
+.home-feed-panel { gap: 13px; }
+.home-posts { display: flex; flex-direction: column; gap: 8px; }
+.home-post { display: flex; align-items: flex-start; gap: 9px; padding: 9px; border-radius: 12px; border: 1px solid var(--border); background: rgba(255,255,255,0.02); }
+.home-post-copy { display: flex; flex-direction: column; gap: 4px; min-width: 0; flex: 1; }
+.home-post-meta { display: flex; align-items: baseline; gap: 6px; flex-wrap: wrap; }
+.home-post-meta strong { font-size: 12.5px; }
+.home-post-link { display: flex; flex-direction: column; gap: 2px; }
+.home-post-link strong { font-size: 13.5px; }
+.home-post-link span { color: var(--text-soft); font-size: 12.5px; line-height: 1.45; overflow: hidden; display: -webkit-box; -webkit-line-clamp: 2; line-clamp: 2; -webkit-box-orient: vertical; }
+.home-post-stats { display: flex; gap: 9px; flex-wrap: wrap; color: var(--muted); font-size: 11px; }
+.home-post-stats span { display: inline-flex; align-items: center; gap: 4px; }
+.home-post-stats .donated { color: var(--amber); }
+.popular-strip { display: flex; flex-direction: column; gap: 6px; padding-top: 8px; border-top: 1px solid var(--border); }
+.popular-list { display: flex; gap: 6px; flex-wrap: wrap; }
+.popular-chip { display: inline-flex; align-items: center; gap: 5px; padding: 4px 8px; border-radius: 99px; border: 1px solid var(--border); background: var(--panel-soft); color: var(--text-soft); font-size: 11.5px; }
+.popular-chip em { font-style: normal; color: var(--amber); }
+.support-list { display: flex; flex-direction: column; gap: 7px; }
+.support-row { display: flex; align-items: center; gap: 8px; padding: 7px 8px; border-radius: 11px; border: 1px solid var(--border); background: rgba(255,255,255,0.02); }
+.support-row > div { display: flex; flex-direction: column; }
+.support-row strong { font-size: 12.5px; }
+.people-row { display: flex; gap: 6px; flex-wrap: wrap; }
+.section-head { margin-bottom: 14px; }
+.section-head h2 { font-size: 23px; font-weight: 770; letter-spacing: -0.025em; font-family: var(--font-display); }
+.section-head p { margin-top: 3px; color: var(--muted); font-size: 13px; }
+.home-tabs { margin-top: 26px; }
+.tabs-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 13px; }
+.hall-tab-card { display: flex; align-items: flex-start; gap: 12px; padding: 16px; border-radius: 17px; transition: transform 0.16s ease, border-color 0.16s ease, background 0.16s ease; }
+.hall-tab-card:hover { transform: translateY(-2px); border-color: rgba(212, 164, 95, 0.42); background: rgba(212, 164, 95, 0.055); }
+.tab-icon { display: inline-flex; align-items: center; justify-content: center; width: 42px; height: 42px; border-radius: 13px; flex: none; }
+.tab-icon.violet { background: var(--accent-soft); color: var(--amber); }
+.tab-icon.cyan { background: rgba(127, 168, 160, 0.14); color: #c4dcd7; }
+.tab-icon.amber { background: var(--amber-soft); color: var(--amber); }
+.tab-icon.green { background: var(--green-soft); color: #c7dec2; }
+.tab-icon.pink { background: rgba(217, 122, 108, 0.13); color: #efc4bc; }
+.tab-icon.slate { background: rgba(167, 152, 131, 0.13); color: #d6c7b4; }
+.tab-copy { flex: 1; min-width: 0; }
+.tab-copy h3 { display: inline-flex; align-items: center; gap: 7px; font-size: 15.5px; font-weight: 730; }
+.tab-count { display: inline-flex; align-items: center; justify-content: center; min-width: 20px; height: 19px; padding: 0 6px; border-radius: 99px; background: rgba(255, 255, 255, 0.07); color: var(--muted); font-size: 10.5px; font-weight: 700; }
+.tab-count.alert { background: var(--amber); color: #1a120c; }
+.tab-copy p { margin-top: 4px; color: var(--muted); font-size: 12.5px; line-height: 1.5; }
+.tab-arrow { color: var(--faint); flex: none; margin-top: 3px; transition: transform 0.16s ease, color 0.16s ease; }
+.hall-tab-card:hover .tab-arrow { color: var(--text); transform: translateX(2px); }
+.home-preview { display: grid; grid-template-columns: 1.1fr 0.9fr; gap: 16px; margin-top: 20px; }
+.home-stores { margin-top: 16px; }
+.preview-panel { display: flex; flex-direction: column; gap: 12px; padding: 16px; border-radius: 18px; }
+.preview-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 10px; }
+.preview-head h2 { display: inline-flex; align-items: center; gap: 7px; font-size: 16px; font-weight: 740; font-family: var(--font-display); }
+.preview-head h2 svg { color: var(--accent-2); }
+.preview-head p { margin-top: 2px; color: var(--muted); font-size: 12px; }
+.recent-products, .live-rooms { display: flex; flex-direction: column; gap: 7px; }
+.recent-product, .live-room, .mini-store { display: flex; align-items: center; gap: 10px; padding: 8px 9px; border-radius: 12px; border: 1px solid var(--border); background: rgba(255, 255, 255, 0.022); color: inherit; transition: border-color 0.15s ease, background 0.15s ease; }
+.recent-product:hover, .live-room:hover, .mini-store:hover { border-color: rgba(212, 164, 95, 0.4); background: rgba(212, 164, 95, 0.055); }
+.recent-thumb { width: 44px; height: 44px; border-radius: 10px; overflow: hidden; flex: none; background: rgba(255, 255, 255, 0.04); display: flex; align-items: center; justify-content: center; color: var(--faint); }
+.recent-thumb img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.recent-copy { display: flex; flex-direction: column; gap: 1px; min-width: 0; flex: 1; }
+.recent-copy strong { font-size: 12.5px; font-weight: 680; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.recent-copy span { font-size: 11px; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.recent-copy .recent-price { color: var(--text-soft); font-weight: 600; }
+.recent-price em { font-style: normal; color: var(--amber); font-size: 10.5px; }
+.recent-arrow { color: var(--faint); flex: none; }
+.live-room > div, .mini-store > div { display: flex; flex-direction: column; gap: 1px; min-width: 0; flex: 1; }
+.live-room strong, .mini-store strong { font-size: 12.5px; font-weight: 680; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.live-room span, .mini-store span { display: inline-flex; align-items: center; gap: 4px; font-size: 11px; color: var(--muted); }
+.live-dot { width: 7px; height: 7px; border-radius: 50%; background: var(--green); box-shadow: 0 0 0 3px rgba(143, 184, 138, 0.15); flex: none; }
+.preview-empty { display: flex; align-items: center; gap: 9px; flex-wrap: wrap; padding: 12px; border-radius: 12px; border: 1px dashed var(--border); color: var(--muted); font-size: 12.5px; }
+.preview-empty span { flex: 1; min-width: 140px; }
+.store-strip { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 9px; }
+.mini-store-mark { width: 34px; height: 34px; border-radius: 10px; display: inline-flex; align-items: center; justify-content: center; flex: none; background: var(--accent-grad); color: #1a120c; font-size: 13px; font-weight: 800; }
+.home-about { padding-bottom: 18px; margin-top: 16px; }
+.about-panel p { max-width: 820px; color: var(--muted); font-size: 13.5px; line-height: 1.6; }
 @media (max-width: 1020px) {
-  .home-hero {
-    grid-template-columns: 1fr;
-  }
-  .hero-card {
-    display: none;
-  }
-  .tabs-grid {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-  }
-  .home-preview {
-    grid-template-columns: 1fr;
-  }
-  .store-strip {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-  }
+  .home-hero { grid-template-columns: 1fr; }
+  .hero-card { display: none; }
+  .social-columns { grid-template-columns: 1fr; }
+  .tabs-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .home-preview { grid-template-columns: 1fr; }
+  .store-strip { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }
 @media (max-width: 640px) {
-  .tabs-grid,
-  .store-strip {
-    grid-template-columns: 1fr;
-  }
+  .tabs-grid, .store-strip { grid-template-columns: 1fr; }
+  .home-hero { padding-top: 26px; }
+  .hero-actions .btn { flex: 1 1 calc(50% - 10px); min-height: 44px; }
+  .hero-actions .btn:first-child { flex-basis: 100%; }
 }
 </style>

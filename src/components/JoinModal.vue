@@ -47,14 +47,14 @@ const modeIcon: Record<RoomMode, unknown> = {
 const isPrivate = computed(() => props.room.isPrivate)
 const noMedia = computed(() => !!props.room.caps && !props.room.caps.audio && !props.room.caps.video)
 const noData = computed(() => !!props.room.caps && !props.room.caps.data)
-const modeLabel = computed(() => (props.room.mode ? MODE_LABELS[props.room.mode] : 'Encrypted room'))
+const modeLabel = computed(() => (props.room.mode ? MODE_LABELS[props.room.mode] : 'Encrypted Pub'))
 const slotLabel = computed(() => `${props.room.openSlots} open slot${props.room.openSlots === 1 ? '' : 's'}`)
 
 const sendNote = computed(() => {
-  if (isPrivate.value) return 'Media options only apply if the room lets guests send after unlocking.'
-  if (props.room.mode === 'broadcast') return 'Send-only room — you will receive the host’s media, chat and shared files.'
-  if (noMedia.value) return 'Data-only room — chat with the host and download shared files, no audio or video.'
-  if (noData.value) return 'Media-only room — chat and file sharing are disabled.'
+  if (isPrivate.value) return 'Media options only apply if the Pub lets guests send after unlocking.'
+  if (props.room.mode === 'broadcast') return 'Send-only Pub — you will receive the Pub Host’s media, Pub Chat and shared files.'
+  if (noMedia.value) return 'Data-only Pub — talk with the Pub Host and download shared files, no audio or video.'
+  if (noData.value) return 'Media-only Pub — Pub Chat and file sharing are disabled.'
   return 'You can change these later. Your answer is published to Nostr and deleted once connected.'
 })
 
@@ -68,7 +68,7 @@ async function submit(): Promise<void> {
   if (submitting.value) return
   error.value = ''
   if (isPrivate.value && !form.password) {
-    error.value = 'Enter the room password to decrypt this offer.'
+    error.value = 'Enter the Pub password to decrypt this offer.'
     return
   }
   const name = form.name.trim().slice(0, 32) || 'Guest'
@@ -95,8 +95,8 @@ async function submit(): Promise<void> {
 
 <template>
   <BaseModal
-    :title="isPrivate ? 'Join private room' : `Join “${room.title}”`"
-    :subtitle="isPrivate ? 'This room is password encrypted. Enter the password to unlock it.' : 'An answer will be published to Nostr and consumed by the host. If your slot was just taken, another open slot is tried automatically.'"
+    :title="isPrivate ? 'Enter the Private Pub' : `Enter the Pub “${room.title}”`"
+    :subtitle="isPrivate ? 'This Pub is password encrypted. Enter the password to unlock it.' : 'Pull up a seat — an answer will be published to Nostr and consumed by the Pub Host. If your slot was just taken, another open slot is tried automatically.'"
     :close-disabled="submitting"
     @close="emit('close')"
   >
@@ -116,14 +116,14 @@ async function submit(): Promise<void> {
       </div>
       <div class="host-line">
         <UserRound :size="14" />
-        <span>Hosted by <strong>{{ isPrivate ? 'encrypted host' : room.hostName || 'Host' }}</strong></span>
+        <span>Pub Host <strong>{{ isPrivate ? 'encrypted Pub Host' : room.hostName || 'Pub Host' }}</strong></span>
         <span class="mono host-npub">{{ room.npub.slice(0, 14) }}…{{ room.npub.slice(-6) }}</span>
         <span class="badge slot-badge"><Layers :size="11" /> {{ slotLabel }}</span>
       </div>
     </div>
 
     <div v-if="isPrivate" class="field">
-      <label class="field-label" for="join-password"><span>Room password</span></label>
+      <label class="field-label" for="join-password"><span>Pub password</span></label>
       <div class="input-wrap">
         <input
           id="join-password"
@@ -185,7 +185,7 @@ async function submit(): Promise<void> {
       <button type="button" class="btn btn-primary" :disabled="submitting" @click="submit">
         <LoaderCircle v-if="submitting" :size="16" class="spin" />
         <LogIn v-else :size="16" />
-        <span>{{ submitting ? 'Unlocking & answering…' : 'Join room' }}</span>
+        <span>{{ submitting ? 'Unlocking & stepping in…' : 'Enter the Pub' }}</span>
       </button>
     </template>
   </BaseModal>

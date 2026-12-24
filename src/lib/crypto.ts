@@ -62,7 +62,7 @@ export function b64ToBytes(b64: string): Uint8Array {
 function subtle(): SubtleCrypto {
   const s = globalThis.crypto?.subtle
   if (!s) {
-    throw new Error('WebCrypto is unavailable. Use HTTPS or localhost to enable encrypted rooms.')
+    throw new Error('WebCrypto is unavailable. Use HTTPS or localhost to enable encrypted Pubs.')
   }
   return s
 }

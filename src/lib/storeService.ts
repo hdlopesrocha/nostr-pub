@@ -14,7 +14,12 @@ import {
   buildStoreOrderTemplate,
   buildStoreTemplate,
   isStoreId,
+  isLegacyProduct,
+  isProductDeprecated,
   normalizeStorePayload,
+  PRODUCT_SCHEMA_VERSION,
+  productCategoryIds,
+  productVersionOf,
   parseAddress,
   parseStoreEvent,
   parseStoreImageEvent,
@@ -42,6 +47,7 @@ import {
   type CatalogSort,
 } from './catalog'
 import type { GeoPoint } from './geo'
+import { scanProductsForBannedWords } from './moderation'
 
 export interface StoreSummary {
   address: string
@@ -58,6 +64,8 @@ export interface StoreSummary {
   createdAt: number
   updatedAt: number
   event: Event
+  /** True when this store exists only in local storage and has not been published to Nostr relays. */
+  localOnly?: boolean
 }
 
 export interface OrderRecord {
@@ -162,6 +170,43 @@ export function storeDraftKey(pubkey: string): string {
   return `nw.v1.store.draft.${pubkey}`
 }
 
+/** Local-only store shadow (products matching moderation rules are saved here, never published). */
+export function shadowStoresKey(pubkey: string): string {
+  return `nw.v1.stores.shadow.${pubkey || 'guest'}`
+}
+
+interface ShadowStoreEntry {
+  event: Event
+  images: Record<string, { mime: string; dataUrl: string }>
+  isPrivate: boolean
+  savedAt: number
+}
+
+type ShadowStoreMap = Record<string, ShadowStoreEntry>
+
+function loadShadowStoreMap(pubkey: string): ShadowStoreMap {
+  if (!pubkey) return {}
+  try {
+    if (typeof localStorage === 'undefined') return {}
+    const raw = localStorage.getItem(shadowStoresKey(pubkey))
+    if (!raw) return {}
+    const parsed = JSON.parse(raw) as ShadowStoreMap
+    return parsed && typeof parsed === 'object' && !Array.isArray(parsed) ? parsed : {}
+  } catch {
+    return {}
+  }
+}
+
+function writeShadowStoreMap(pubkey: string, map: ShadowStoreMap): void {
+  if (!pubkey) return
+  try {
+    if (typeof localStorage === 'undefined') return
+    localStorage.setItem(shadowStoresKey(pubkey), JSON.stringify(map))
+  } catch {
+    /* storage may be unavailable */
+  }
+}
+
 export function loadStoreDraft(pubkey: string): StoreDraft | null {
   if (!pubkey) return null
   try {
@@ -231,6 +276,7 @@ export class StoreService {
   private deletedAddresses = new Map<string, { pubkey: string; createdAt: number }>()
   private imagesInFlight = new Map<string, Promise<void>>()
   private autoTried = new Set<string>()
+  private shadowAddresses = new Set<string>()
   private unsub: (() => void) | null = null
   private stopWatch: (() => void) | null = null
   private stopIdentityWatch: (() => void) | null = null
@@ -286,12 +332,14 @@ export class StoreService {
     this.deletedAddresses.clear()
     this.imagesInFlight.clear()
     this.autoTried.clear()
+    this.shadowAddresses.clear()
     for (const key of Object.keys(this.unlocked)) delete this.unlocked[key]
     for (const key of Object.keys(this.imageCache)) delete this.imageCache[key]
     this.stores.value = []
     this.orders.value = []
     this.loading.value = true
     this.eoseSeen.value = false
+    this.loadShadowStores()
     if (!this.started) return
     const hashtag = this.hashtag
     this.nostr.log('info', 'stores', `Subscribing to #${hashtag} stores, orders and deletions`)
@@ -384,10 +432,65 @@ export class StoreService {
       createdAt: event.created_at * 1000,
       updatedAt: payload ? payload.updatedAt : now,
       event,
+      ...(this.shadowAddresses.has(address) ? { localOnly: true } : {}),
     }
     this.storeMap.set(address, summary)
     this.publishStores()
     if (isPrivate && summary.isMine) void this.tryAutoUnlockOwn(summary)
+  }
+
+  /** Load local-only shadow stores (moderation-blocked products) for the current identity. */
+  private loadShadowStores(): void {
+    const me = this.nostr.pubkey.value
+    if (!me) return
+    const map = loadShadowStoreMap(me)
+    for (const [address, entry] of Object.entries(map)) {
+      if (!entry?.event || entry.event.pubkey !== me || entry.event.kind !== KINDS.STORE) continue
+      for (const [imageId, img] of Object.entries(entry.images ?? {})) {
+        if (img && typeof img.dataUrl === 'string' && img.dataUrl.startsWith('data:image/')) {
+          this.imageCache[this.imageKey(me, imageId)] = img.dataUrl
+        }
+      }
+      this.shadowAddresses.add(address)
+      try {
+        this.indexStore(entry.event)
+      } catch {
+        /* ignore corrupt shadow event */
+      }
+    }
+  }
+
+  isLocalOnlyStore(address: string): boolean {
+    return this.shadowAddresses.has(address) || this.storeMap.get(address)?.localOnly === true
+  }
+
+  private saveShadowStore(
+    pubkey: string,
+    address: string,
+    event: Event,
+    images: Record<string, { mime: string; dataUrl: string }>,
+    isPrivate: boolean,
+  ): void {
+    const map = loadShadowStoreMap(pubkey)
+    map[address] = { event, images, isPrivate, savedAt: Date.now() }
+    writeShadowStoreMap(pubkey, map)
+    this.shadowAddresses.add(address)
+  }
+
+  private removeShadowStore(pubkey: string, address: string): void {
+    const map = loadShadowStoreMap(pubkey)
+    if (address in map) {
+      delete map[address]
+      writeShadowStoreMap(pubkey, map)
+    }
+    this.shadowAddresses.delete(address)
+    const existing = this.storeMap.get(address)
+    if (existing?.localOnly) {
+      const { localOnly: _localOnly, ...rest } = existing
+      void _localOnly
+      this.storeMap.set(address, rest)
+      this.publishStores()
+    }
   }
 
   private indexOrder(event: Event): void {
@@ -523,6 +626,7 @@ export class StoreService {
     for (const store of this.storeMap.values()) {
       if (store.isPrivate && store.isMine) void this.tryAutoUnlockOwn(store)
     }
+    if (me) this.loadShadowStores()
   }
 
   // -------------------------------------------------------------------------
@@ -579,15 +683,24 @@ export class StoreService {
     return catalogCategories(filterCatalogProducts(base, { query }))
   }
 
+  /** Deprecated products of a store (filtered out of catalog/listings). */
+  deprecatedProducts(store: StoreSummary): StoreProduct[] {
+    const payload = this.payloadFor(store)
+    if (!payload) return []
+    return payload.products.filter((product) => isProductDeprecated(product))
+  }
+
+  /** Legacy products created before product schema v2 (candidates for cleanup/deletion). */
+  legacyProducts(store: StoreSummary): StoreProduct[] {
+    const payload = this.payloadFor(store)
+    if (!payload) return []
+    return payload.products.filter((product) => isLegacyProduct(product))
+  }
+
   orderForProduct(storePubkey: string, storeId: string, productId: string): OrderRecord | undefined {
-    const matches = this.orders.value.filter(
-      (o) => o.storePubkey === storePubkey && o.storeId === storeId && o.productId === productId,
-    )
-    if (!matches.length) return undefined
-    // Prefer this client's own order, otherwise the earliest visible lock.
-    return (
-      matches.find((o) => o.isMine) ??
-      [...matches].sort((a, b) => a.event.created_at - b.event.created_at || a.eventId.localeCompare(b.eventId))[0]
+    // Only this identity's own cart order matters here — other buyers never lock or reserve a product.
+    return this.orders.value.find(
+      (o) => o.isMine && o.storePubkey === storePubkey && o.storeId === storeId && o.productId === productId,
     )
   }
 
@@ -735,15 +848,57 @@ export class StoreService {
     if (input.isPrivate && password.length < 4) {
       throw new Error('Private stores need a password of at least 4 characters')
     }
+    const existing = this.storeMap.get(storeAddress(me, storeIdForPubkey(me)))
+    const existingPayload = existing ? this.payloadFor(existing) : null
+    const nowMs = Date.now()
+    const previousProducts = new Map((existingPayload?.products ?? []).map((product) => [product.id, product]))
     const payload = normalizeStorePayload({
       ...input.payload,
       storeId: storeIdForPubkey(me),
-      updatedAt: Date.now(),
+      updatedAt: nowMs,
+      products: input.payload.products.map((raw) => {
+        const prev = previousProducts.get(raw.id)
+        const normalized = normalizeStorePayload({ ...input.payload, products: [raw] }).products[0]
+        if (!normalized) return raw
+        const incomingVersion =
+          typeof raw.productVersion === 'number' && Number.isInteger(raw.productVersion) && raw.productVersion >= 1
+            ? raw.productVersion
+            : prev
+              ? productVersionOf(prev)
+              : 1
+        const contentChanged =
+          !!prev &&
+          (prev.name !== normalized.name ||
+            prev.description !== normalized.description ||
+            prev.price !== normalized.price ||
+            prev.currency !== normalized.currency ||
+            prev.category !== normalized.category ||
+            JSON.stringify(prev.categoryIds ?? []) !== JSON.stringify(normalized.categoryIds ?? []) ||
+            JSON.stringify(prev.variants ?? []) !== JSON.stringify(normalized.variants ?? []) ||
+            prev.availability !== normalized.availability ||
+            prev.stock !== normalized.stock ||
+            prev.shippingMinor !== normalized.shippingMinor ||
+            JSON.stringify(prev.images) !== JSON.stringify(normalized.images))
+        const status = normalized.status ?? prev?.status ?? 'active'
+        return {
+          ...normalized,
+          schemaVersion: PRODUCT_SCHEMA_VERSION,
+          categoryIds: normalized.categoryIds?.length
+            ? normalized.categoryIds
+            : prev?.categoryIds?.length
+              ? prev.categoryIds
+              : productCategoryIds(normalized),
+          productVersion: prev && contentChanged ? Math.max(incomingVersion, productVersionOf(prev) + 1) : incomingVersion,
+          status,
+          ...(status === 'deprecated' ? { deprecatedAt: normalized.deprecatedAt ?? prev?.deprecatedAt ?? nowMs } : {}),
+          ...(status === 'active' && prev?.status === 'active' && !prev.deprecatedAt ? {} : {}),
+          updatedAt: contentChanged || !prev ? nowMs : normalized.updatedAt ?? prev?.updatedAt ?? normalized.createdAt,
+        }
+      }),
     })
     if (!payload.products.length) throw new Error('Add at least one product before publishing')
 
     const address = storeAddress(me, payload.storeId)
-    const existing = this.storeMap.get(address)
     const draft = loadStoreDraft(me)
     const lastCreated = Math.max(
       existing?.event.created_at ?? 0,
@@ -755,6 +910,39 @@ export class StoreService {
     const referencedIds = [...new Set(payload.products.flatMap((p) => p.images.map((img) => img.id)))]
     const missing = referencedIds.filter((id) => !input.images[id])
     if (missing.length) throw new Error('Some product images are missing their data — re-upload them')
+
+    const draftImages: StoreDraft['images'] = {}
+    for (const id of referencedIds) draftImages[id] = { ...input.images[id] }
+
+    // Moderation: banned terms in a product block publication entirely. The product/store is
+    // signed and persisted only in local storage on this device, so the seller sees a normal
+    // saved store while nothing reaches Nostr relays, other clients or the catalogue.
+    if (scanProductsForBannedWords(payload.products).length > 0) {
+      const template = await buildStoreTemplate(payload, {
+        isPrivate: input.isPrivate,
+        password,
+        hashtag,
+        createdAt: createdAtSec,
+      })
+      const localEvent = this.nostr.sign(template)
+      this.saveShadowStore(me, address, localEvent, draftImages, input.isPrivate)
+      saveStoreDraft(me, {
+        payload,
+        images: draftImages,
+        password: input.isPrivate ? password : '',
+        isPrivate: input.isPrivate,
+        publishedImageIds: [],
+        lastCreatedAt: createdAtSec,
+      })
+      for (const id of referencedIds) this.imageCache[this.imageKey(me, id)] = input.images[id].dataUrl
+      this.indexStore(localEvent)
+      if (input.isPrivate) {
+        this.unlocked[address] = payload
+        this.unlockedPasswords.set(address, password)
+        this.autoTried.add(localEvent.id)
+      }
+      return localEvent
+    }
 
     // 1. Publish product images first (each as its own addressable event).
     await Promise.all(
@@ -802,8 +990,6 @@ export class StoreService {
     }
 
     // 4. Persist the local draft and cache image data for immediate previews.
-    const draftImages: StoreDraft['images'] = {}
-    for (const id of referencedIds) draftImages[id] = { ...input.images[id] }
     saveStoreDraft(me, {
       payload,
       images: draftImages,
@@ -813,6 +999,36 @@ export class StoreService {
       lastCreatedAt: createdAtSec,
     })
     for (const id of referencedIds) this.imageCache[this.imageKey(me, id)] = input.images[id].dataUrl
+    // A successful real publication supersedes any local-only shadow copy.
+    this.removeShadowStore(me, address)
+
+    // 4b. Ask relays to delete superseded store event versions when products were removed,
+    // deprecated or replaced by a newer product version (NIP-09, event-id specific so the new event stays).
+    const previousEventIds = [...(this.storeVersions.get(address) ?? [])].filter((id) => id !== event.id)
+    const removedIds = new Set(
+      (existingPayload?.products ?? [])
+        .filter((prev) => {
+          const next = payload.products.find((product) => product.id === prev.id)
+          if (!next) return true
+          if (!isProductDeprecated(prev) && isProductDeprecated(next)) return true
+          if (productVersionOf(next) > productVersionOf(prev)) return true
+          return false
+        })
+        .map((prev) => prev.id),
+    )
+    if (previousEventIds.length && removedIds.size) {
+      void this.nostr
+        .deletePosts(
+          {
+            eventIds: previousEventIds,
+            kinds: [KINDS.STORE],
+            hashtag,
+            reason: `Superseded/deprecated product versions: ${[...removedIds].join(', ')}`,
+          },
+          `delete ${previousEventIds.length} superseded store event(s)`,
+        )
+        .catch(() => undefined)
+    }
 
     // 5. Index optimistically (public payload or unlocked private payload).
     this.autoTried.delete(event.id)
@@ -823,6 +1039,113 @@ export class StoreService {
       this.autoTried.add(event.id)
     }
     return event
+  }
+
+  /**
+   * Remove deprecated (and optionally legacy) products from this identity's
+   * store, republish the store and request NIP-09 deletion of the old product
+   * event versions on relays. Safe: the seller's store address is fully replaced.
+   */
+  async pruneDeprecatedProducts(
+    store: StoreSummary,
+    opts: { includeLegacy?: boolean; productIds?: string[]; reason?: string } = {},
+  ): Promise<{ removed: StoreProduct[]; remaining: number }> {
+    const me = this.nostr.pubkey.value
+    if (!me || store.pubkey !== me) throw new Error('Only the owner can prune this store')
+    const payload = this.payloadFor(store) ?? loadStoreDraft(me)?.payload ?? null
+    if (!payload) throw new Error('Unlock or load the store before pruning products')
+    const idSet = opts.productIds ? new Set(opts.productIds) : null
+    const removed = payload.products.filter((product) => {
+      if (idSet) return idSet.has(product.id)
+      if (isProductDeprecated(product)) return true
+      return opts.includeLegacy ? isLegacyProduct(product) : false
+    })
+    if (!removed.length) return { removed: [], remaining: payload.products.length }
+    const removedIds = new Set(removed.map((product) => product.id))
+    const keeps = payload.products.filter((product) => !removedIds.has(product.id))
+    if (!keeps.length) throw new Error('A store must keep at least one product — delete the whole store instead')
+    const draft = loadStoreDraft(me)
+    const images: Record<string, { mime: string; dataUrl: string }> = {}
+    if (draft) for (const [id, img] of Object.entries(draft.images)) images[id] = { ...img }
+    for (const product of keeps) {
+      for (const ref of product.images) {
+        if (images[ref.id]) continue
+        const cached = this.imageFor(me, ref.id)
+        if (cached) {
+          const match = /^data:([^;,]+);/.exec(cached)
+          images[ref.id] = { mime: match?.[1] || 'image/jpeg', dataUrl: cached }
+        }
+      }
+    }
+    const publishedImageIds = [...new Set(payload.products.flatMap((product) => product.images.map((img) => img.id)))]
+    const nextPayload: StorePayload = {
+      ...payload,
+      products: keeps,
+      updatedAt: Date.now(),
+    }
+    await this.saveStore({
+      payload: nextPayload,
+      images,
+      isPrivate: store.isPrivate,
+      password: store.isPrivate ? this.passwordFor(store.address) ?? draft?.password ?? '' : '',
+      publishedImageIds,
+      lastCreatedAt: store.event.created_at,
+    })
+    this.nostr.log(
+      'info',
+      'stores',
+      `Removed ${removed.length} deprecated/legacy product(s) and requested relay deletion of old versions`,
+    )
+    return { removed, remaining: keeps.length }
+  }
+
+  /** Deprecate or restore one product (republishes store with bumped product version). */
+  async setProductStatus(
+    store: StoreSummary,
+    productId: string,
+    status: 'active' | 'deprecated',
+    opts: { supersededBy?: string } = {},
+  ): Promise<Event> {
+    const me = this.nostr.pubkey.value
+    if (!me || store.pubkey !== me) throw new Error('Only the owner can modify this store')
+    const payload = this.payloadFor(store) ?? loadStoreDraft(me)?.payload ?? null
+    if (!payload) throw new Error('Unlock or load the store before editing products')
+    const products = payload.products.map((product) => {
+      if (product.id !== productId) return product
+      const now = Date.now()
+      return {
+        ...product,
+        schemaVersion: PRODUCT_SCHEMA_VERSION,
+        categoryIds: product.categoryIds?.length ? product.categoryIds : productCategoryIds(product),
+        productVersion: productVersionOf(product) + 1,
+        status,
+        ...(status === 'deprecated'
+          ? { deprecatedAt: now, ...(opts.supersededBy ? { supersededBy: opts.supersededBy } : {}) }
+          : {}),
+        updatedAt: now,
+      }
+    })
+    const draft = loadStoreDraft(me)
+    const images: Record<string, { mime: string; dataUrl: string }> = {}
+    if (draft) for (const [id, img] of Object.entries(draft.images)) images[id] = { ...img }
+    for (const product of products) {
+      for (const ref of product.images) {
+        if (images[ref.id]) continue
+        const cached = this.imageFor(me, ref.id)
+        if (cached) {
+          const match = /^data:([^;,]+);/.exec(cached)
+          images[ref.id] = { mime: match?.[1] || 'image/jpeg', dataUrl: cached }
+        }
+      }
+    }
+    return this.saveStore({
+      payload: { ...payload, products },
+      images,
+      isPrivate: store.isPrivate,
+      password: store.isPrivate ? this.passwordFor(store.address) ?? draft?.password ?? '' : '',
+      publishedImageIds: [...new Set(payload.products.flatMap((product) => product.images.map((img) => img.id)))],
+      lastCreatedAt: store.event.created_at,
+    })
   }
 
   async deleteOwnStore(store: StoreSummary): Promise<void> {
@@ -840,6 +1163,7 @@ export class StoreService {
       `delete store ${store.storeId}`,
     )
     clearStoreDraft(me)
+    this.removeShadowStore(me, store.address)
     for (const id of imageIds) delete this.imageCache[this.imageKey(me, id)]
     this.removeStoreRuntime(store.address)
     this.publishStores()
@@ -854,12 +1178,8 @@ export class StoreService {
     const me = this.nostr.pubkey.value
     if (!me) throw new Error('No Nostr identity available')
     if (store.pubkey === me) throw new Error('You cannot lock a product from your own store')
-    const locked = this.orderForProduct(store.pubkey, store.storeId, product.id)
-    if (locked) {
-      throw new Error(
-        locked.isMine ? 'You already have this product in your cart' : 'This product is already locked by another buyer',
-      )
-    }
+    const existing = this.orderForProduct(store.pubkey, store.storeId, product.id)
+    if (existing) throw new Error('You already have this product in your cart')
     const now = Date.now()
     const orderId = `ord-${Math.random().toString(16).slice(2, 8)}${now.toString(16).slice(-3)}`
     const payload: StoreOrderPayload = {
@@ -876,8 +1196,8 @@ export class StoreService {
     }
     const template = buildStoreOrderTemplate(payload, { hashtag: this.hashtag })
     const event = this.nostr.sign(template)
-    const { ok } = await this.nostr.publishSigned(event, `lock ${product.name.slice(0, 24)}`)
-    if (ok === 0) throw new Error('No relay accepted the product lock — check Settings → Relays')
+    const { ok } = await this.nostr.publishSigned(event, `cart ${product.name.slice(0, 24)}`)
+    if (ok === 0) throw new Error('No relay accepted the cart order — check Settings → Relays')
     const storePayload = this.payloadFor(store)
     saveCartMeta(me, orderId, {
       productName: product.name,

@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Creates a local self-signed release keystore for the Nostr Hall Android app.
+# Creates a local self-signed release keystore for the Nostr Pub Android app.
 # Files are git-ignored; keep android/keystore/ + android/keystore.properties safe
 # to sign future APK updates with the same identity.
 set -euo pipefail
@@ -15,7 +15,7 @@ PW="$(head -c 48 /dev/urandom | base64 | tr -dc 'A-Za-z0-9' | head -c 24)"
 keytool -genkeypair -v -keystore "$KEYSTORE" -alias nostrhall \
   -keyalg RSA -keysize 2048 -validity 10000 \
   -storepass "$PW" -keypass "$PW" \
-  -dname "CN=Nostr Hall, OU=Android, O=Nostr Hall, L=Local, ST=Local, C=US"
+  -dname "CN=Nostr Pub, OU=Android, O=Nostr Pub, L=Local, ST=Local, C=US"
 cat > "$PROPS" <<PROPS
 storeFile=keystore/nostrhall-release.jks
 storePassword=$PW

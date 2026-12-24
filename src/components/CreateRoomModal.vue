@@ -26,7 +26,7 @@ const emit = defineEmits<{ (e: 'close'): void }>()
 
 const form = reactive({
   title: '',
-  hostName: loadStoredName(LS_KEYS.hostName, 'Host'),
+  hostName: loadStoredName(LS_KEYS.hostName, 'Pub Host'),
   mode: 'duplex' as RoomMode,
   video: true,
   audio: true,
@@ -83,15 +83,15 @@ async function submit(): Promise<void> {
     return
   }
   if (form.isPrivate && form.password.length < 4) {
-    error.value = 'Choose a password with at least 4 characters for a private room.'
+    error.value = 'Choose a password with at least 4 characters for a private Pub.'
     return
   }
-  const hostName = form.hostName.trim().slice(0, 32) || 'Host'
+  const hostName = form.hostName.trim().slice(0, 32) || 'Pub Host'
   submitting.value = true
   try {
     store(LS_KEYS.hostName, hostName)
     await app.createRoom({
-      title: form.title.trim().slice(0, 80) || 'Untitled room',
+      title: form.title.trim().slice(0, 80) || 'Untitled Pub',
       mode: form.mode,
       caps: { audio: form.audio, video: form.video, data: form.data },
       isPrivate: form.isPrivate,
@@ -110,25 +110,25 @@ async function submit(): Promise<void> {
 
 <template>
   <BaseModal
-    title="Create a room"
-    subtitle="Your browser becomes the server: it publishes single-use P2P WebRTC slots to Nostr and keeps them alive for guests."
+    title="Open a Pub"
+    subtitle="Your browser becomes the Pub Host: it publishes single-use P2P WebRTC slots to Nostr and keeps them alive for your mates."
     size="lg"
     :close-disabled="submitting"
     @close="emit('close')"
   >
     <div class="form-grid two">
       <label class="field">
-        <span class="field-label">Room title</span>
+        <span class="field-label">Pub title</span>
         <input v-model="form.title" class="input" maxlength="80" placeholder="Friday demo" autofocus />
       </label>
       <label class="field">
         <span class="field-label">Your display name</span>
-        <input v-model="form.hostName" class="input" maxlength="32" placeholder="Host" />
+        <input v-model="form.hostName" class="input" maxlength="32" placeholder="Pub Host" />
       </label>
     </div>
 
     <div class="field">
-      <span class="field-label">Room mode</span>
+      <span class="field-label">Pub mode</span>
       <div class="mode-grid">
         <button
           v-for="m in modeOptions"
@@ -189,7 +189,7 @@ async function submit(): Promise<void> {
       <label class="switch">
         <input v-model="form.isPrivate" type="checkbox" />
         <span class="switch-track"></span>
-        <span class="switch-label"><LockKeyhole :size="15" /> Private room (password encrypted)</span>
+        <span class="switch-label"><LockKeyhole :size="15" /> Private Pub (password encrypted)</span>
       </label>
       <div v-if="form.isPrivate" class="field">
         <div class="input-wrap">
@@ -197,7 +197,7 @@ async function submit(): Promise<void> {
             v-model="form.password"
             class="input"
             :type="showPassword ? 'text' : 'password'"
-            placeholder="Room password"
+            placeholder="Pub password"
             autocomplete="new-password"
             @keydown.enter="submit"
           />
@@ -232,7 +232,7 @@ async function submit(): Promise<void> {
         Publishes <strong>{{ form.poolSize }}</strong> offer{{ form.poolSize === 1 ? '' : 's' }} to
         <strong>{{ relayCount }}</strong> relay{{ relayCount === 1 ? '' : 's' }} tagged
         <code>#{{ hashtag }}</code>, renewed every {{ renewEvery }}, expires after {{ ttlLabel }} without renewal and is
-        deleted when consumed or when you close the room.
+        deleted when consumed or when you leave the Pub.
       </span>
     </div>
 
@@ -241,7 +241,7 @@ async function submit(): Promise<void> {
       <button type="button" class="btn btn-primary" :disabled="submitting" @click="submit">
         <LoaderCircle v-if="submitting" :size="16" class="spin" />
         <Plus v-else :size="16" />
-        <span>{{ submitting ? 'Publishing P2P slots…' : 'Create & publish' }}</span>
+        <span>{{ submitting ? 'Opening your Pub…' : 'Open the Pub' }}</span>
       </button>
     </template>
   </BaseModal>
@@ -279,9 +279,9 @@ async function submit(): Promise<void> {
   background: rgba(255, 255, 255, 0.05);
 }
 .mode-card.active {
-  border-color: rgba(139, 124, 255, 0.65);
-  background: rgba(139, 124, 255, 0.12);
-  box-shadow: inset 0 0 0 1px rgba(139, 124, 255, 0.2);
+  border-color: rgba(212, 164, 95, 0.65);
+  background: rgba(212, 164, 95, 0.12);
+  box-shadow: inset 0 0 0 1px rgba(212, 164, 95, 0.2);
   color: var(--text);
 }
 .mode-top {
@@ -296,7 +296,7 @@ async function submit(): Promise<void> {
   width: 30px;
   height: 30px;
   border-radius: 9px;
-  background: rgba(139, 124, 255, 0.16);
+  background: rgba(212, 164, 95, 0.16);
   color: #d6d0ff;
   flex: none;
 }
@@ -347,9 +347,9 @@ async function submit(): Promise<void> {
   background: rgba(255, 255, 255, 0.07);
 }
 .slot-btn.active {
-  border-color: rgba(139, 124, 255, 0.7);
-  background: rgba(139, 124, 255, 0.2);
-  color: #ebe7ff;
+  border-color: rgba(212, 164, 95, 0.7);
+  background: rgba(212, 164, 95, 0.2);
+  color: #f6ead8;
 }
 .private-box {
   display: flex;
@@ -364,8 +364,8 @@ async function submit(): Promise<void> {
     background 0.15s ease;
 }
 .private-box.on {
-  border-color: rgba(139, 124, 255, 0.36);
-  background: rgba(139, 124, 255, 0.07);
+  border-color: rgba(212, 164, 95, 0.36);
+  background: rgba(212, 164, 95, 0.07);
 }
 .switch-label {
   display: inline-flex;
@@ -397,7 +397,7 @@ async function submit(): Promise<void> {
 .publish-note code {
   font-family: var(--font-mono);
   font-size: 11.5px;
-  color: #cfc8ff;
+  color: #f4e2c2;
 }
 @media (max-width: 620px) {
   .form-grid.two,

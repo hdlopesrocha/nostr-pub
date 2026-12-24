@@ -36,7 +36,39 @@ import {
 } from './messengerProtocol'
 import { liveLocationManager, type StartLiveLocationOptions } from './liveLocation'
 import { normalizeGeoPoint, type GeoPoint, type LocationShareData } from './geo'
-import { catalogCategories, type CatalogProduct, type CatalogSort } from './catalog'
+import { catalogCategories, catalogCategoryFacets, type CatalogProduct, type CatalogSort } from './catalog'
+import {
+  BANNED_WORDS,
+  bannedWordsByLanguage,
+  findBannedWords,
+  productBannedMatches,
+  scanProductsForBannedWords,
+} from './moderation'
+import { categoryRegistry, type CategoryDefinition } from './categories'
+import { cartService, type CartService } from './cartService'
+import { orderService } from './orderService'
+import { paymentTracker } from './paymentTracker'
+import { arbitratorService } from './arbitratorService'
+import { disputeService } from './disputeService'
+import { socialService } from './socialService'
+import { audioService } from './audioService'
+import { donationService } from './donationService'
+import { datingService } from './datingService'
+import type { DatingPrivateProfile, DatingPhotoEntry, DatingPreferences, DatingSettings, DatingVisibility } from './datingProtocol'
+import {
+  normalizeOrderSnapshotMessage,
+  normalizeOrderUpdateMessage,
+  type OrderSnapshotMessage,
+} from './messengerProtocol'
+import { buildOrderSnapshot, normalizeOrderSnapshot, type OrderRecordV2, type OrderSnapshot } from './orderProtocol'
+import {
+  normalizeArbitratorFeePolicy,
+  normalizeArbitratorProfile,
+  arbitratorFeeSatsFor,
+  type ArbitratorProfile,
+} from './arbitratorProtocol'
+import { isDisputeReason, type DisputeReason, type DisputeAttachment } from './disputeProtocol'
+import type { SocialPostRecord, SocialMediaRef } from './socialProtocol'
 import { reportService } from './reportService'
 import {
   REPORT_CATEGORIES,
@@ -373,6 +405,7 @@ export function summarizeStore(store: StoreSummary) {
     location: payload?.location ? { ...payload.location } : null,
     productCount: payload ? payload.products.length : store.productCount,
     unlocked: !!payload,
+    localOnly: store.localOnly === true,
     payload: payload ? JSON.parse(JSON.stringify(payload)) : null,
     eventId: store.eventId,
     createdAt: store.createdAt,
@@ -424,8 +457,18 @@ export function summarizeCatalogProduct(entry: CatalogProduct) {
     name: entry.product.name,
     description: entry.product.description,
     category: entry.category,
+    categoryIds: [...entry.categoryIds],
+    categoryLabels: [...entry.categoryLabels],
     price: entry.product.price,
     currency: entry.product.currency,
+    availability: entry.product.availability ?? 'in_stock',
+    stock: entry.product.stock ?? null,
+    variants: entry.product.variants ? entry.product.variants.map((v) => ({ ...v })) : [],
+    shippingMinor: entry.product.shippingMinor ?? 0,
+    productVersion: entry.productVersion,
+    schemaVersion: entry.product.schemaVersion ?? 1,
+    status: entry.product.status ?? 'active',
+    deprecated: entry.deprecated,
     createdAt: entry.product.createdAt,
     images: entry.product.images.map((img) => ({ ...img })),
     storeAddress: entry.storeAddress,
@@ -439,6 +482,24 @@ export function summarizeCatalogProduct(entry: CatalogProduct) {
     distanceKm: entry.distanceKm,
     addedAt: entry.addedAt,
     image: entry.image ?? null,
+  }
+}
+
+export function summarizeMarketplaceOrder(record: OrderRecordV2) {
+  const active = orderService.get(record.snapshot.orderId)
+  const target = active ?? record
+  return {
+    orderId: target.snapshot.orderId,
+    role: target.role,
+    state: paymentTracker.get(target.snapshot.orderId)?.state ?? target.state,
+    snapshot: JSON.parse(JSON.stringify(target.snapshot)),
+    negotiatedEscrow: target.negotiatedEscrow ? JSON.parse(JSON.stringify(target.negotiatedEscrow)) : null,
+    timeline: target.timeline.map((event) => ({ ...event })),
+    createdAt: target.createdAt,
+    updatedAt: target.updatedAt,
+    payment: paymentTracker.get(target.snapshot.orderId)
+      ? paymentTracker.snapshot(paymentTracker.get(target.snapshot.orderId)!)
+      : null,
   }
 }
 
@@ -471,6 +532,17 @@ export function summarizeMessage(message: MessengerMessage) {
     ...(message.location ? { location: { ...message.location } } : {}),
     ts: message.ts,
     status: message.status,
+  }
+}
+
+export function summarizeSocialPost(record: SocialPostRecord) {
+  return {
+    id: record.id,
+    eventId: record.eventId,
+    authorPubkey: record.payload.authorPubkey,
+    authorNpub: contactNpub(record.payload.authorPubkey),
+    post: JSON.parse(JSON.stringify(record.payload)),
+    event: record.event,
   }
 }
 
@@ -511,21 +583,32 @@ export function summarizeEscrowRecord(record: EscrowContractRecord) {
     contract: record.contract ? JSON.parse(JSON.stringify(record.contract)) : null,
     sellerSigned: record.sellerSigned,
     buyerSigned: record.buyerSigned,
+    arbitratorSigned: record.arbitratorSigned,
     matched: record.matched,
     sellerContractEventId: record.sellerContractEventId,
     buyerContractEventId: record.buyerContractEventId,
+    arbitratorContractEventId: record.arbitratorContractEventId,
     status: state.status,
     state: {
       status: state.status,
       matched: state.matched,
       buyerSigned: state.buyerSigned,
       sellerSigned: state.sellerSigned,
+      arbitratorSigned: state.arbitratorSigned,
       funded: state.funded,
       delivered: state.delivered,
       disputed: state.disputed,
+      arbitrationAccepted: state.arbitrationAccepted,
+      arbitrationDecision: state.arbitrationDecision,
       released: state.released,
       refunded: state.refunded,
       cancelled: state.cancelled,
+      arbitrationAcceptedAction: state.arbitrationAcceptedAction
+        ? summarizeEscrowAction(state.arbitrationAcceptedAction)
+        : null,
+      arbitrationDecisionAction: state.arbitrationDecisionAction
+        ? summarizeEscrowAction(state.arbitrationDecisionAction)
+        : null,
       funding: state.funding ? summarizeEscrowAction(state.funding) : null,
       delivery: state.delivery ? summarizeEscrowAction(state.delivery) : null,
       releasePsbt: state.releasePsbt ? summarizeEscrowAction(state.releasePsbt) : null,
@@ -551,9 +634,64 @@ export function summarizeEscrowRequest(record: EscrowRequestRecord) {
   }
 }
 
+function summarizeAudioRoom(meta: import('./audioProtocol').AudioRoomMetadata) {
+  return JSON.parse(JSON.stringify(meta))
+}
+
+function summarizeAudioSession(session: import('./audioRoomSession').AudioRoomSession) {
+  return session.snapshot()
+}
+
+function summarizeDonationRecord(record: import('./donationService').DonationRecord) {
+  return JSON.parse(JSON.stringify(record))
+}
+
 function assertConfigEditable(): void {
   if (app.activeRoom.value || app.activeSession.value) {
-    throw new Error('Leave your room or session before changing identity, relays or hashtag')
+    throw new Error('Leave the Pub or session before changing identity, relays or hashtag')
+  }
+}
+
+function summarizeDatingProfile(profile: DatingPrivateProfile | null) {
+  if (!profile) return null
+  return {
+    profileId: profile.profileId,
+    displayName: profile.displayName,
+    age: profile.age,
+    bio: profile.bio,
+    locationLabel: profile.locationLabel,
+    approxLocation: profile.approxLocation ? { ...profile.approxLocation } : null,
+    languages: [...profile.languages],
+    interests: [...profile.interests],
+    hobbies: [...profile.hobbies],
+    lifestyle: [...profile.lifestyle],
+    occupation: profile.occupation,
+    personalInfo: profile.personalInfo,
+    visibility: profile.visibility,
+    fieldVisibility: { ...profile.fieldVisibility },
+    photos: profile.photos.map(summarizeDatingPhoto),
+    ageProofValid: true,
+    hasAgeCredential: !!profile.ageCredential,
+    createdAt: profile.createdAt,
+    updatedAt: profile.updatedAt,
+  }
+}
+
+function summarizeDatingPhoto(photo: DatingPhotoEntry) {
+  return {
+    id: photo.id,
+    main: photo.main,
+    order: photo.order,
+    visibility: photo.visibility,
+    width: photo.width,
+    height: photo.height,
+    mime: photo.mime,
+    size: photo.size,
+    sha256: photo.sha256,
+    createdAt: photo.createdAt,
+    caption: photo.caption ?? '',
+    blobId: photo.blobRef.blobId,
+    chunkCount: photo.blobRef.chunkCount,
   }
 }
 
@@ -740,12 +878,12 @@ export const api = {
     },
     orders: () => storeService.orders.value.map(summarizeOrder),
     cart: () => storeService.cartItems().map(summarizeCartItem),
-    /** Lock one product (adds a kind-30072 order event with status "locked"). */
+    /** Add one product to this identity's cart (publishes a kind-30072 order event with status "locked"). */
     lock: async (address: string, productId: string, buyerName = 'Buyer') => {
       const store = storeService.storeByAddress(address)
       if (!store) throw new Error('Store not found in the feed')
       const payload = storeService.payloadFor(store)
-      if (!payload) throw new Error('Unlock this private store before locking a product')
+      if (!payload) throw new Error('Unlock this private store before adding a product to your cart')
       const product = payload.products.find((p) => p.id === productId)
       if (!product) throw new Error('Product not found in this store')
       const order = await storeService.lockProduct(store, product, buyerName)
@@ -776,6 +914,347 @@ export const api = {
       const session = await app.joinPublicRoom(address, options)
       return new SessionHandle(session)
     },
+    /** Hierarchical category definitions (stable ids, parent/child, translations). */
+    categoryTree: () => categoryRegistry.flat().map((node) => ({ ...node })),
+    categoryFacets: (query = '') =>
+      catalogCategoryFacets(
+        storeService.catalog({ query }).filter((entry) => {
+          const store = storeService.storeByAddress(entry.storeAddress)
+          return !store || !reportService.isProductBlocked(store, entry.product.id)
+        }),
+      ),
+    deprecatedProducts: (address: string) => {
+      const store = storeService.storeByAddress(address)
+      return store ? storeService.deprecatedProducts(store).map((product) => JSON.parse(JSON.stringify(product))) : []
+    },
+    legacyProducts: (address: string) => {
+      const store = storeService.storeByAddress(address)
+      return store ? storeService.legacyProducts(store).map((product) => JSON.parse(JSON.stringify(product))) : []
+    },
+    /** Remove deprecated/legacy products and request NIP-09 deletion of superseded store events. */
+    pruneDeprecated: async (address: string, options: { includeLegacy?: boolean; productIds?: string[]; reason?: string } = {}) => {
+      const store = storeService.storeByAddress(address)
+      if (!store) throw new Error('Store not found in the feed')
+      return storeService.pruneDeprecatedProducts(store, options)
+    },
+    setProductStatus: async (address: string, productId: string, status: 'active' | 'deprecated') => {
+      const store = storeService.storeByAddress(address)
+      if (!store) throw new Error('Store not found in the feed')
+      const event = await storeService.setProductStatus(store, productId, status)
+      return { eventId: event.id }
+    },
+    isLocalOnly: (address: string) => storeService.isLocalOnlyStore(address),
+  },
+
+  /** Persistent multi-seller shopping cart with encrypted cross-device sync. */
+  cart: {
+    items: () => JSON.parse(JSON.stringify(cartService.items.value)),
+    count: () => cartService.itemCount(),
+    add: (input: {
+      storeAddress: string
+      productId: string
+      quantity?: number
+      variantId?: string
+    }) => {
+      const store = storeService.storeByAddress(input.storeAddress)
+      if (!store) throw new Error('Store not found in the feed')
+      const payload = storeService.payloadFor(store)
+      if (!payload) throw new Error('Unlock this private store before adding products')
+      const product = payload.products.find((entry) => entry.id === input.productId)
+      if (!product) throw new Error('Product not found in this store')
+      const item = cartService.addProduct({
+        storeAddress: store.address,
+        storeId: store.storeId,
+        storePubkey: store.pubkey,
+        storeName: payload.name || store.name,
+        storeNpub: store.npub,
+        product,
+        quantity: input.quantity ?? 1,
+        ...(input.variantId ? { variantId: input.variantId } : {}),
+      })
+      return JSON.parse(JSON.stringify(item))
+    },
+    setQuantity: (lineId: string, quantity: number) => cartService.setQuantity(lineId, quantity),
+    remove: (lineId: string) => cartService.removeItem(lineId),
+    clear: () => cartService.clear(),
+    totals: () => cartService.totals(),
+    validate: () =>
+      cartService.validate((item) => {
+        const store = storeService.storeByAddress(item.storeAddress)
+        if (!store) return { product: null }
+        const payload = storeService.payloadFor(store)
+        if (!payload) return { product: null, storeLocked: store.isPrivate }
+        return { product: payload.products.find((entry) => entry.id === item.productId) ?? null }
+      }),
+    syncNow: () => cartService.syncNow(),
+    loadRemote: () => cartService.loadRemote(),
+    lastSyncAt: () => cartService.lastSyncAt.value,
+  },
+
+  /** Immutable order snapshots, checkout and buyer/seller dashboards. */
+  orders: {
+    list: () => orderService.orders.value.map(summarizeMarketplaceOrder),
+    buyer: () => orderService.buyerOrders().map(summarizeMarketplaceOrder),
+    seller: () => orderService.sellerOrders().map(summarizeMarketplaceOrder),
+    get: (orderId: string) => {
+      const record = orderService.get(orderId)
+      return record ? summarizeMarketplaceOrder(record) : null
+    },
+    buildSnapshot: (input: Omit<OrderSnapshot, 'v' | 'schemaVersion' | 'type' | 'termsHash'>) =>
+      buildOrderSnapshot(input),
+    normalizeSnapshot: (input: unknown) => normalizeOrderSnapshot(input),
+    checkout: async (params: import('./orderService').CheckoutParams) => {
+      const result = await orderService.checkout(params)
+      return { orders: result.orders.map(summarizeMarketplaceOrder), totalSats: result.totalSats }
+    },
+    markShipped: async (orderId: string, shipping: { carrier?: string; trackingNumber?: string }) =>
+      summarizeMarketplaceOrder(await orderService.markShipped(orderId, shipping)),
+    validateSnapshotMessage: (input: unknown) => normalizeOrderSnapshotMessage(input),
+    validateUpdateMessage: (input: unknown) => normalizeOrderUpdateMessage(input),
+    publishUpdate: async (
+      orderId: string,
+      status: OrderRecordV2['state'],
+      options: { note?: string; shipping?: { carrier?: string; trackingNumber?: string }; txid?: string } = {},
+    ) => summarizeMarketplaceOrder(await orderService.publishOrderUpdate(orderId, status, options)),
+  },
+
+  /** Real-time Bitcoin payment tracker (blockchain is the source of truth). */
+  payments: {
+    list: () => paymentTracker.records.value.map((record) => paymentTracker.snapshot(record)),
+    get: (orderId: string) => {
+      const record = paymentTracker.get(orderId)
+      return record ? paymentTracker.snapshot(record) : null
+    },
+    refresh: async (orderId: string) => {
+      const record = await paymentTracker.refreshOrder(orderId)
+      return record ? paymentTracker.snapshot(record) : null
+    },
+    pollAll: () => paymentTracker.pollAll(true),
+    register: (input: import('./paymentTracker').RegisterPaymentInput) => {
+      const record = paymentTracker.register(input)
+      return paymentTracker.snapshot(record)
+    },
+  },
+
+  /** Independent arbitrator directory, profiles, fees and reputation. */
+  arbitrators: {
+    list: () =>
+      arbitratorService.list().map((entry) => ({
+        profile: JSON.parse(JSON.stringify(entry.profile)),
+        npub: entry.npub,
+        reputation: entry.reputation,
+        eventId: entry.eventId,
+        createdAt: entry.createdAt,
+      })),
+    get: (pubkey: string) => {
+      const profile = arbitratorService.get(pubkey)
+      return profile ? JSON.parse(JSON.stringify(profile)) : null
+    },
+    refresh: () => arbitratorService.refresh(),
+    fetchProfile: async (input: string) => JSON.parse(JSON.stringify(await arbitratorService.fetchProfile(input))),
+    publishProfile: async (input: Parameters<typeof arbitratorService.publishProfile>[0]) =>
+      JSON.parse(JSON.stringify(await arbitratorService.publishProfile(input))),
+    submitReview: async (input: Parameters<typeof arbitratorService.submitReview>[0]) =>
+      JSON.parse(JSON.stringify(await arbitratorService.submitReview(input))),
+    reputation: () => arbitratorService.reputation(),
+    feeFor: (profileInput: unknown, escrowAmountSats: number) => {
+      const profile = normalizeArbitratorProfile(profileInput)
+      return arbitratorFeeSatsFor(profile.feePolicy, escrowAmountSats)
+    },
+    validateProfile: (input: unknown) => normalizeArbitratorProfile(input),
+    validateFeePolicy: (input: unknown) => normalizeArbitratorFeePolicy(input),
+  },
+
+  /** Encrypted dispute evidence and arbitration workflow. */
+  disputes: {
+    list: () => JSON.parse(JSON.stringify(disputeService.records.value)),
+    get: (disputeId: string) => {
+      const record = disputeService.get(disputeId)
+      return record ? JSON.parse(JSON.stringify(record)) : null
+    },
+    forOrder: (orderId: string) => {
+      const record = disputeService.forOrder(orderId)
+      return record ? JSON.parse(JSON.stringify(record)) : null
+    },
+    open: async (orderId: string, reason: DisputeReason, description = '') => {
+      if (!isDisputeReason(reason)) throw new Error('Invalid dispute reason')
+      return JSON.parse(JSON.stringify(await disputeService.openDispute(orderId, reason, description)))
+    },
+    evidence: async (
+      orderId: string,
+      text: string,
+      attachments: Array<{ name: string; mime: string; size: number; dataUrl: string }> = [],
+    ) => JSON.parse(JSON.stringify(await disputeService.submitEvidence(orderId, text, attachments))),
+    message: async (orderId: string, text: string) =>
+      JSON.parse(JSON.stringify(await disputeService.sendDisputeMessage(orderId, text))),
+    accept: async (orderId: string) => JSON.parse(JSON.stringify(await disputeService.acceptArbitration(orderId))),
+    decide: async (orderId: string, decision: 'release' | 'refund', reason = '') =>
+      JSON.parse(JSON.stringify(await disputeService.decideDispute(orderId, decision, reason))),
+  },
+
+  /** Nostr social posts, replies, chunked media, discussion groups and radio/podcast. */
+  social: {
+    posts: () => socialService.posts.value.map(summarizeSocialPost),
+    rootPosts: () => socialService.rootPosts().map(summarizeSocialPost),
+    replies: (rootEventId: string) => socialService.repliesFor(rootEventId).map(summarizeSocialPost),
+    announcements: () => JSON.parse(JSON.stringify(socialService.announcements.value)),
+    radioStations: () => JSON.parse(JSON.stringify(socialService.radioStations())),
+    discussionFor: (postId: string) => {
+      const info = socialService.discussionFor(postId)
+      return info ? JSON.parse(JSON.stringify(info)) : null
+    },
+    publish: async (input: import('./socialService').PublishPostInput) =>
+      summarizeSocialPost(await socialService.publishPost(input)),
+    reply: async (parentEventId: string, input: Parameters<typeof socialService.publishReply>[1]) => {
+      const parent = socialService.getPost(parentEventId)
+      if (!parent) throw new Error('Parent post not found in the feed')
+      return summarizeSocialPost(await socialService.publishReply(parent, input))
+    },
+    fetchMedia: async (eventId: string, mediaId: string): Promise<string> => {
+      const post = socialService.getPost(eventId)
+      if (!post) throw new Error('Post not found in the feed')
+      const media = post.payload.media.find((entry) => entry.id === mediaId)
+      if (!media) throw new Error('Media reference not found on this post')
+      return socialService.fetchMedia(post, media)
+    },
+    publishDiscussion: async (postId: string, info: Parameters<typeof socialService.publishDiscussion>[1]) =>
+      JSON.parse(JSON.stringify(await socialService.publishDiscussion(postId, info))),
+    publishRadio: async (info: Parameters<typeof socialService.publishRadio>[0], text?: string) =>
+      JSON.parse(JSON.stringify(await socialService.publishRadio(info, text))),
+    endRadio: async (info: Parameters<typeof socialService.endRadio>[0]) => socialService.endRadio(info),
+    refresh: () => socialService.refresh(),
+  },
+
+  /** Post-linked Bitcoin donations: request events (kind 30080) + chain-verified status/totals. */
+  donations: {
+    list: (postEventId?: string) =>
+      donationService.donations.value
+        .filter((record) => !postEventId || record.payload.postEventId === postEventId)
+        .map(summarizeDonationRecord),
+    forPost: (postEventId: string) => donationService.donationsFor(postEventId).map(summarizeDonationRecord),
+    summary: (postEventId: string) => JSON.parse(JSON.stringify(donationService.summaryFor(postEventId))),
+    config: (postEventId: string) => {
+      const config = donationService.configFor(postEventId)
+      return config ? JSON.parse(JSON.stringify(config)) : null
+    },
+    setConfig: async (postEventId: string, input: { address: string; network: import('./escrowBitcoin').EscrowNetwork }) =>
+      JSON.parse(JSON.stringify(await donationService.setPostDonationConfig(postEventId, input))),
+    create: async (input: { postEventId: string; amountSats: number; donorName?: string }) =>
+      summarizeDonationRecord(await donationService.createDonation(input)),
+    attachPayment: async (donationId: string, txid: string) =>
+      summarizeDonationRecord(await donationService.attachPayment(donationId, txid)),
+    verify: async (donationId: string) => {
+      const record = await donationService.verifyDonation(donationId)
+      return record ? summarizeDonationRecord(record) : null
+    },
+    recentConfirmed: (limit = 5) => donationService.recentConfirmedDonations(limit).map(summarizeDonationRecord),
+    refresh: () => donationService.refresh(),
+  },
+
+  /** Post-linked live audio conversations: metadata, permissions, PTT/VAD, moderation + P2P audio tree. */
+  audio: {
+    rooms: () => audioService.rooms.value.map(summarizeAudioRoom),
+    liveRooms: () => audioService.liveRooms().map(summarizeAudioRoom),
+    room: (conversationId: string) => {
+      const room = audioService.getRoom(conversationId)
+      return room ? summarizeAudioRoom(room) : null
+    },
+    roomsForPost: (postEventId: string, includeEnded = false) =>
+      audioService.roomsForPost(postEventId, { includeEnded }).map(summarizeAudioRoom),
+    createRoom: async (input: import('./audioService').CreateAudioRoomInput) =>
+      summarizeAudioRoom(await audioService.createRoom(input)),
+    updateRoom: async (conversationId: string, patch: import('./audioService').UpdateAudioRoomInput) =>
+      summarizeAudioRoom(await audioService.updateRoom(conversationId, patch)),
+    endRoom: (conversationId: string) => audioService.endRoom(conversationId),
+    join: async (conversationId: string, options: { name?: string } = {}) => {
+      const session = await audioService.join(conversationId, options)
+      return summarizeAudioSession(session)
+    },
+    leave: () => audioService.leave(),
+    current: () => {
+      const session = audioService.activeSession.value
+      return session ? summarizeAudioSession(session) : null
+    },
+    requestToSpeak: async (password?: string) => {
+      const session = audioService.activeSession.value
+      if (!session) throw new Error('Join an audio conversation first')
+      return JSON.parse(JSON.stringify(await session.requestToSpeak(password)))
+    },
+    cancelSpeakRequest: async () => {
+      const session = audioService.activeSession.value
+      if (!session) throw new Error('Join an audio conversation first')
+      await session.cancelSpeakRequest()
+    },
+    approveSpeak: async (requestId: string) => {
+      const session = audioService.activeSession.value
+      if (!session) throw new Error('Join an audio conversation first')
+      await session.approveSpeak(requestId)
+    },
+    rejectSpeak: async (requestId: string, reason = '') => {
+      const session = audioService.activeSession.value
+      if (!session) throw new Error('Join an audio conversation first')
+      await session.rejectSpeak(requestId, reason)
+    },
+    revokeSpeaker: async (pubkey: string, reason = '') => {
+      const session = audioService.activeSession.value
+      if (!session) throw new Error('Join an audio conversation first')
+      await session.revokeSpeaker(pubkey, reason)
+    },
+    removeParticipant: async (pubkey: string, reason = '') => {
+      const session = audioService.activeSession.value
+      if (!session) throw new Error('Join an audio conversation first')
+      await session.removeParticipant(pubkey, reason)
+    },
+    addModerator: async (pubkey: string) => {
+      const session = audioService.activeSession.value
+      if (!session) throw new Error('Join an audio conversation first')
+      await session.addModerator(pubkey)
+    },
+    removeModerator: async (pubkey: string) => {
+      const session = audioService.activeSession.value
+      if (!session) throw new Error('Join an audio conversation first')
+      await session.removeModerator(pubkey)
+    },
+    enableMicrophone: async () => {
+      const session = audioService.activeSession.value
+      if (!session) throw new Error('Join an audio conversation first')
+      await session.enableMicrophone()
+    },
+    disableMicrophone: () => audioService.activeSession.value?.disableMicrophone(),
+    enableCamera: async () => {
+      const session = audioService.activeSession.value
+      if (!session) throw new Error('Join an audio conversation first')
+      await session.enableCamera()
+    },
+    disableCamera: () => audioService.activeSession.value?.disableCamera(),
+    enableScreenShare: async () => {
+      const session = audioService.activeSession.value
+      if (!session) throw new Error('Join an audio conversation first')
+      await session.enableScreenShare()
+    },
+    disableScreenShare: () => audioService.activeSession.value?.disableScreenShare(),
+    pushToTalkStart: async () => {
+      const session = audioService.activeSession.value
+      if (!session) throw new Error('Join an audio conversation first')
+      await session.startPushToTalk()
+    },
+    pushToTalkStop: () => audioService.activeSession.value?.stopPushToTalk(),
+    enableVoiceDetection: async () => {
+      const session = audioService.activeSession.value
+      if (!session) throw new Error('Join an audio conversation first')
+      await session.enableVoiceDetection()
+    },
+    disableVoiceDetection: () => audioService.activeSession.value?.disableVoiceDetection(),
+    refresh: () => audioService.refresh(),
+  },
+
+  /** Product text moderation (multilingual banned-word scanner). */
+  moderation: {
+    bannedWords: () => BANNED_WORDS.map((entry) => ({ ...entry })),
+    bannedWordsByLanguage: () => bannedWordsByLanguage(),
+    scanText: (text: string) => findBannedWords(text),
+    scanProduct: (product: Parameters<typeof productBannedMatches>[0]) => productBannedMatches(product),
+    scanProducts: (products: Parameters<typeof scanProductsForBannedWords>[0]) => scanProductsForBannedWords(products),
   },
 
   /** NIP-04 encrypted direct messages, contacts and private WebRTC room invitations. */
@@ -912,7 +1391,7 @@ export const api = {
       reportService.reportCount(storeAddress, productId),
   },
 
-  /** Self-custodial 2-of-2 Bitcoin escrow integrated with store orders. */
+  /** Self-custodial Bitcoin escrow: marketplace 2-of-3 (buyer/seller/arbitrator) + legacy 2-of-2. */
   escrow: {
     /** All escrow contract/action records from relays. */
     records: () => escrowService.records.value.map(summarizeEscrowRecord),
@@ -928,20 +1407,31 @@ export const api = {
     /** Buyer starts escrow for a locked order by sending an encrypted escrow-request DM. */
     request: async (orderId: string, options: RequestEscrowOptions = {}) =>
       summarizeEscrowRequest(await escrowService.requestEscrow(orderId, options)),
-    /** Seller accepts the buyer's latest escrow request by publishing the 2-of-2 contract event. */
+    /** Seller accepts the buyer's latest escrow request (v2 2-of-3 or legacy 2-of-2). */
     accept: async (orderId: string, options: AcceptEscrowOptions = {}) =>
       summarizeEscrowRecord(await escrowService.acceptEscrowRequest(orderId, options)),
-    /** Buyer co-signs the seller-proposed contract with identical terms. */
+    /** Seller accepts an immutable marketplace order snapshot and proposes a 2-of-3 contract. */
+    acceptOrder: async (orderId: string, options: import('./escrowService').AcceptOrderOptions = {}) =>
+      summarizeEscrowRecord(await escrowService.acceptOrder(orderId, options)),
+    /** Buyer, seller or arbitrator co-signs the escrow contract with identical terms. */
     sign: async (orderId: string) => summarizeEscrowRecord(await escrowService.signEscrowContract(orderId)),
+    /** Arbitrator accepts an open dispute. */
+    acceptArbitration: async (orderId: string) =>
+      summarizeEscrowRecord(await escrowService.acceptArbitration(orderId)),
+    /** Arbitrator records a release/refund decision (still needs a second 2-of-3 signature on-chain). */
+    decideArbitration: async (orderId: string, decision: 'release' | 'refund', reason = '') =>
+      summarizeEscrowRecord(await escrowService.decideArbitration(orderId, decision, reason)),
+    /** Read-only chain verification of the escrow deposit and confirmations (either party). */
+    verifyDeposit: async (orderId: string) => escrowService.verifyEscrowDeposit(orderId),
+    /** Verify the confirmed deposit on-chain and publish the funded action. */
+    confirmFunding: async (orderId: string) =>
+      summarizeEscrowRecord(await escrowService.confirmEscrowFunding(orderId)),
     /** Cancel an accepted but unfunded escrow (either party). */
     cancel: async (orderId: string, reason?: string) =>
       summarizeEscrowRecord(await escrowService.cancelEscrow(orderId, reason)),
     /** Flag a funded escrow as disputed (self escrow has no arbitrator; both parties must agree). */
     dispute: async (orderId: string, reason?: string) =>
       summarizeEscrowRecord(await escrowService.disputeEscrow(orderId, reason)),
-    /** Buyer verifies the deposit via the Bitcoin API and publishes the funded action. */
-    confirmFunding: async (orderId: string) =>
-      summarizeEscrowRecord(await escrowService.confirmEscrowFunding(orderId)),
     /** Seller marks a funded escrow order delivered. */
     markDelivered: async (orderId: string) =>
       summarizeEscrowRecord(await escrowService.markDelivered(orderId)),
@@ -994,14 +1484,123 @@ export const api = {
     /** Close an ended-call screen immediately. */
     dismiss: (): void => app.dismissCall(),
   },
+
+  /** Privacy-first decentralized Dating: profiles, encrypted discovery, likes/matches, NIP-44 messages, reports, moderation and appeals. */
+  dating: {
+    status: () => ({
+      loading: datingService.loading.value,
+      ready: datingService.ready.value,
+      isModerator: datingService.isModeratorNow(),
+      trustedRoots: [...datingService.trustedRoots.value],
+      ageIssuers: [...datingService.trustedAgeIssuers.value],
+      profile: summarizeDatingProfile(datingService.profile.value),
+      enforcement: JSON.parse(JSON.stringify(datingService.myEnforcement())),
+      governance: datingService.governance.value ? JSON.parse(JSON.stringify(datingService.governance.value.payload)) : null,
+      blocked: [...datingService.blocked.value],
+      matches: datingService.matches.value.length,
+      cards: Object.keys(datingService.cards.value).length,
+    }),
+    configureGovernanceRoots: (roots: string[]) => datingService.configureGovernanceRoots(roots),
+    configureAgeIssuers: (issuers: string[]) => datingService.configureAgeIssuers(issuers),
+    profile: () => summarizeDatingProfile(datingService.profile.value),
+    saveProfile: async (input: import('./datingService').DatingProfileInput) =>
+      summarizeDatingProfile(await datingService.saveProfile(input)),
+    setVisibility: async (visibility: DatingVisibility) =>
+      summarizeDatingProfile(await datingService.setVisibility(visibility)),
+    deactivateProfile: () => datingService.deactivateProfile(),
+    deleteProfile: () => datingService.deleteProfile(),
+    addPhoto: async (file: File, visibility?: import('./datingProtocol').DatingPhotoVisibility) =>
+      summarizeDatingPhoto(await datingService.addPhoto(file, visibility)),
+    updatePhoto: async (photoId: string, patch: { visibility?: import('./datingProtocol').DatingPhotoVisibility; caption?: string }) =>
+      (await datingService.updatePhoto(photoId, patch)).map(summarizeDatingPhoto),
+    setMainPhoto: async (photoId: string) => (await datingService.setMainPhoto(photoId)).map(summarizeDatingPhoto),
+    reorderPhotos: async (ids: string[]) => (await datingService.reorderPhotos(ids)).map(summarizeDatingPhoto),
+    deletePhoto: async (photoId: string) => (await datingService.deletePhoto(photoId)).map(summarizeDatingPhoto),
+    photoUrl: (ownerPubkey: string, photoId: string, variant: 'preview' | 'thumb' = 'thumb') =>
+      datingService.photoDataUrlFor(ownerPubkey, photoId, variant),
+    discover: (options: { query?: string; limit?: number; offset?: number; preferences?: Partial<DatingPreferences> } = {}) =>
+      JSON.parse(JSON.stringify(datingService.discover(options))),
+    card: (pubkey: string) => {
+      const card = datingService.getCard(pubkey)
+      return card ? JSON.parse(JSON.stringify(card)) : null
+    },
+    fetchCard: async (pubkey: string) => {
+      const card = await datingService.fetchProfileCard(pubkey)
+      return card ? JSON.parse(JSON.stringify(card)) : null
+    },
+    incomingLikes: () => JSON.parse(JSON.stringify(datingService.incomingLikeList())),
+    like: async (pubkey: string) => {
+      const res = await datingService.like(pubkey)
+      return JSON.parse(JSON.stringify(res))
+    },
+    pass: (pubkey: string) => datingService.pass(pubkey),
+    block: (pubkey: string) => datingService.block(pubkey),
+    unblock: (pubkey: string) => datingService.unblock(pubkey),
+    dismissIncomingLike: (pubkey: string) => datingService.dismissIncomingLike(pubkey),
+    matches: () =>
+      datingService.matches.value.map((m) => {
+        const view = datingService.matchView(m.matchId)
+        return view ? JSON.parse(JSON.stringify(view)) : null
+      }).filter(Boolean),
+    match: (matchId: string) => {
+      const view = datingService.matchView(matchId)
+      return view ? JSON.parse(JSON.stringify(view)) : null
+    },
+    messages: (matchId: string) => JSON.parse(JSON.stringify(datingService.messagesForMatch(matchId))),
+    sendMessage: async (
+      matchId: string,
+      text: string,
+      attachment?: { name: string; mime: string; dataUrl: string; width?: number; height?: number },
+    ) => JSON.parse(JSON.stringify(await datingService.sendMessage(matchId, text, attachment))),
+    markMatchRead: (matchId: string) => datingService.markMatchRead(matchId),
+    unmatch: (matchId: string) => datingService.unmatch(matchId),
+    rotateMatchKey: (matchId: string) => datingService.rotateMatchKey(matchId),
+    preferences: () => JSON.parse(JSON.stringify(datingService.preferences.value)),
+    updatePreferences: async (patch: Partial<DatingPreferences>) =>
+      JSON.parse(JSON.stringify(await datingService.updatePreferences(patch))),
+    settings: () => JSON.parse(JSON.stringify(datingService.settings.value)),
+    updateSettings: async (patch: Partial<DatingSettings>) =>
+      JSON.parse(JSON.stringify(await datingService.updateSettings(patch))),
+    enforcement: (pubkey: string) => JSON.parse(JSON.stringify(datingService.enforcementFor(pubkey))),
+    myDecisions: () => JSON.parse(JSON.stringify(datingService.myModerationDecisions())),
+    submitReport: (input: import('./datingService').DatingReportInput) => datingService.submitReport(input),
+    myReports: () => JSON.parse(JSON.stringify(datingService.myReports())),
+    myAppeals: () => JSON.parse(JSON.stringify(datingService.myAppeals())),
+    submitAppeal: (input: { targetDecisionEventId: string; explanation: string; evidenceFiles?: import('./datingService').DatingReportInput['evidenceFiles'] }) =>
+      datingService.submitAppeal(input),
+    prepareEvidenceUpload: (file: File) => datingService.prepareEvidenceUpload(file),
+    prepareMessageImage: (file: File) => datingService.prepareMessageImage(file),
+    moderation: {
+      isModerator: () => datingService.isModeratorNow(),
+      activeModerators: () => datingService.activeModerators(),
+      auditLog: () => JSON.parse(JSON.stringify(datingService.moderationAuditLog())),
+      cases: async (filter?: Parameters<typeof datingService.moderationCases>[0]) =>
+        JSON.parse(JSON.stringify(await datingService.moderationCases(filter ?? {}))),
+      appeals: async () => {
+        await datingService.refreshModerationData()
+        return JSON.parse(JSON.stringify(datingService.appealsForModeration()))
+      },
+      addNote: (reportId: string, text: string) => datingService.addModerationNote(reportId, text),
+      moderate: (input: import('./datingService').DatingModerationActionInput) => datingService.moderateReport(input),
+      claimAppeal: (appealId: string, assignTo?: string) => datingService.claimAppeal(appealId, assignTo),
+      reviewAppeal: (input: { appealId: string; decision: 'upheld' | 'overturned' | 'modified'; reason: string; expiresAt?: number }) =>
+        datingService.reviewAppeal(input),
+      evidence: (reportId: string, fileId: string) => datingService.getEvidenceDataUrl(reportId, fileId),
+      publishModerators: (moderators: string[]) => datingService.publishGovernanceModerators(moderators),
+      addModerator: (pubkey: string) => datingService.addModerator(pubkey),
+      removeModerator: (pubkey: string) => datingService.removeModerator(pubkey),
+    },
+  },
 }
 
 export type NostrWebRTCApi = typeof api
 
 declare global {
   interface Window {
+    /** Canonical Nostr Pub API object. */
+    NostrPub: NostrWebRTCApi
+    /** Backwards-compatible aliases pointing at the exact same API object. */
     NostrWebRTC: NostrWebRTCApi
-    /** Alias for the renamed Nostr Hall app (same API object). */
     NostrHall: NostrWebRTCApi
   }
 }

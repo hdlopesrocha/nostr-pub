@@ -116,12 +116,12 @@ const activeGuestSession = computed(() => app.activeSession.value)
 const inviteReusesRoom = computed(() => !!activeHostRoom.value && activeHostRoom.value.state.isPrivate)
 
 const avatarPalette = [
-  'linear-gradient(135deg,#8b7cff,#5b8cff)',
-  'linear-gradient(135deg,#22d3ee,#3b82f6)',
-  'linear-gradient(135deg,#34d399,#0ea5e9)',
-  'linear-gradient(135deg,#fbbf24,#f97316)',
-  'linear-gradient(135deg,#fb7185,#a855f7)',
-  'linear-gradient(135deg,#a78bfa,#ec4899)',
+  'linear-gradient(135deg,#d4a45f,#a96e3b)',
+  'linear-gradient(135deg,#7fa8a0,#5f8f88)',
+  'linear-gradient(135deg,#8fb88a,#6f9f96)',
+  'linear-gradient(135deg,#e0b36d,#c98f52)',
+  'linear-gradient(135deg,#d97a6c,#a96e3b)',
+  'linear-gradient(135deg,#d4a45f,#c98f52)',
 ]
 
 function avatarBg(name: string): string {
@@ -253,7 +253,7 @@ async function addContact(): Promise<void> {
     contactInput.value = ''
     contactName.value = ''
     selectPeer(contact.pubkey)
-    toast(`Added ${contact.name || shortNpubLabel(contact.npub)} to contacts`, 'success')
+    toast(`Added ${contact.name || shortNpubLabel(contact.npub)} to your mates`, 'success')
   } catch (err) {
     contactError.value = describeError(err)
   } finally {
@@ -264,7 +264,7 @@ async function addContact(): Promise<void> {
 async function removeContact(contact: ContactRecord): Promise<void> {
   try {
     await messengerService.removeContact(contact.pubkey)
-    toast('Contact removed', 'info')
+    toast('Mate removed', 'info')
   } catch (err) {
     toast(describeError(err), 'error')
   }
@@ -274,7 +274,7 @@ async function addActiveToContacts(): Promise<void> {
   if (!activePeer.value) return
   try {
     await messengerService.addContact(activePeer.value)
-    toast('Added to contacts', 'success')
+    toast('Added to your mates', 'success')
   } catch (err) {
     toast(describeError(err), 'error')
   }
@@ -359,8 +359,8 @@ function openInviteModal(): void {
     inviteForm.password = ''
   } else {
     const label = activeName.value
-    inviteForm.title = `Private room with ${label}`.slice(0, 80)
-    inviteForm.hostName = loadStoredName(LS_KEYS.hostName, 'Host') || 'Host'
+    inviteForm.title = `Private Pub with ${label}`.slice(0, 80)
+    inviteForm.hostName = loadStoredName(LS_KEYS.hostName, 'Pub Host') || 'Pub Host'
     inviteForm.mode = 'duplex'
     inviteForm.video = true
     inviteForm.audio = true
@@ -383,7 +383,7 @@ async function copyInvitePassword(): Promise<void> {
     inviteCopied.value = true
     if (copyTimer !== null) window.clearTimeout(copyTimer)
     copyTimer = window.setTimeout(() => (inviteCopied.value = false), 1600)
-    toast('Room password copied', 'success')
+    toast('Pub password copied', 'success')
   } catch {
     toast('Copy failed — select the password manually', 'warning')
   }
@@ -394,11 +394,11 @@ async function submitInvite(): Promise<void> {
   if (!peer || inviteSubmitting.value) return
   inviteError.value = ''
   if (app.activeSession.value) {
-    inviteError.value = 'Leave your current guest session before inviting someone to a room.'
+    inviteError.value = 'Leave your current guest session before inviting someone to a Pub.'
     return
   }
   if (app.activeRoom.value && !app.activeRoom.value.state.isPrivate) {
-    inviteError.value = 'Your current room is public. Close it to create a password-protected invite room.'
+    inviteError.value = 'Your current Pub is public. Leave it to create a password-protected Private Pub.'
     return
   }
   if (!app.activeRoom.value) {
@@ -425,8 +425,8 @@ async function submitInvite(): Promise<void> {
     showInvite.value = false
     toast(
       created.reusedRoom
-        ? 'Room invitation sent via encrypted DM'
-        : 'Private room created & invitation sent via encrypted DM',
+        ? 'Pub invitation sent via encrypted DM'
+        : 'Private Pub created & invitation sent via encrypted DM',
       'success',
     )
     scrollThread()
@@ -447,7 +447,7 @@ async function joinInvite(message: MessengerMessage): Promise<void> {
       await app.joinCallFromInvite(invite, {
         name: loadStoredName(LS_KEYS.guestName, 'Guest') || 'Guest',
       })
-      toast(`Joining call with ${invite.hostName || 'contact'}`, 'success')
+      toast(`Joining call with ${invite.hostName || 'your mate'}`, 'success')
       return
     }
     await app.acceptRoomInvite(invite, {
@@ -469,16 +469,16 @@ async function joinInvite(message: MessengerMessage): Promise<void> {
     <section class="messenger-page container">
       <div class="messenger-head">
         <div>
-          <span class="eyebrow"><MessagesSquare :size="13" /> Nostr Messenger</span>
-          <h1 class="page-title">Encrypted messages <span class="grad-text">&amp; room invites.</span></h1>
+          <span class="eyebrow"><MessagesSquare :size="13" /> Nostr Pub Messenger</span>
+          <h1 class="page-title">Catch up with <span class="grad-text">your mates.</span></h1>
           <p class="page-lead">
             Direct messages are NIP-04 encrypted (kind 4) between Nostr public keys, with a contact list synced as a
-            kind-3 event. Call a contact directly — a generated strong password and private call invite travel inside the
-            encrypted DM and open their call screen when they are online — or invite buyers to a private WebRTC room.
+            kind-3 event. Call a mate directly — a generated strong password and Private Pub call invite travel inside
+            the encrypted DM and open their call screen when they are online — or invite them to a Private Pub.
           </p>
         </div>
         <div class="messenger-stats">
-          <span class="stat-chip"><Users :size="13" /> <strong>{{ contacts.length }}</strong> contact{{ contacts.length === 1 ? '' : 's' }}</span>
+          <span class="stat-chip"><Users :size="13" /> <strong>{{ contacts.length }}</strong> mate{{ contacts.length === 1 ? '' : 's' }}</span>
           <span class="stat-chip"><MessageSquare :size="13" /> <strong>{{ conversations.length }}</strong> conversation{{ conversations.length === 1 ? '' : 's' }}</span>
           <span v-if="messengerService.totalUnread() > 0" class="stat-chip unread-chip">
             <span class="unread-dot"></span> {{ messengerService.totalUnread() }} unread
@@ -490,7 +490,7 @@ async function joinInvite(message: MessengerMessage): Promise<void> {
         <!-- Sidebar: contacts + conversations -->
         <aside class="sidebar">
           <form class="contact-form" @submit.prevent="addContact">
-            <div class="section-title"><Users :size="15" /> Add contact</div>
+            <div class="section-title"><Users :size="15" /> Add a Mate</div>
             <input
               v-model="contactInput"
               id="contact-key-input"
@@ -509,9 +509,9 @@ async function joinInvite(message: MessengerMessage): Promise<void> {
             <button type="submit" class="btn btn-primary btn-sm add-contact-btn" :disabled="addingContact">
               <LoaderCircle v-if="addingContact" :size="14" class="spin" />
               <UserPlus v-else :size="14" />
-              Add contact
+              Add Mate
             </button>
-            <p class="field-hint">Contacts are stored locally and published as your NIP-02 kind-3 contact list.</p>
+            <p class="field-hint">Your mates are stored locally and published as your NIP-02 kind-3 contact list.</p>
             <div v-if="contactError" class="banner banner-error">
               <CircleX :size="15" />
               <span>{{ contactError }}</span>
@@ -519,9 +519,9 @@ async function joinInvite(message: MessengerMessage): Promise<void> {
           </form>
 
           <div class="sidebar-section">
-            <div class="section-title"><Users :size="15" /> Contacts <span class="count-pill">{{ contacts.length }}</span></div>
+            <div class="section-title"><Users :size="15" /> Your Mates <span class="count-pill">{{ contacts.length }}</span></div>
             <div v-if="!contacts.length" class="sidebar-empty">
-              No contacts yet — add an npub above or message a seller from a store/cart.
+              No mates yet — add an npub above or message a seller from a store/cart.
             </div>
             <div v-else class="contact-list">
               <div v-for="contact in contacts" :key="contact.pubkey" class="contact-row">
@@ -545,8 +545,8 @@ async function joinInvite(message: MessengerMessage): Promise<void> {
                 <button
                   type="button"
                   class="icon-btn contact-remove-btn"
-                  :aria-label="`Remove contact ${contact.name || contact.npub}`"
-                  title="Remove contact"
+                  :aria-label="`Remove mate ${contact.name || contact.npub}`"
+                  title="Remove mate"
                   @click="removeContact(contact)"
                 >
                   <Trash2 :size="14" />
@@ -563,7 +563,7 @@ async function joinInvite(message: MessengerMessage): Promise<void> {
               <LoaderCircle :size="14" class="spin" /> Listening for encrypted DMs…
             </div>
             <div v-else-if="!conversations.length" class="sidebar-empty">
-              No conversations yet. Start a chat with a contact or send a message to a seller.
+              No conversations yet. Start a chat with a mate or send a message to a seller.
             </div>
             <div v-else class="conversation-list">
               <button
@@ -608,10 +608,10 @@ async function joinInvite(message: MessengerMessage): Promise<void> {
           <template v-if="!activePeer">
             <div class="thread-empty">
               <span class="thread-empty-icon"><MessagesSquare :size="30" /></span>
-              <h3>Select a contact or conversation</h3>
+              <h3>Select a mate or conversation</h3>
               <p>
                 Messages are encrypted end-to-end between Nostr keys with NIP-04 and delivered through relays. Add a
-                contact with their <code class="inline-code">npub</code> to start chatting, or open Messenger from a
+                mate with their <code class="inline-code">npub</code> to start chatting, or open Messenger from a
                 store order or the Cart.
               </p>
             </div>
@@ -634,25 +634,25 @@ async function joinInvite(message: MessengerMessage): Promise<void> {
                   class="btn btn-outline btn-sm add-active-contact-btn"
                   @click="addActiveToContacts"
                 >
-                  <UserPlus :size="14" /> Add contact
+                  <UserPlus :size="14" /> Add Mate
                 </button>
                 <button
                   type="button"
                   class="btn btn-outline btn-sm call-audio-btn"
                   :disabled="startingCall"
-                  title="Start an audio call (generated password sent via encrypted Nostr DM)"
+                  title="Start an Audio Call (generated password sent via encrypted Nostr DM)"
                   @click="startCall('audio')"
                 >
-                  <Phone :size="14" /> Audio call
+                  <Phone :size="14" /> Start an Audio Call
                 </button>
                 <button
                   type="button"
                   class="btn btn-soft btn-sm call-video-btn"
                   :disabled="startingCall"
-                  title="Start a video call (generated password sent via encrypted Nostr DM)"
+                  title="Start a Video Call (generated password sent via encrypted Nostr DM)"
                   @click="startCall('video')"
                 >
-                  <Video :size="14" /> Video call
+                  <Video :size="14" /> Start a Video Call
                 </button>
                 <button
                   type="button"
@@ -660,15 +660,15 @@ async function joinInvite(message: MessengerMessage): Promise<void> {
                   :class="sharingLocation ? 'btn-primary is-on' : 'btn-soft'"
                   :disabled="locationStarting"
                   data-testid="share-location-btn"
-                  :title="sharingLocation ? 'Stop sharing your live location' : 'Share your live location in real time (encrypted NIP-04 DM)'"
+                  :title="sharingLocation ? 'Stop sharing your live location' : 'Share Your Location in real time (encrypted NIP-04 DM)'"
                   @click="toggleLocationShare"
                 >
                   <LoaderCircle v-if="locationStarting" :size="14" class="spin" />
                   <MapPin v-else :size="14" />
-                  {{ locationStarting ? 'Locating…' : sharingLocation ? 'Stop live location' : 'Share live location' }}
+                  {{ locationStarting ? 'Locating…' : sharingLocation ? 'Stop Sharing Location' : 'Share Your Location' }}
                 </button>
                 <button type="button" class="btn btn-soft btn-sm invite-btn" @click="openInviteModal">
-                  <Radio :size="14" /> Invite to WebRTC room
+                  <Radio :size="14" /> Invite to the Pub
                 </button>
               </div>
             </header>
@@ -683,7 +683,7 @@ async function joinInvite(message: MessengerMessage): Promise<void> {
                 <span class="thread-intro-icon"><KeyRound :size="22" /></span>
                 <h4>No messages with {{ activeName }} yet</h4>
                 <p>
-                  Say hello, share your live location in real time, or invite them to a private WebRTC room — every
+                  Say hello, share your live location in real time, or invite them to a Private Pub — every
                   message and update travels encrypted inside NIP-04 DMs.
                 </p>
               </div>
@@ -715,15 +715,15 @@ async function joinInvite(message: MessengerMessage): Promise<void> {
                         <component :is="message.invite.purpose === 'call' ? Phone : LockKeyhole" :size="16" />
                       </span>
                       <div>
-                        <strong>{{ message.invite.purpose === 'call' ? 'WebRTC call' : 'WebRTC room invitation' }}</strong>
+                        <strong>{{ message.invite.purpose === 'call' ? 'Pub Call' : 'Private Pub invitation' }}</strong>
                         <span class="invite-sub">
-                          {{ message.invite.purpose === 'call' ? 'Private call · strong password' : 'Private room · generated strong password' }}
+                          {{ message.invite.purpose === 'call' ? 'Private call · strong password' : 'Private Pub · generated strong password' }}
                         </span>
                       </div>
                     </div>
                     <div class="invite-title">{{ message.invite.title }}</div>
                     <div class="invite-meta">
-                      Host: {{ message.invite.hostName }}
+                      Pub Host: {{ message.invite.hostName }}
                       <template v-if="message.invite.purpose === 'call'">
                         · {{ message.invite.media === 'audio' ? 'Audio' : 'Video' }} call
                       </template>
@@ -732,12 +732,12 @@ async function joinInvite(message: MessengerMessage): Promise<void> {
                     <p class="invite-note">
                       <template v-if="message.invite.purpose === 'call'">
                         The generated call password is delivered inside this NIP-04 encrypted DM. If you were online,
-                        the incoming call screen opened automatically; you can also join here while the private room is
+                        the incoming call screen opened automatically; you can also join here while the Private Pub is
                         still live.
                       </template>
                       <template v-else>
-                        The room password is delivered inside this NIP-04 encrypted DM. Joining decrypts the host's offer
-                        locally in your browser.
+                        The Pub password is delivered inside this NIP-04 encrypted DM. Entering decrypts the Pub Host's
+                        offer locally in your browser.
                       </template>
                     </p>
                     <div class="invite-actions">
@@ -754,10 +754,10 @@ async function joinInvite(message: MessengerMessage): Promise<void> {
                           joiningInviteId === message.id
                             ? message.invite.purpose === 'call'
                               ? 'Joining call…'
-                              : 'Joining private room…'
+                              : 'Entering Private Pub…'
                             : message.invite.purpose === 'call'
-                              ? 'Join call'
-                              : 'Join private room'
+                              ? 'Answer Call'
+                              : 'Enter the Pub'
                         }}
                       </button>
                       <span v-else class="badge badge-green">
@@ -862,41 +862,41 @@ async function joinInvite(message: MessengerMessage): Promise<void> {
 
     <BaseModal
       v-if="showInvite"
-      title="Invite to a WebRTC room"
-      :subtitle="`Send a private room invitation to ${activeName || 'this contact'} as an encrypted NIP-04 DM.`"
+      title="Invite Your Mates"
+      :subtitle="`Send a Private Pub invitation to ${activeName || 'this mate'} as an encrypted NIP-04 DM.`"
       size="lg"
       :close-disabled="inviteSubmitting"
       @close="showInvite = false"
     >
       <div v-if="activeGuestSession" class="banner banner-error">
         <CircleX :size="16" />
-        <span>Leave your current guest session before inviting someone to a room.</span>
+        <span>Leave your current guest session before inviting someone to a Pub.</span>
       </div>
       <template v-else-if="activeHostRoom">
         <div v-if="inviteReusesRoom" class="banner banner-info">
           <ShieldCheck :size="16" />
           <span>
-            You are already hosting <strong>{{ activeHostRoom.state.title }}</strong>. This invitation reuses your
-            active private room and its password.
+            You are already the Pub Host of <strong>{{ activeHostRoom.state.title }}</strong>. This invitation reuses
+            your active Private Pub and its password.
           </span>
         </div>
         <div v-else class="banner banner-amber">
           <CircleX :size="16" />
           <span>
-            Your current room is public. Close it to create a password-protected invite room, or share the public room
+            Your current Pub is public. Leave it to create a password-protected Private Pub, or share the Public Pub
             from your store page.
           </span>
         </div>
       </template>
       <template v-else>
         <label class="field">
-          <span class="field-label">Room title</span>
-          <input v-model="inviteForm.title" class="input invite-title-input" maxlength="80" placeholder="Private room" />
+          <span class="field-label">Pub title</span>
+          <input v-model="inviteForm.title" class="input invite-title-input" maxlength="80" placeholder="Private Pub" />
         </label>
 
         <div class="form-grid two">
           <label class="field">
-            <span class="field-label">Room mode</span>
+            <span class="field-label">Pub mode</span>
             <select v-model="inviteForm.mode" class="input">
               <option value="duplex">{{ MODE_LABELS.duplex }} (duplex)</option>
               <option value="broadcast">{{ MODE_LABELS.broadcast }} (broadcast)</option>
@@ -905,7 +905,7 @@ async function joinInvite(message: MessengerMessage): Promise<void> {
           </label>
           <label class="field">
             <span class="field-label">Your display name</span>
-            <input v-model="inviteForm.hostName" class="input" maxlength="32" placeholder="Host" />
+            <input v-model="inviteForm.hostName" class="input" maxlength="32" placeholder="Pub Host" />
           </label>
         </div>
 
@@ -935,7 +935,7 @@ async function joinInvite(message: MessengerMessage): Promise<void> {
         </div>
 
         <div class="field">
-          <span class="field-label">Generated strong room password</span>
+          <span class="field-label">Generated strong Pub password</span>
           <div class="invite-password-row">
             <div class="input-wrap">
               <input
@@ -963,9 +963,9 @@ async function joinInvite(message: MessengerMessage): Promise<void> {
             </button>
           </div>
           <p class="field-hint">
-            Creates an invite-only private WebRTC room (never listed in WebRTC rooms): P2P offers, answers and signals are
-            encrypted with AES-256-GCM using a key derived from this password (PBKDF2-SHA-256). Only the invitee
-            receives the password, inside the NIP-04 encrypted DM.
+            Creates an invite-only Private Pub (never listed in Pubs Open Now): P2P offers, answers and signals are
+            encrypted with AES-256-GCM using a key derived from this password (PBKDF2-SHA-256). Only the mate you
+            invite receives the password, inside the NIP-04 encrypted DM.
           </p>
         </div>
       </template>
@@ -990,10 +990,10 @@ async function joinInvite(message: MessengerMessage): Promise<void> {
           <span>
             {{
               inviteSubmitting
-                ? 'Creating room & sending…'
+                ? 'Opening Pub & sending…'
                 : inviteReusesRoom
-                  ? 'Send invitation'
-                  : 'Create room & send invite'
+                  ? 'Invite your mate'
+                  : 'Open a Pub & invite'
             }}
           </span>
         </button>
@@ -1058,7 +1058,7 @@ async function joinInvite(message: MessengerMessage): Promise<void> {
   color: var(--text);
 }
 .unread-chip {
-  border-color: rgba(139, 124, 255, 0.35);
+  border-color: rgba(212, 164, 95, 0.35);
   color: #dcd6ff;
 }
 .unread-dot {
@@ -1178,8 +1178,8 @@ async function joinInvite(message: MessengerMessage): Promise<void> {
 }
 .contact-item.active,
 .conversation-item.active {
-  background: rgba(139, 124, 255, 0.14);
-  border-color: rgba(139, 124, 255, 0.3);
+  background: rgba(212, 164, 95, 0.14);
+  border-color: rgba(212, 164, 95, 0.3);
 }
 .contact-remove-btn {
   width: 28px;
@@ -1198,7 +1198,7 @@ async function joinInvite(message: MessengerMessage): Promise<void> {
   width: 34px;
   height: 34px;
   border-radius: 11px;
-  color: #07101f;
+  color: #1a120c;
   font-size: 13px;
   font-weight: 800;
   flex: none;
@@ -1254,7 +1254,7 @@ async function joinInvite(message: MessengerMessage): Promise<void> {
   padding: 0 5px;
   border-radius: 99px;
   background: var(--accent-grad);
-  color: #07101f;
+  color: #1a120c;
   font-size: 10.5px;
   font-weight: 800;
 }
@@ -1265,7 +1265,7 @@ async function joinInvite(message: MessengerMessage): Promise<void> {
   flex-direction: column;
   min-width: 0;
   min-height: 0;
-  background: rgba(5, 9, 17, 0.25);
+  background: rgba(20, 15, 12, 0.25);
 }
 .thread-empty {
   display: flex;
@@ -1285,8 +1285,8 @@ async function joinInvite(message: MessengerMessage): Promise<void> {
   width: 60px;
   height: 60px;
   border-radius: 18px;
-  background: rgba(139, 124, 255, 0.14);
-  color: #cfc8ff;
+  background: rgba(212, 164, 95, 0.14);
+  color: #f4e2c2;
 }
 .thread-empty h3 {
   font-size: 18px;
@@ -1427,8 +1427,8 @@ async function joinInvite(message: MessengerMessage): Promise<void> {
 }
 .msg-row.self .msg-bubble {
   border-radius: 14px 14px 4px 14px;
-  border-color: rgba(139, 124, 255, 0.34);
-  background: rgba(139, 124, 255, 0.18);
+  border-color: rgba(212, 164, 95, 0.34);
+  background: rgba(212, 164, 95, 0.18);
   color: #f1efff;
 }
 .invite-card {
@@ -1439,9 +1439,9 @@ async function joinInvite(message: MessengerMessage): Promise<void> {
   max-width: 100%;
   padding: 13px;
   border-radius: 15px;
-  border: 1px solid rgba(139, 124, 255, 0.36);
+  border: 1px solid rgba(212, 164, 95, 0.36);
   background:
-    radial-gradient(120% 90% at 0% 0%, rgba(139, 124, 255, 0.16), transparent 55%),
+    radial-gradient(120% 90% at 0% 0%, rgba(212, 164, 95, 0.16), transparent 55%),
     rgba(12, 20, 36, 0.85);
 }
 .invite-top {
@@ -1456,8 +1456,8 @@ async function joinInvite(message: MessengerMessage): Promise<void> {
   width: 34px;
   height: 34px;
   border-radius: 10px;
-  background: rgba(139, 124, 255, 0.2);
-  color: #d9d3ff;
+  background: rgba(212, 164, 95, 0.2);
+  color: #f4e2c2;
   flex: none;
 }
 .invite-top > div {
@@ -1503,9 +1503,9 @@ async function joinInvite(message: MessengerMessage): Promise<void> {
   width: min(390px, 100%);
   padding: 12px;
   border-radius: 15px;
-  border: 1px solid rgba(34, 211, 238, 0.32);
+  border: 1px solid rgba(127, 168, 160, 0.32);
   background:
-    radial-gradient(120% 90% at 0% 0%, rgba(34, 211, 238, 0.12), transparent 55%),
+    radial-gradient(120% 90% at 0% 0%, rgba(127, 168, 160, 0.12), transparent 55%),
     rgba(12, 20, 36, 0.88);
 }
 .location-card.ended {
@@ -1525,12 +1525,12 @@ async function joinInvite(message: MessengerMessage): Promise<void> {
   width: 34px;
   height: 34px;
   border-radius: 10px;
-  background: rgba(34, 211, 238, 0.16);
-  color: #a5f3fc;
+  background: rgba(127, 168, 160, 0.16);
+  color: #d6e6e2;
   flex: none;
 }
 .location-card.ended .location-icon {
-  background: rgba(148, 163, 184, 0.12);
+  background: rgba(235, 213, 186, 0.12);
   color: var(--muted);
 }
 .location-title {
@@ -1557,13 +1557,13 @@ async function joinInvite(message: MessengerMessage): Promise<void> {
   height: 6px;
   border-radius: 50%;
   background: var(--green);
-  box-shadow: 0 0 0 3px rgba(52, 211, 153, 0.16);
+  box-shadow: 0 0 0 3px rgba(143, 184, 138, 0.16);
   display: inline-block;
   animation: locPulse 1.8s ease-in-out infinite;
 }
 @keyframes locPulse {
   50% {
-    box-shadow: 0 0 0 5px rgba(52, 211, 153, 0.05);
+    box-shadow: 0 0 0 5px rgba(143, 184, 138, 0.05);
   }
 }
 .location-map-holder {
@@ -1583,7 +1583,7 @@ async function joinInvite(message: MessengerMessage): Promise<void> {
   justify-content: flex-end;
 }
 .share-location-btn.is-on {
-  box-shadow: 0 0 0 2px rgba(52, 211, 153, 0.25);
+  box-shadow: 0 0 0 2px rgba(143, 184, 138, 0.25);
 }
 .composer {
   display: flex;
@@ -1631,9 +1631,9 @@ async function joinInvite(message: MessengerMessage): Promise<void> {
   font-weight: 700;
 }
 .slot-btn.active {
-  border-color: rgba(139, 124, 255, 0.65);
-  background: rgba(139, 124, 255, 0.2);
-  color: #ebe7ff;
+  border-color: rgba(212, 164, 95, 0.65);
+  background: rgba(212, 164, 95, 0.2);
+  color: #f6ead8;
 }
 .invite-password-row {
   display: flex;

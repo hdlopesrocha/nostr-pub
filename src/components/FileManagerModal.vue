@@ -71,7 +71,7 @@ function onSelfDownload(fileId: string): void {
       <p class="fm-note">
         Create folders, upload files, rename, move, delete, or toggle <strong>Shared</strong>. Guests only see shared
         items (and only when every parent folder is shared) and file bytes are streamed only when a guest requests a
-        download. Nothing is published to Nostr relays.
+        download. Nothing is published to Nostr relays. This file space belongs to your Pub.
       </p>
     </div>
 
@@ -131,7 +131,7 @@ function onSelfDownload(fileId: string): void {
 .fm-bar {
   height: 6px;
   border-radius: 99px;
-  background: rgba(148, 163, 184, 0.16);
+  background: rgba(235, 213, 186, 0.16);
   overflow: hidden;
 }
 .fm-bar i {

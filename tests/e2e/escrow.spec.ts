@@ -81,7 +81,7 @@ async function publishTestStore(
 }
 
 test.describe('Self-escrow payment system', () => {
-  test('full store escrow flow: request → proposed contract → buyer co-sign → fund → delivered → release PSBT co-sign/broadcast → paid cart', async ({
+  test('full legacy 2-of-2 escrow flow: request → proposed contract → buyer co-sign → fund → delivered → release PSBT co-sign/broadcast → paid order', async ({
     browser,
     request,
   }) => {
@@ -126,38 +126,29 @@ test.describe('Self-escrow payment system', () => {
     const sellerPk = await seller.page.evaluate(() => window.NostrWebRTC.identity.getPublicKey())
     const buyerPk = await buyer.page.evaluate(() => window.NostrWebRTC.identity.getPublicKey())
 
-    // Buyer finds the store, locks the product (order stays locked) and opens Cart.
-    await buyer.page.locator('.nav-tab', { hasText: 'Stores' }).click()
-    const card = buyer.page.locator('.store-card', { hasText: 'Alice Escrow Store' }).first()
-    await expect(card).toBeVisible({ timeout: 25_000 })
-    await card.locator('.view-store-btn').click()
-    const productCard = buyer.page.locator('.product-card', { hasText: 'Escrow Widget' })
-    await expect(productCard).toBeVisible({ timeout: 20_000 })
-    await productCard.locator('.lock-btn').click()
-    await expect(productCard).toContainText('In your cart · Locked')
-    const orderId = await buyer.page.evaluate(() => window.NostrWebRTC.stores.cart()[0].order.orderId)
+    // Buyer discovers the store and locks the legacy unlocked order through the API.
+    await expect
+      .poll(async () =>
+        buyer.page.evaluate((addr) => window.NostrWebRTC.stores.list().some((s) => s.address === addr), saved.address),
+      )
+      .toBe(true)
+    const locked = await buyer.page.evaluate(async (addr) => {
+      return await window.NostrWebRTC.stores.lock(addr, 'prd-escrow', 'API Buyer')
+    }, saved.address)
+    const orderId = locked.orderId
     expect(orderId).toMatch(/^ord-/)
+    expect(await buyer.page.evaluate(() => window.NostrWebRTC.stores.cart()[0]?.productName)).toBe('Escrow Widget')
 
-    await buyer.page.locator('.nav-tab', { hasText: 'Cart' }).click()
-    await expect(buyer.page.locator('.cart-view')).toBeVisible()
-    const lockedItem = buyer.page.locator('.cart-section[data-section="locked"] .cart-item').first()
-    await expect(lockedItem.locator('[data-testid="escrow-start-btn"]')).toBeVisible()
-    await expect(lockedItem).toContainText('Self escrow')
-
-    // Buyer starts escrow: modal shows 2-of-2 self escrow + derived refund address; request is encrypted DM.
-    await lockedItem.locator('[data-testid="escrow-start-btn"]').click()
-    let modal = buyer.page.locator('.modal')
-    await expect(modal).toBeVisible()
-    await expect(modal.locator('.modal-title')).toHaveText('Pay with self escrow')
-    await expect(modal.locator('.escrow-modal-summary')).toContainText('2-of-2 P2WSH multisig')
-    const refundInput = modal.locator('input.mono')
-    await expect(refundInput).toHaveValue(/^bc1q/)
-    await refundInput.fill(buyerWallet.address)
-    await modal.locator('[data-testid="escrow-request-submit"]').click()
-    await expect(buyer.page.locator('.modal')).toHaveCount(0, { timeout: 20_000 })
-    const buyerEscrowPanel = buyer.page.locator('.cart-section[data-section="locked"] [data-testid="escrow-panel"]').first()
-    await expect(buyerEscrowPanel).toHaveAttribute('data-escrow-status', 'requested')
-    await expect(buyerEscrowPanel).toContainText('Escrow requested')
+    // Buyer starts escrow through the API: request is sent as an encrypted DM.
+    const requested = await buyer.page.evaluate(async (input) => {
+      return await window.NostrWebRTC.escrow.request(input.orderId, { refundAddress: input.refundAddress })
+    }, { orderId, refundAddress: buyerWallet.address })
+    expect(requested.request).toMatchObject({
+      v: 1,
+      type: 'escrow-request',
+      orderId,
+      buyerRefundAddress: buyerWallet.address,
+    })
     await expect.poll(async () => (await relayEvents(request, 4)).length).toBe(1)
     const requestDm = (await relayEvents(request, 4))[0]
     expect(requestDm.content).toContain('?iv=')
@@ -175,7 +166,7 @@ test.describe('Self-escrow payment system', () => {
     await expect(sellerEscrowPanel.locator('[data-testid="escrow-accept-btn"]')).toBeVisible({ timeout: 20_000 })
     await expect(sellerEscrowPanel.locator('[data-testid="escrow-request-info"]')).toContainText('$100')
     await sellerEscrowPanel.locator('[data-testid="escrow-accept-btn"]').click()
-    modal = seller.page.locator('.modal')
+    let modal = seller.page.locator('.modal')
     await expect(modal).toBeVisible()
     await expect(modal.locator('.modal-title')).toHaveText('Accept self escrow')
     const payoutInput = modal.locator('input.mono')
@@ -202,10 +193,9 @@ test.describe('Self-escrow payment system', () => {
     expect(sellerContract.escrowAddress).toMatch(/^bc1q/)
     expect(sellerContract.witnessScript).toMatch(/^5221/)
 
-    // Buyer co-signs the identical contract terms.
-    await expect(buyerEscrowPanel.locator('[data-testid="escrow-sign-btn"]')).toBeVisible({ timeout: 20_000 })
-    await buyerEscrowPanel.locator('[data-testid="escrow-sign-btn"]').click()
-    await expect(buyerEscrowPanel).toHaveAttribute('data-escrow-status', 'accepted', { timeout: 20_000 })
+    // Buyer co-signs the identical contract terms through the API.
+    const signed = await buyer.page.evaluate(async (id) => await window.NostrWebRTC.escrow.sign(id), orderId)
+    expect(signed).toMatchObject({ matched: true, status: 'accepted', buyerSigned: true, sellerSigned: true })
     await expect.poll(async () => (await relayEvents(request, 30073)).length).toBe(2)
     const contracts = await relayEvents(request, 30073)
     expect(contracts.map((e) => e.pubkey).sort()).toEqual([buyerPk, sellerPk].sort())
@@ -213,29 +203,28 @@ test.describe('Self-escrow payment system', () => {
     const escrowSnapshot = await buyer.page.evaluate((id) => window.NostrWebRTC.escrow.get(id), orderId)
     expect(escrowSnapshot).toMatchObject({ matched: true, status: 'accepted', buyerSigned: true, sellerSigned: true })
     expect(escrowSnapshot?.contract?.amountSats).toBeGreaterThan(1100)
-    await expect(buyerEscrowPanel.locator('[data-testid="escrow-address"]')).toHaveText(sellerContract.escrowAddress)
+    expect(escrowSnapshot?.contract?.escrowAddress).toBe(sellerContract.escrowAddress)
     await expect(sellerEscrowPanel).toHaveAttribute('data-escrow-status', 'accepted', { timeout: 20_000 })
 
-    // Mock BTC deposit at the 2-of-2 address; buyer verifies funding.
+    // Mock BTC deposit at the 2-of-2 address; buyer verifies funding through the API.
     chain.utxos[sellerContract.escrowAddress] = [
       { txid: '11'.repeat(32), vout: 0, value: escrowSnapshot!.contract!.amountSats },
     ]
-    await buyerEscrowPanel.locator('[data-testid="escrow-verify-funding-btn"]').click()
-    await expect(buyerEscrowPanel).toHaveAttribute('data-escrow-status', 'funded', { timeout: 20_000 })
-    await expect(buyerEscrowPanel).toContainText('Funded in self escrow')
+    const funded = await buyer.page.evaluate(async (id) => await window.NostrWebRTC.escrow.confirmFunding(id), orderId)
+    expect(funded.status).toBe('funded')
     expect(chain.utxoRequests).toContain(sellerContract.escrowAddress)
     expect(await buyer.page.evaluate((id) => window.NostrWebRTC.escrow.get(id)?.status, orderId)).toBe('funded')
+    await expect(sellerEscrowPanel).toHaveAttribute('data-escrow-status', 'funded', { timeout: 20_000 })
 
-    // Seller marks delivered.
+    // Seller marks delivered in the store order UI.
     await expect(sellerEscrowPanel.locator('[data-testid="escrow-mark-delivered-btn"]')).toBeVisible({ timeout: 20_000 })
     await sellerEscrowPanel.locator('[data-testid="escrow-mark-delivered-btn"]').click()
     await expect(sellerEscrowPanel).toHaveAttribute('data-escrow-status', 'delivered', { timeout: 20_000 })
-    await expect(buyerEscrowPanel).toHaveAttribute('data-escrow-status', 'delivered', { timeout: 20_000 })
-    await expect(buyerEscrowPanel.locator('[data-testid="escrow-release-btn"]')).toBeVisible()
+    expect(await buyer.page.evaluate((id) => window.NostrWebRTC.escrow.get(id)?.status, orderId)).toBe('delivered')
 
-    // Buyer signs release PSBT; seller co-signs/finalizes/broadcasts.
-    await buyerEscrowPanel.locator('[data-testid="escrow-release-btn"]').click()
-    await expect(buyerEscrowPanel).toHaveAttribute('data-escrow-status', 'releasing', { timeout: 20_000 })
+    // Buyer signs release PSBT via API; seller co-signs/finalizes/broadcasts in the UI.
+    const releasing = await buyer.page.evaluate(async (id) => await window.NostrWebRTC.escrow.createRelease(id), orderId)
+    expect(releasing.status).toBe('releasing')
     await expect(sellerEscrowPanel.locator('[data-testid="escrow-release-finalize-btn"]')).toBeVisible({ timeout: 20_000 })
     const releasePsbtSnapshot = await seller.page.evaluate((id) => window.NostrWebRTC.escrow.get(id), orderId)
     expect(releasePsbtSnapshot?.state.releasePsbt?.data.psbt).toMatch(/^[A-Za-z0-9+/=]{20,}$/)
@@ -247,17 +236,12 @@ test.describe('Self-escrow payment system', () => {
     expect(chain.broadcasts[0]).toMatch(/^[0-9a-f]+$/)
     expect(chain.broadcasts[0].length).toBeGreaterThan(200)
 
-    // Buyer sees the release too and the order automatically moves into Cart's Paid section.
-    const paidItem = buyer.page.locator('.cart-section[data-section="paid"] .cart-item').first()
-    await expect(paidItem).toBeVisible({ timeout: 20_000 })
-    await expect(paidItem).toContainText('Escrow Widget')
-    await expect(paidItem).toContainText('Paid')
-    await expect(paidItem.locator('[data-testid="escrow-panel"]')).toHaveAttribute('data-escrow-status', 'released', {
-      timeout: 20_000,
-    })
-    await expect(paidItem.locator('[data-testid="escrow-txid"]')).toHaveText(chain.txid)
+    // Buyer receives the release and the legacy order automatically becomes paid.
     expect(await buyer.page.evaluate((id) => window.NostrWebRTC.escrow.get(id)?.status, orderId)).toBe('released')
-    expect(await buyer.page.evaluate(() => window.NostrWebRTC.stores.cart()[0]?.order.status)).toBe('paid')
+    await expect
+      .poll(async () => buyer.page.evaluate(() => window.NostrWebRTC.stores.cart()[0]?.order.status))
+      .toBe('paid')
+    await expect.poll(async () => (await relayEvents(request, 30072)).some((e) => JSON.parse(e.content).status === 'paid')).toBe(true)
 
     // Relay: two identical contract events + actions funded, delivered, release-psbt, released.
     await expect.poll(async () => (await relayEvents(request, 1074)).length).toBe(4)
@@ -372,7 +356,7 @@ test.describe('Self-escrow payment system', () => {
         return (err as Error).message
       }
     }, orderId)
-    expect(selfFinalizeError).toContain('other party')
+    expect(selfFinalizeError).toContain('different participant')
     const refunded = await seller.page.evaluate(async (id) => await window.NostrWebRTC.escrow.finalizeRefund(id), orderId)
     expect(refunded.status).toBe('refunded')
     expect(refunded.state.refunded).toBe(true)
@@ -386,9 +370,12 @@ test.describe('Self-escrow payment system', () => {
     expect(buyerView?.state.refundPsbt?.actorPubkey).toBe(
       await buyer.page.evaluate(() => window.NostrWebRTC.identity.getPublicKey()),
     )
-    // UI reflects refunded escrow in Cart.
-    await buyer.page.locator('.nav-tab', { hasText: 'Cart' }).click()
-    const panel = buyer.page.locator('[data-testid="escrow-panel"]').first()
+    // Seller's legacy order panel reflects the refunded escrow state.
+    await seller.page.locator('.nav-tab', { hasText: 'Stores' }).click()
+    const sellerCard = seller.page.locator('.store-card', { hasText: 'Refund Store' }).first()
+    await expect(sellerCard).toBeVisible({ timeout: 20_000 })
+    await sellerCard.locator('.view-store-btn').click()
+    const panel = seller.page.locator('.store-orders [data-testid="escrow-panel"]').first()
     await expect(panel).toHaveAttribute('data-escrow-status', 'refunded', { timeout: 15_000 })
     await expect(panel.locator('[data-testid="escrow-refunded"]')).toBeVisible()
 

@@ -1,6 +1,6 @@
-# Nostr Hall Release Protocol
+# Nostr Pub Release Protocol
 
-This document defines how Nostr Hall versions, Android APKs, GitHub Releases and
+This document defines how Nostr Pub versions, Android APKs, GitHub Releases and
 GitHub Pages deployments are managed. The protocol is enforced by scripts,
 GitHub Actions workflows and the in-app **Releases & versioning** section
 (`#/api` → `#releases`).
@@ -16,8 +16,9 @@ APK.
 - **Git tags:** annotated tags named `vX.Y.Z` (for example `v1.1.0`). Tags are
   immutable; never move, delete or reuse a published tag/version.
 - **Web app:** Vite injects `__APP_VERSION__` from `package.json` at build time
-  (`src/lib/version.ts`), so the footer, `window.NostrHall.version`,
-  `NostrHall.version` and Android docs all show the same version.
+  (`src/lib/version.ts`), so the footer, `window.NostrPub.version`
+  (and legacy aliases `window.NostrHall.version` / `window.NostrWebRTC.version`)
+  and Android docs all show the same version.
 - **Android APK:** `android/app/build.gradle` reads `package.json`:
   - `versionName = X.Y.Z`
   - `versionCode = MAJOR * 10000 + MINOR * 100 + PATCH`
@@ -105,7 +106,7 @@ versions (including the APK release URL) derive automatically from
      - `NostrHall-android.apk` (legacy compatibility alias of the same APK)
      - `NostrHall-web-vX.Y.Z.zip` (production web build only, no APK)
      - `SHA256SUMS.txt`
-   - publishes the GitHub Release `Nostr Hall vX.Y.Z` (notes from
+   - publishes the GitHub Release `Nostr Pub vX.Y.Z` (notes from
      `docs/releases/vX.Y.Z.md` when present, otherwise auto-generated notes) and
      uploads the assets (or re-uploads assets with `--clobber` when re-run);
    - verifies `NostrHall-vX.Y.Z.apk`, `NostrHall-latest.apk` and legacy

@@ -1,4 +1,4 @@
-// Nostr Hall — Android wrapper around the built web app with native device bridges.
+// Nostr Pub — Android wrapper around the built web app with native device bridges.
 plugins {
     id 'com.android.application' version '8.8.1' apply false
 }

@@ -67,20 +67,20 @@ export interface CreateRoomUiOptions {
 }
 
 export async function createRoom(page: Page, opts: CreateRoomUiOptions): Promise<void> {
-  await page.getByRole('button', { name: /Create a room/i }).first().click()
+  await page.getByRole('button', { name: /Open a Pub/i }).first().click()
   const modal = page.locator('.modal')
   await expect(modal).toBeVisible()
   await modal.locator('input[placeholder="Friday demo"]').fill(opts.title)
-  if (opts.hostName) await modal.locator('input[placeholder="Host"]').fill(opts.hostName)
+  if (opts.hostName) await modal.locator('input[placeholder="Pub Host"]').fill(opts.hostName)
   if (opts.modeTitle) await modal.locator('.mode-card', { hasText: opts.modeTitle }).click()
   if (opts.slots) await modal.locator('.slot-btn').nth(opts.slots - 1).click()
   if (opts.video === false) await modal.locator('.check-chip', { hasText: 'Video' }).click()
   if (opts.audio === false) await modal.locator('.check-chip', { hasText: 'Audio' }).click()
   if (opts.isPrivate) {
     await modal.locator('.switch').click()
-    await modal.locator('input[placeholder="Room password"]').fill(opts.password ?? 'secret-pass')
+    await modal.locator('input[placeholder="Pub password"]').fill(opts.password ?? 'secret-pass')
   }
-  await modal.getByRole('button', { name: /Create & publish/i }).click()
+  await modal.getByRole('button', { name: /Open the Pub/i }).click()
   await expect(page.locator('.ws-title')).toHaveText(opts.title, { timeout: 25_000 })
 }
 
@@ -104,7 +104,7 @@ export async function openJoinAndSubmit(page: Page, cardText: string, opts: Join
   if (opts.mic === false) await modal.locator('.check-chip', { hasText: 'Microphone' }).click()
   if (opts.cam === false) await modal.locator('.check-chip', { hasText: 'Camera' }).click()
   if (opts.screen === true) await modal.locator('.check-chip', { hasText: 'Screen' }).click()
-  await modal.getByRole('button', { name: /Join room/i }).click()
+  await modal.getByRole('button', { name: /Enter the Pub/i }).click()
 }
 
 export async function expectGuestConnected(page: Page): Promise<void> {

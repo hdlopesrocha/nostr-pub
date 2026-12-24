@@ -47,7 +47,7 @@ const icons = {
   border-radius: 13px;
   background: rgba(13, 21, 38, 0.96);
   border: 1px solid var(--border-strong);
-  box-shadow: 0 14px 40px rgba(2, 6, 16, 0.5);
+  box-shadow: 0 14px 40px rgba(0, 0, 0, 0.5);
   backdrop-filter: blur(12px);
   font-size: 13px;
   line-height: 1.45;
@@ -61,19 +61,19 @@ const icons = {
   color: var(--cyan);
 }
 .toast--success {
-  border-color: rgba(52, 211, 153, 0.35);
+  border-color: rgba(143, 184, 138, 0.35);
 }
 .toast--success .toast-icon {
   color: var(--green);
 }
 .toast--error {
-  border-color: rgba(251, 113, 133, 0.4);
+  border-color: rgba(217, 122, 108, 0.4);
 }
 .toast--error .toast-icon {
   color: var(--red);
 }
 .toast--warning {
-  border-color: rgba(251, 191, 36, 0.35);
+  border-color: rgba(224, 179, 109, 0.35);
 }
 .toast--warning .toast-icon {
   color: var(--amber);

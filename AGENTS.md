@@ -1,8 +1,17 @@
 # Agent instructions
 
+## Handling new requests while working
+
+- **Never interrupt or abandon an in-progress task** when a new user request arrives. Finish the work already underway.
+- When a new request arrives, **analyze it first** to determine whether it is independent of the current work:
+  - If it is independent and can run in parallel, **launch a new agent** (subagent) to handle the new request end-to-end without disturbing the current task.
+  - If a separate agent is not possible (e.g. the request depends on or conflicts with the current work), **fold the new request into the current workstream** and complete it on top of the current task rather than dropping either one.
+- **Never forget to implement the full request.** Treat every part of a request as required work: implement **all phases** (analysis, code changes, tests, docs, APK rebuild, verification) before considering the task finished. Do not stop at a partial implementation or hand off unfinished phases.
+- When multiple requests are active, track each one explicitly and confirm all are fully implemented and verified before finishing.
+
 ## Web app and Android app must stay identical
 
-Nostr Hall ships two deliverables that must always have the same features and UI:
+Nostr Pub ships two deliverables that must always have the same features and UI:
 
 1. The web app built from `src/` into `dist/` (GitHub Pages / browser).
 2. The Android app, which wraps the same built web app in a WebView and bundles it into the APK.

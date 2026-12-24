@@ -39,7 +39,7 @@ if (!fs.existsSync(apkPath)) {
   process.exit(1)
 }
 const head = git(['rev-parse', 'HEAD'])
-git(['tag', '-a', tag, '-m', `Nostr Hall ${tag}`])
+git(['tag', '-a', tag, '-m', `Nostr Pub ${tag}`])
 console.log(`Created annotated tag ${tag} at ${head.slice(0, 12)}`)
 if (process.argv.includes('--push')) {
   git(['push', 'origin', tag], { stdio: 'inherit' })

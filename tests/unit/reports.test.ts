@@ -112,7 +112,7 @@ describe('marketplace report protocol (kind 1984)', () => {
         ...event,
         tags: event.tags.filter((t) => !(t[0] === 't' && t[1] === REPORT_MARKERS.REPORT)),
       }),
-    ).toThrow('marked as a Nostr Hall report')
+    ).toThrow('marked as a Nostr Pub report')
     expect(() =>
       parseMarketReportEvent({
         ...event,

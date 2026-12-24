@@ -33,6 +33,7 @@ import type { GuestSession } from '../lib/guestSession'
 import type { LocationShareData } from '../lib/geo'
 import { shortNpub } from '../lib/protocol'
 import { MODE_LABELS, type RoomMode, type SlotName } from '../lib/types'
+import { toast } from '../lib/ui'
 
 const props = defineProps<{ session: GuestSession }>()
 const state = props.session.state
@@ -50,9 +51,9 @@ onBeforeUnmount(() => {
 
 const modeIcons: Record<RoomMode, unknown> = { duplex: Repeat, broadcast: Radio, relay: Waypoints }
 const modeDescriptions: Record<RoomMode, string> = {
-  duplex: 'Share media and chat with the host and other guests.',
-  broadcast: 'Send-only room: you receive the host’s media and chat.',
-  relay: 'The host receives your media and redistributes it to the other guests.',
+  duplex: 'Share media and Pub Chat with the Pub Host and other regulars.',
+  broadcast: 'Send-only Pub: you receive the Pub Host’s media and chat.',
+  relay: 'The Pub Host receives your media and redistributes it to the other regulars.',
 }
 
 const inProgress = computed(() => ['joining', 'waiting', 'connecting'].includes(state.status))
@@ -62,9 +63,9 @@ const connected = computed(() => state.status === 'connected' || state.status ==
 const statusShort = computed(() => {
   switch (state.status) {
     case 'joining':
-      return 'Joining'
+      return 'Stepping in'
     case 'waiting':
-      return 'Waiting for host'
+      return 'Waiting for Pub Host'
     case 'connecting':
       return 'Connecting'
     case 'connected':
@@ -93,39 +94,39 @@ const stepDone = computed<number>(() => {
 })
 
 const progressTitle = computed(() => {
-  if (state.status === 'joining') return 'Preparing your answer'
+  if (state.status === 'joining') return 'Pulling up a seat'
   if (state.status === 'waiting') return 'Answer published'
-  return 'Almost there'
+  return 'Welcome in!'
 })
 const progressText = computed(() => {
   if (state.status === 'joining') {
     return 'Checking the offer, attaching your media and gathering ICE candidates locally.'
   }
   if (state.status === 'waiting') {
-    return `${state.hostName} hasn’t consumed your offer yet. Your answer stays on relays until the host picks it up — and is deleted automatically afterwards.`
+    return `${state.hostName} hasn’t consumed your offer yet. Your answer stays on relays until the Pub Host picks it up — and is deleted automatically afterwards.`
   }
-  return `The host consumed your offer. Establishing the peer-to-peer connection with ${state.hostName}…`
+  return `The Pub Host consumed your offer. Establishing the peer-to-peer connection with ${state.hostName}…`
 })
 
 const allTiles = computed(() => [...state.localTiles, ...state.remoteTiles])
 const emptyHint = computed(() => {
   if (state.mode === 'broadcast') {
-    return 'The host hasn’t started sharing yet. Sit tight — media, chat and files will appear here.'
+    return 'The Pub Host hasn’t started sharing yet. Sit tight — media, Pub Chat and files will appear here.'
   }
   if (!state.caps.audio && !state.caps.video) {
-    return 'This is a data-only room. Use the chat and files panels to communicate and download shared files.'
+    return 'This is a data-only Pub. Use Pub Chat and the files panels to communicate and download shared files.'
   }
   if (!state.caps.data) {
-    return 'Media-only room. Turn on your microphone, camera or screen below, or wait for the host to start sharing.'
+    return 'Media-only Pub. Turn on your microphone, camera or screen below, or wait for the Pub Host to start sharing.'
   }
-  return 'Turn on your microphone, camera or screen below, or wait for the host to start sharing.'
+  return 'Turn on your microphone, camera or screen below, or wait for the Pub Host to start sharing.'
 })
 
 const sharedFileCount = computed(() => state.sharedNodes.filter((n) => n.kind === 'file').length)
 const filesDisabledReason = computed(() =>
   state.mode === 'broadcast'
-    ? 'Connect to browse and download files. Chat is host-only in send-only rooms.'
-    : 'Connect to the host to browse and download shared files.',
+    ? 'Connect to browse and download files. Pub Chat is Pub Host-only in send-only Pubs.'
+    : 'Connect to the Pub Host to browse and download shared files.',
 )
 const roleLabel = computed(() => {
   if (state.canSend) return 'Send & receive'
@@ -144,10 +145,10 @@ function onCancelDownload(): void {
 
 const chatDisabled = computed(() => !state.caps.data || state.mode === 'broadcast' || state.status !== 'connected')
 const chatDisabledReason = computed(() => {
-  if (!state.caps.data) return 'Chat is disabled for this room.'
-  if (state.mode === 'broadcast') return 'Send-only room: only the host can send messages.'
+  if (!state.caps.data) return 'Pub Chat is disabled for this Pub.'
+  if (state.mode === 'broadcast') return 'Send-only Pub: only the Pub Host can send messages.'
   if (state.status !== 'connected') {
-    return state.status === 'reconnecting' ? 'Chat reconnects with the session.' : 'Chat is available once you are connected.'
+    return state.status === 'reconnecting' ? 'Pub Chat reconnects with the session.' : 'Pub Chat is available once you are connected.'
   }
   return ''
 })
@@ -175,6 +176,7 @@ function sendLocation(location: LocationShareData): void {
 
 function leave(): void {
   props.session.leave()
+  toast('See you next time!', 'info', 2200)
 }
 </script>
 
@@ -183,12 +185,12 @@ function leave(): void {
     <header class="ws-head">
       <div class="ws-head-main">
         <div class="ws-badges">
-          <span class="badge badge-violet"><UserRound :size="12" /> Guest</span>
+          <span class="badge badge-violet"><UserRound :size="12" /> Regular</span>
           <span class="badge badge-lg">
             <component :is="modeIcons[state.mode]" :size="12" /> {{ MODE_LABELS[state.mode] }}
           </span>
-          <span v-if="state.isPrivate" class="badge badge-amber badge-lg"><LockKeyhole :size="12" /> Private</span>
-          <span v-else class="badge badge-cyan badge-lg"><Globe :size="12" /> Public</span>
+          <span v-if="state.isPrivate" class="badge badge-amber badge-lg"><LockKeyhole :size="12" /> Private Pub</span>
+          <span v-else class="badge badge-cyan badge-lg"><Globe :size="12" /> Public Pub</span>
           <span class="badge"><Hash :size="12" /> {{ state.hashtag }}</span>
           <span class="badge" :class="statusClass" data-testid="guest-status">
             <LoaderCircle v-if="inProgress" :size="11" class="spin" />
@@ -200,7 +202,7 @@ function leave(): void {
         </div>
         <h1 class="ws-title" data-testid="guest-title">{{ state.title }}</h1>
         <p class="ws-sub">
-          Hosted by <strong>{{ state.hostName }}</strong>
+          Pub Host <strong>{{ state.hostName }}</strong>
           <span class="mono host-npub">{{ shortNpub(state.hostNpub, 14, 6) }}</span> · {{ modeDescriptions[state.mode] }}
         </p>
       </div>
@@ -243,7 +245,7 @@ function leave(): void {
                 <span>2</span> Publish answer tagged #{{ state.hashtag }}
               </li>
               <li :class="{ done: stepDone >= 3, active: stepDone === 2 }">
-                <span>3</span> Host consumes the offer &amp; connects
+                <span>3</span> Pub Host consumes the offer &amp; connects
               </li>
               <li :class="{ done: state.answerDeleted && stepDone >= 3, active: stepDone >= 3 && !state.answerDeleted }">
                 <span>4</span> Answer post deleted automatically
@@ -260,7 +262,7 @@ function leave(): void {
             </div>
             <div v-else class="stage-empty">
               <span class="stage-empty-icon"><Clapperboard :size="26" /></span>
-              <h3>Nothing on stage yet</h3>
+              <h3>Welcome in!</h3>
               <p>{{ emptyHint }}</p>
             </div>
           </template>
@@ -311,13 +313,13 @@ function leave(): void {
             </template>
             <span v-else-if="!state.canSend && !failed" class="badge badge-lg">
               <component :is="state.mode === 'broadcast' ? Radio : MessageSquare" :size="12" />
-              {{ state.mode === 'broadcast' ? 'Send-only room — you receive' : 'Data-only room — chat & files only' }}
+              {{ state.mode === 'broadcast' ? 'Send-only Pub — you receive' : 'Data-only Pub — Pub Chat & files only' }}
             </span>
           </div>
           <div class="controls-right">
             <button type="button" class="btn btn-danger" data-testid="guest-leave" @click="leave">
               <component :is="failed ? ArrowLeft : PhoneOff" :size="16" />
-              {{ failed ? 'Back to P2P' : 'Leave session' }}
+              {{ failed ? 'Back to P2P' : 'Leave the Pub' }}
             </button>
           </div>
         </div>
@@ -328,7 +330,7 @@ function leave(): void {
           <header class="side-head"><span class="side-title"><UserRound :size="15" /> Session</span></header>
           <dl class="info-list">
             <div class="kv"><dt>You</dt><dd>{{ state.name }}</dd></div>
-            <div class="kv"><dt>Host</dt><dd>{{ state.hostName }}</dd></div>
+            <div class="kv"><dt>Pub Host</dt><dd>{{ state.hostName }}</dd></div>
             <div class="kv"><dt>Your role</dt><dd>{{ roleLabel }}</dd></div>
             <div class="kv"><dt>Offer slot</dt><dd class="mono">{{ state.offerId }}</dd></div>
             <div class="kv"><dt>Answer post</dt><dd>{{ state.answerDeleted ? 'Deleted from relays' : inProgress ? 'Published / pending' : '—' }}</dd></div>
@@ -364,7 +366,7 @@ function leave(): void {
 
         <section v-else class="panel data-off">
           <Info :size="15" />
-          <span>Data (chat + files) is disabled for this room.</span>
+          <span>Data (Pub Chat + files) is disabled for this Pub.</span>
         </section>
       </aside>
     </div>
@@ -502,15 +504,15 @@ function leave(): void {
   width: 58px;
   height: 58px;
   border-radius: 17px;
-  background: rgba(139, 124, 255, 0.12);
-  border: 1px solid rgba(139, 124, 255, 0.26);
-  color: #cfc8ff;
+  background: rgba(212, 164, 95, 0.12);
+  border: 1px solid rgba(212, 164, 95, 0.26);
+  color: #f4e2c2;
   margin-bottom: 4px;
 }
 .status-icon.error {
-  background: rgba(251, 113, 133, 0.12);
-  border-color: rgba(251, 113, 133, 0.3);
-  color: #fecdd3;
+  background: rgba(217, 122, 108, 0.12);
+  border-color: rgba(217, 122, 108, 0.3);
+  color: #f0c6bf;
 }
 .stage-empty h3,
 .stage-status h3 {
@@ -560,25 +562,25 @@ function leave(): void {
   width: 20px;
   height: 20px;
   border-radius: 50%;
-  background: rgba(148, 163, 184, 0.12);
+  background: rgba(235, 213, 186, 0.12);
   font-size: 11px;
   font-weight: 700;
 }
 .progress-steps li.active {
-  background: rgba(139, 124, 255, 0.1);
-  border-color: rgba(139, 124, 255, 0.28);
+  background: rgba(212, 164, 95, 0.1);
+  border-color: rgba(212, 164, 95, 0.28);
   color: var(--text-soft);
 }
 .progress-steps li.active span {
-  background: rgba(139, 124, 255, 0.3);
+  background: rgba(212, 164, 95, 0.3);
   color: #ece8ff;
 }
 .progress-steps li.done {
   color: var(--muted);
 }
 .progress-steps li.done span {
-  background: rgba(52, 211, 153, 0.2);
-  color: #a7f3d0;
+  background: rgba(143, 184, 138, 0.2);
+  color: #d6e8d2;
 }
 .controls {
   display: flex;

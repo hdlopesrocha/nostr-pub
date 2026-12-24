@@ -157,19 +157,19 @@ function hostInitial(room: RoomGroup): string {
     <!-- Hero -->
     <section class="hero container">
       <div class="hero-copy">
-        <span class="eyebrow"><Sparkles :size="13" /> P2P rooms on Nostr</span>
+        <span class="eyebrow"><Sparkles :size="13" /> Pubs open on Nostr</span>
         <h1 class="hero-title">
-          Share media.<br />
-          <span class="grad-text">No signaling server.</span>
+          Find your people.<br />
+          <span class="grad-text">Pull up a seat.</span>
         </h1>
         <p class="hero-lead">
-          Create public P2P WebRTC rooms that live entirely on Nostr relays, or password-protected private rooms that
-          are invite-only via Messenger and never listed here. P2P offers are single-use, auto-renewed and deleted when
-          consumed. Share camera, microphone, screen, files — or just chat.
+          Find your people. Open a Pub or join one that's already open. Public P2P Pubs live entirely on Nostr relays;
+          private Pubs are password-protected and invite-only via Messenger, never listed here. P2P offers are
+          single-use, auto-renewed and deleted when consumed. Share camera, microphone, screen, files — or just talk.
         </p>
         <div class="hero-actions">
           <button type="button" class="btn btn-primary btn-lg" @click="emit('create')">
-            <Plus :size="18" /> Create a room
+            <Plus :size="18" /> Open a Pub
           </button>
           <a class="btn btn-outline btn-lg" href="#/api">
             <BookOpen :size="17" /> API &amp; protocol
@@ -179,7 +179,7 @@ function hostInitial(room: RoomGroup): string {
           <span class="stat-chip"><Wifi :size="13" /> <strong>{{ relayCount }}</strong> relay{{ relayCount === 1 ? '' : 's' }}</span>
           <span class="stat-chip"><Hash :size="13" /> #{{ hashtag }}</span>
           <span class="stat-chip">
-            <Antenna :size="13" /> <strong>{{ rooms.length }}</strong> open P2P room{{ rooms.length === 1 ? '' : 's' }}
+            <Antenna :size="13" /> <strong>{{ rooms.length }}</strong> Pub{{ rooms.length === 1 ? '' : 's' }} open now
             <template v-if="offers.length > rooms.length"> · {{ offers.length }} slots</template>
           </span>
         </div>
@@ -228,11 +228,11 @@ function hostInitial(room: RoomGroup): string {
     <section class="feed container">
       <div class="feed-head">
         <div>
-          <h2 class="feed-title">Open P2P rooms</h2>
+          <h2 class="feed-title">Pubs Open Now</h2>
           <p class="feed-sub">
-            Live public P2P rooms from relays tagged <code class="inline-code">#{{ hashtag }}</code
-            >. One card per room — each room keeps single-use offer slots open, renews them and re-issues consumed slots.
-            Private rooms are invite-only via Messenger and never listed here.
+            Live public Pubs from relays tagged <code class="inline-code">#{{ hashtag }}</code
+            >. One card per Pub — each keeps single-use offer slots open, renews them and re-issues consumed slots.
+            Private Pubs are invite-only via Messenger and never listed here.
           </p>
         </div>
         <button type="button" class="btn btn-outline btn-sm" @click="refresh">
@@ -255,14 +255,14 @@ function hostInitial(room: RoomGroup): string {
         </div>
         <div class="search-wrap">
           <Search :size="15" class="search-icon" />
-          <input v-model="search" class="input search-input" placeholder="Search room, host or offer id…" />
+          <input v-model="search" class="input search-input" placeholder="Search Pub, Pub Host or offer id…" />
         </div>
       </div>
 
       <p class="filter-note">
         <LockKeyhole :size="13" />
-        Only public P2P rooms appear in WebRTC rooms. Password-encrypted private rooms are invite-only — buyers join
-        them from encrypted Messenger invitations, and seller public rooms appear under the seller's store name.
+        Only public P2P Pubs appear in WebRTC rooms. Password-encrypted Private Pubs are invite-only — mates join
+        them from encrypted Messenger invitations, and seller public Pubs appear under the seller's store name.
       </p>
 
       <!-- Loading skeleton -->
@@ -279,14 +279,14 @@ function hostInitial(room: RoomGroup): string {
       <!-- Empty: no offers at all -->
       <div v-else-if="rooms.length === 0" class="empty-card panel">
         <span class="empty-icon"><Antenna :size="26" /></span>
-        <h3>{{ loading ? 'Listening for P2P rooms…' : `No open P2P rooms on #${hashtag} yet` }}</h3>
+        <h3>{{ loading ? 'Listening for Pubs…' : "It's quiet in here. Why not open the first Pub?" }}</h3>
         <p>
-          Be the first: create a public P2P room and your browser will publish its single-use offer slots straight to
-          Nostr relays. The room appears here once, with every open slot bundled into one card. Private rooms stay
-          hidden — invite buyers from Messenger instead.
+          Be the first: open a public Pub on <code class="inline-code">#{{ hashtag }}</code> and your browser will
+          publish its single-use offer slots straight to Nostr relays. Your Pub appears here once, with every open slot
+          bundled into one card. Private Pubs stay hidden — invite your mates from Messenger instead.
         </p>
         <div class="empty-actions">
-          <button type="button" class="btn btn-primary" @click="emit('create')"><Plus :size="16" /> Create a room</button>
+          <button type="button" class="btn btn-primary" @click="emit('create')"><Plus :size="16" /> Open a Pub</button>
           <button type="button" class="btn btn-outline" @click="refresh">
             <RefreshCw :size="15" :class="{ spin: spinning }" /> Refresh feed
           </button>
@@ -300,7 +300,7 @@ function hostInitial(room: RoomGroup): string {
       <!-- Empty: filters exclude everything -->
       <div v-else-if="filteredRooms.length === 0" class="empty-card panel">
         <span class="empty-icon"><Search :size="24" /></span>
-        <h3>No P2P rooms match your filters</h3>
+        <h3>No Pubs match your filters</h3>
         <p>Try clearing the search or choosing another media type.</p>
         <div class="empty-actions">
           <button type="button" class="btn btn-outline" @click="clearFilters">Clear filters</button>
@@ -324,8 +324,8 @@ function hostInitial(room: RoomGroup): string {
             <span v-else-if="room.mode" class="badge" :class="modeBadgeClass[room.mode]">
               <component :is="modeIcons[room.mode]" :size="12" /> {{ MODE_LABELS[room.mode] }}
             </span>
-            <span v-if="room.isPrivate" class="badge"><LockKeyhole :size="12" /> Private</span>
-            <span v-else class="badge badge-green"><Globe :size="12" /> Public</span>
+            <span v-if="room.isPrivate" class="badge"><LockKeyhole :size="12" /> Private Pub</span>
+            <span v-else class="badge badge-green"><Globe :size="12" /> Public Pub</span>
             <span class="slot-pill" :title="`${slotLabel(room)} · each slot is a separate single-use WebRTC offer`">
               <Layers :size="11" /> {{ slotLabel(room) }}
             </span>
@@ -340,7 +340,7 @@ function hostInitial(room: RoomGroup): string {
             <span class="host-avatar" :class="{ private: room.isPrivate }">{{ hostInitial(room) }}</span>
             <div class="host-text">
               <div class="host-name">
-                {{ room.isPrivate ? 'Encrypted host' : room.hostName || 'Host' }}
+                {{ room.isPrivate ? 'Encrypted Pub Host' : room.hostName || 'Pub Host' }}
                 <span v-if="room.isMine" class="mine-tag">You</span>
               </div>
               <div class="host-npub mono">{{ shortNpub(room.npub, 14, 6) }}</div>
@@ -368,10 +368,10 @@ function hostInitial(room: RoomGroup): string {
               <span class="meta-sep">·</span>
               <span>{{ timeAgo(room.createdAt) }}</span>
             </div>
-            <span v-if="room.isMine" class="btn btn-outline btn-sm mine-btn"><UserRound :size="14" /> Your room</span>
+            <span v-if="room.isMine" class="btn btn-outline btn-sm mine-btn"><UserRound :size="14" /> Your Pub</span>
             <button v-else type="button" class="btn btn-soft btn-sm join-btn" @click="emit('join', room)">
               <component :is="room.isPrivate ? LockKeyhole : ArrowRight" :size="14" />
-              {{ room.isPrivate ? 'Unlock & join' : 'Join' }}
+              {{ room.isPrivate ? 'Unlock & enter' : 'Enter the Pub' }}
             </button>
           </div>
         </article>
@@ -383,28 +383,29 @@ function hostInitial(room: RoomGroup): string {
       <div class="how-grid">
         <div class="how-card panel">
           <span class="how-num">01</span>
-          <h3><Server :size="16" /> Host publishes P2P slots</h3>
+          <h3><Server :size="16" /> Pub Host opens P2P slots</h3>
           <p>
             Your browser opens one <code class="inline-code">RTCPeerConnection</code> per slot and publishes the SDP as
-            a replaceable <code class="inline-code">kind 30069</code> event. The room card bundles all open slots; they
-            renew before they expire and are deleted the moment a guest answers.
+            a replaceable <code class="inline-code">kind 30069</code> event. The Pub card bundles all open slots; they
+            renew before they expire and are deleted the moment a regular enters.
           </p>
         </div>
         <div class="how-card panel">
           <span class="how-num">02</span>
-          <h3><ArrowRight :size="16" /> Guest answers once</h3>
+          <h3><ArrowRight :size="16" /> Pull up a seat</h3>
           <p>
-            Answering consumes one slot: the guest posts a <code class="inline-code">kind 1069</code> answer referencing
+            Entering consumes one slot: the guest posts a <code class="inline-code">kind 1069</code> answer referencing
             the offer, then deletes its own answer once the peer connection is live. A fresh slot is issued right away —
-            if two guests pick the same slot, the host rejects the second answer and that guest retries another slot.
+            if two regulars pick the same slot, the Pub Host rejects the second answer and that guest retries another
+            slot.
           </p>
         </div>
         <div class="how-card panel">
           <span class="how-num">03</span>
-          <h3><Waypoints :size="16" /> Host relays if needed</h3>
+          <h3><Waypoints :size="16" /> Pub Host relays if needed</h3>
           <p>
-            In duplex and relay modes the host forwards guest tracks to every other guest over ephemeral
-            <code class="inline-code">kind 20069</code> renegotiations — multi-party rooms with no media server. File
+            In duplex and relay modes the Pub Host forwards guest tracks to every other regular over ephemeral
+            <code class="inline-code">kind 20069</code> renegotiations — multi-party Pubs with no media server. File
             sharing uses the same data channel: guests see a folder tree and request downloads on demand.
           </p>
         </div>
@@ -483,7 +484,7 @@ function hostInitial(room: RoomGroup): string {
 .visual-glow {
   position: absolute;
   inset: 8% 4%;
-  background: radial-gradient(closest-side, rgba(139, 124, 255, 0.4), transparent);
+  background: radial-gradient(closest-side, rgba(212, 164, 95, 0.4), transparent);
   filter: blur(42px);
   z-index: 0;
 }
@@ -491,11 +492,11 @@ function hostInitial(room: RoomGroup): string {
   position: relative;
   z-index: 1;
   border-radius: 20px;
-  border: 1px solid rgba(148, 163, 184, 0.2);
+  border: 1px solid rgba(235, 213, 186, 0.2);
   background:
-    radial-gradient(120% 80% at 100% 0%, rgba(34, 211, 238, 0.1), transparent 55%),
-    linear-gradient(165deg, rgba(18, 28, 50, 0.92), rgba(9, 14, 26, 0.94));
-  box-shadow: 0 30px 80px rgba(2, 6, 16, 0.55);
+    radial-gradient(120% 80% at 100% 0%, rgba(127, 168, 160, 0.1), transparent 55%),
+    linear-gradient(165deg, rgba(38, 29, 24, 0.92), rgba(22, 17, 14, 0.94));
+  box-shadow: 0 30px 80px rgba(0, 0, 0, 0.55);
   padding: 16px;
   display: flex;
   flex-direction: column;
@@ -521,16 +522,16 @@ function hostInitial(room: RoomGroup): string {
   width: 8px;
   height: 8px;
   border-radius: 50%;
-  background: rgba(148, 163, 184, 0.3);
+  background: rgba(235, 213, 186, 0.3);
 }
 .visual-dots i:nth-child(1) {
-  background: rgba(251, 113, 133, 0.7);
+  background: rgba(217, 122, 108, 0.7);
 }
 .visual-dots i:nth-child(2) {
-  background: rgba(251, 191, 36, 0.7);
+  background: rgba(224, 179, 109, 0.7);
 }
 .visual-dots i:nth-child(3) {
-  background: rgba(52, 211, 153, 0.7);
+  background: rgba(143, 184, 138, 0.7);
 }
 .visual-kind {
   font-size: 11.5px;
@@ -542,12 +543,12 @@ function hostInitial(room: RoomGroup): string {
   height: 6px;
   border-radius: 50%;
   background: var(--green);
-  box-shadow: 0 0 0 3px rgba(52, 211, 153, 0.18);
+  box-shadow: 0 0 0 3px rgba(143, 184, 138, 0.18);
   animation: pulseDot 1.8s ease-in-out infinite;
 }
 @keyframes pulseDot {
   50% {
-    box-shadow: 0 0 0 5px rgba(52, 211, 153, 0.05);
+    box-shadow: 0 0 0 5px rgba(143, 184, 138, 0.05);
   }
 }
 .slot-row {
@@ -569,7 +570,7 @@ function hostInitial(room: RoomGroup): string {
   flex: 1;
   height: 5px;
   border-radius: 99px;
-  background: rgba(148, 163, 184, 0.16);
+  background: rgba(235, 213, 186, 0.16);
   overflow: hidden;
   position: relative;
 }
@@ -605,17 +606,17 @@ function hostInitial(room: RoomGroup): string {
 }
 .slot-consumed .slot-track i {
   width: 100%;
-  background: rgba(148, 163, 184, 0.3);
+  background: rgba(235, 213, 186, 0.3);
 }
 .slot-consumed .slot-name {
   text-decoration: line-through;
 }
 .slot-new {
-  border-color: rgba(52, 211, 153, 0.28);
-  background: rgba(52, 211, 153, 0.06);
+  border-color: rgba(143, 184, 138, 0.28);
+  background: rgba(143, 184, 138, 0.06);
 }
 .slot-new .slot-status {
-  color: #a7f3d0;
+  color: #d6e8d2;
 }
 .visual-flow {
   display: flex;
@@ -639,7 +640,7 @@ function hostInitial(room: RoomGroup): string {
 .flow-line {
   flex: 1;
   height: 1px;
-  background: linear-gradient(90deg, rgba(139, 124, 255, 0.5), rgba(34, 211, 238, 0.5));
+  background: linear-gradient(90deg, rgba(212, 164, 95, 0.5), rgba(127, 168, 160, 0.5));
   position: relative;
   min-width: 14px;
 }
@@ -683,7 +684,7 @@ function hostInitial(room: RoomGroup): string {
   color: var(--muted);
 }
 .visual-foot .mono {
-  color: #cfc8ff;
+  color: #f4e2c2;
 }
 .visual-foot-dot {
   width: 3px;
@@ -716,9 +717,9 @@ function hostInitial(room: RoomGroup): string {
 .inline-code {
   font-family: var(--font-mono);
   font-size: 0.9em;
-  color: #cfc8ff;
-  background: rgba(139, 124, 255, 0.12);
-  border: 1px solid rgba(139, 124, 255, 0.18);
+  color: #f4e2c2;
+  background: rgba(212, 164, 95, 0.12);
+  border: 1px solid rgba(212, 164, 95, 0.18);
   padding: 1px 5px;
   border-radius: 6px;
 }
@@ -761,9 +762,9 @@ function hostInitial(room: RoomGroup): string {
   background: rgba(255, 255, 255, 0.05);
 }
 .filter-chip.active {
-  background: rgba(139, 124, 255, 0.18);
-  border-color: rgba(139, 124, 255, 0.4);
-  color: #e6e1ff;
+  background: rgba(212, 164, 95, 0.18);
+  border-color: rgba(212, 164, 95, 0.4);
+  color: #f6ead8;
 }
 .search-wrap {
   position: relative;
@@ -812,7 +813,7 @@ function hostInitial(room: RoomGroup): string {
   border-radius: 18px;
   border: 1px solid var(--border);
   background:
-    radial-gradient(120% 90% at 100% 0%, rgba(139, 124, 255, 0.09), transparent 52%),
+    radial-gradient(120% 90% at 100% 0%, rgba(212, 164, 95, 0.09), transparent 52%),
     var(--panel);
   backdrop-filter: blur(12px);
   transition:
@@ -831,14 +832,14 @@ function hostInitial(room: RoomGroup): string {
 }
 .offer-card:hover {
   transform: translateY(-2px);
-  border-color: rgba(148, 163, 184, 0.3);
-  box-shadow: 0 18px 44px rgba(2, 6, 16, 0.45);
+  border-color: rgba(235, 213, 186, 0.3);
+  box-shadow: 0 18px 44px rgba(0, 0, 0, 0.45);
 }
 .offer-card.is-private::before {
-  background: linear-gradient(90deg, #fbbf24, #fb7185);
+  background: linear-gradient(90deg, #e0b36d, #d97a6c);
 }
 .offer-card.is-mine {
-  border-color: rgba(52, 211, 153, 0.3);
+  border-color: rgba(143, 184, 138, 0.3);
 }
 .card-top {
   display: flex;
@@ -888,13 +889,13 @@ function hostInitial(room: RoomGroup): string {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  background: linear-gradient(135deg, rgba(139, 124, 255, 0.9), rgba(34, 211, 238, 0.8));
-  color: #06111f;
+  background: linear-gradient(135deg, rgba(212, 164, 95, 0.9), rgba(127, 168, 160, 0.8));
+  color: #1a120c;
   font-size: 13px;
   font-weight: 800;
 }
 .host-avatar.private {
-  background: linear-gradient(135deg, rgba(251, 191, 36, 0.85), rgba(251, 113, 133, 0.85));
+  background: linear-gradient(135deg, rgba(224, 179, 109, 0.85), rgba(217, 122, 108, 0.85));
 }
 .host-text {
   min-width: 0;
@@ -911,8 +912,8 @@ function hostInitial(room: RoomGroup): string {
   padding: 1px 6px;
   border-radius: 99px;
   background: var(--green-soft);
-  border: 1px solid rgba(52, 211, 153, 0.3);
-  color: #a7f3d0;
+  border: 1px solid rgba(143, 184, 138, 0.3);
+  color: #d6e8d2;
   font-size: 10px;
   font-weight: 700;
   letter-spacing: 0.04em;
@@ -935,8 +936,8 @@ function hostInitial(room: RoomGroup): string {
   height: 25px;
   padding: 0 8px;
   border-radius: 8px;
-  background: rgba(148, 163, 184, 0.09);
-  border: 1px solid rgba(148, 163, 184, 0.1);
+  background: rgba(235, 213, 186, 0.09);
+  border: 1px solid rgba(235, 213, 186, 0.1);
   color: var(--text-soft);
   font-size: 11.5px;
   font-weight: 600;
@@ -996,9 +997,9 @@ function hostInitial(room: RoomGroup): string {
   width: 60px;
   height: 60px;
   border-radius: 18px;
-  background: rgba(139, 124, 255, 0.12);
-  border: 1px solid rgba(139, 124, 255, 0.26);
-  color: #cfc8ff;
+  background: rgba(212, 164, 95, 0.12);
+  border: 1px solid rgba(212, 164, 95, 0.26);
+  color: #f4e2c2;
   margin-bottom: 4px;
 }
 .empty-card h3 {
@@ -1030,7 +1031,7 @@ function hostInitial(room: RoomGroup): string {
 }
 .sk {
   border-radius: 8px;
-  background: linear-gradient(90deg, rgba(148, 163, 184, 0.08), rgba(148, 163, 184, 0.18), rgba(148, 163, 184, 0.08));
+  background: linear-gradient(90deg, rgba(235, 213, 186, 0.08), rgba(235, 213, 186, 0.18), rgba(235, 213, 186, 0.08));
   background-size: 200% 100%;
   animation: shimmer 1.4s linear infinite;
 }
@@ -1085,7 +1086,7 @@ function hostInitial(room: RoomGroup): string {
   font-family: var(--font-mono);
   font-size: 26px;
   font-weight: 700;
-  color: rgba(148, 163, 184, 0.12);
+  color: rgba(235, 213, 186, 0.12);
   letter-spacing: -0.04em;
 }
 .how-card h3 {

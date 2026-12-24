@@ -14,7 +14,7 @@ const props = withDefaults(
     disabledReason?: string
     placeholder?: string
   }>(),
-  { disabled: false, disabledReason: '', placeholder: 'Write a message…' },
+  { disabled: false, disabledReason: '', placeholder: 'Start a Conversation…' },
 )
 
 const emit = defineEmits<{
@@ -157,12 +157,12 @@ function initial(name: string): string {
 }
 
 const avatarPalette = [
-  'linear-gradient(135deg,#8b7cff,#5b8cff)',
-  'linear-gradient(135deg,#22d3ee,#3b82f6)',
-  'linear-gradient(135deg,#34d399,#0ea5e9)',
-  'linear-gradient(135deg,#fbbf24,#f97316)',
-  'linear-gradient(135deg,#fb7185,#a855f7)',
-  'linear-gradient(135deg,#a78bfa,#ec4899)',
+  'linear-gradient(135deg,#d4a45f,#a96e3b)',
+  'linear-gradient(135deg,#7fa8a0,#5f8f88)',
+  'linear-gradient(135deg,#8fb88a,#6f9f96)',
+  'linear-gradient(135deg,#e0b36d,#c98f52)',
+  'linear-gradient(135deg,#d97a6c,#a96e3b)',
+  'linear-gradient(135deg,#d4a45f,#c98f52)',
 ]
 
 function avatarBg(name: string): string {
@@ -214,7 +214,7 @@ onBeforeUnmount(() => {
 <template>
   <section class="chat panel">
     <header class="chat-head">
-      <span class="chat-title"><MessageSquare :size="16" /> Chat</span>
+      <span class="chat-title"><MessageSquare :size="16" /> Pub Chat</span>
       <div class="chat-head-actions">
         <button
           type="button"
@@ -222,11 +222,11 @@ onBeforeUnmount(() => {
           :class="{ active: sharingLocation }"
           :disabled="disabled"
           data-testid="room-share-location-btn"
-          :title="sharingLocation ? 'Stop sharing your live location' : 'Share your current location in real time in room chat'"
+          :title="sharingLocation ? 'Stop sharing your live location' : 'Share Your Location in real time in Pub Chat'"
           @click="toggleLocation"
         >
           <MapPin :size="13" />
-          {{ sharingLocation ? 'Stop location' : 'Share location' }}
+          {{ sharingLocation ? 'Stop sharing' : 'Share Your Location' }}
         </button>
         <span class="chat-count">{{ messages.filter((m) => !m.system).length }}</span>
       </div>
@@ -236,7 +236,7 @@ onBeforeUnmount(() => {
     <div ref="scrollEl" class="chat-messages">
       <div v-if="!messages.length" class="chat-empty">
         <MessageSquare :size="20" />
-        <span>No messages yet. Say hello!</span>
+        <span>No messages yet. Start a Conversation!</span>
       </div>
       <template v-for="m in messages" :key="m.id">
         <div v-if="m.system" class="chat-system">
@@ -362,13 +362,13 @@ onBeforeUnmount(() => {
 }
 .chat-loc-btn:hover:not(:disabled) {
   color: var(--text);
-  border-color: rgba(34, 211, 238, 0.38);
-  background: rgba(34, 211, 238, 0.08);
+  border-color: rgba(127, 168, 160, 0.38);
+  background: rgba(127, 168, 160, 0.08);
 }
 .chat-loc-btn.active {
-  color: #fecdd3;
-  border-color: rgba(251, 113, 133, 0.45);
-  background: rgba(251, 113, 133, 0.12);
+  color: #f0c6bf;
+  border-color: rgba(217, 122, 108, 0.45);
+  background: rgba(217, 122, 108, 0.12);
 }
 .chat-loc-btn:disabled {
   opacity: 0.45;
@@ -388,7 +388,7 @@ onBeforeUnmount(() => {
   max-width: 100%;
   padding: 9px;
   border-radius: 13px;
-  border: 1px solid rgba(34, 211, 238, 0.3);
+  border: 1px solid rgba(127, 168, 160, 0.3);
   background: rgba(12, 20, 36, 0.86);
 }
 .chat-location-card.ended {
@@ -396,7 +396,7 @@ onBeforeUnmount(() => {
   opacity: 0.92;
 }
 .chat-location-card.self {
-  border-color: rgba(139, 124, 255, 0.36);
+  border-color: rgba(212, 164, 95, 0.36);
 }
 .chat-loc-head {
   display: flex;
@@ -419,8 +419,8 @@ onBeforeUnmount(() => {
   margin-left: auto;
   padding: 2px 7px;
   border-radius: 99px;
-  background: rgba(52, 211, 153, 0.14);
-  color: #a7f3d0;
+  background: rgba(143, 184, 138, 0.14);
+  color: #d6e8d2;
   font-size: 10px;
   font-weight: 700;
 }
@@ -486,7 +486,7 @@ onBeforeUnmount(() => {
   max-width: 92%;
   padding: 4px 10px;
   border-radius: 99px;
-  background: rgba(148, 163, 184, 0.08);
+  background: rgba(235, 213, 186, 0.08);
   color: var(--muted);
   font-size: 11.5px;
   line-height: 1.45;
@@ -512,7 +512,7 @@ onBeforeUnmount(() => {
   justify-content: center;
   font-size: 11.5px;
   font-weight: 700;
-  color: #06111f;
+  color: #1a120c;
 }
 .chat-bubble-wrap {
   min-width: 0;
@@ -541,8 +541,8 @@ onBeforeUnmount(() => {
   padding: 8px 11px;
   border-radius: 13px;
   border-top-left-radius: 4px;
-  background: rgba(148, 163, 184, 0.11);
-  border: 1px solid rgba(148, 163, 184, 0.1);
+  background: rgba(235, 213, 186, 0.11);
+  border: 1px solid rgba(235, 213, 186, 0.1);
   color: var(--text);
   font-size: 13.5px;
   line-height: 1.45;
@@ -552,8 +552,8 @@ onBeforeUnmount(() => {
 .chat-row.self .chat-bubble {
   border-top-left-radius: 13px;
   border-top-right-radius: 4px;
-  background: linear-gradient(135deg, rgba(139, 124, 255, 0.28), rgba(34, 211, 238, 0.18));
-  border-color: rgba(139, 124, 255, 0.3);
+  background: linear-gradient(135deg, rgba(212, 164, 95, 0.28), rgba(127, 168, 160, 0.18));
+  border-color: rgba(212, 164, 95, 0.3);
   color: #f2f0ff;
   text-align: left;
 }
@@ -573,7 +573,7 @@ onBeforeUnmount(() => {
   padding: 9px 12px;
   border-radius: 12px;
   border: 1px solid var(--border-strong);
-  background: rgba(6, 10, 19, 0.65);
+  background: rgba(23, 18, 15, 0.65);
   color: var(--text);
   font-size: 13.5px;
   line-height: 1.45;
@@ -583,8 +583,8 @@ onBeforeUnmount(() => {
     box-shadow 0.15s ease;
 }
 .chat-input:focus {
-  border-color: rgba(139, 124, 255, 0.7);
-  box-shadow: 0 0 0 3px rgba(139, 124, 255, 0.16);
+  border-color: rgba(212, 164, 95, 0.7);
+  box-shadow: 0 0 0 3px rgba(212, 164, 95, 0.16);
 }
 .chat-input:disabled {
   opacity: 0.6;

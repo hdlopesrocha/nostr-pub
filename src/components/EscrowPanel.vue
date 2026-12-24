@@ -13,7 +13,11 @@ import {
   Wallet,
 } from '@lucide/vue'
 import BaseModal from './BaseModal.vue'
+import PaymentTrackingCard from './PaymentTrackingCard.vue'
 import { escrowService, type EscrowContractRecord } from '../lib/escrowService'
+import { effectiveEscrowConfig, orderService } from '../lib/orderService'
+import { disputeService } from '../lib/disputeService'
+import { paymentTracker } from '../lib/paymentTracker'
 import {
   ESCROW_DEFAULT_FEE_SATS,
   getConfiguredEscrowNetwork,
@@ -40,6 +44,19 @@ const props = defineProps<{
 const me = computed(() => nostr.pubkey.value)
 const isBuyer = computed(() => me.value === props.buyerPubkey)
 const isSeller = computed(() => me.value === props.sellerPubkey)
+const marketOrder = computed(() => orderService.get(props.orderId) ?? null)
+const isArbitrator = computed(() => {
+  const contract = record.value?.contract
+  return !!contract && contract.v === 2 && !!contract.arbitratorPubkey && me.value === contract.arbitratorPubkey
+})
+const trackedPayment = computed(() => paymentTracker.records.value.find((r) => r.orderId === props.orderId) ?? null)
+const escrowModeLabel = computed(() => {
+  const contract = record.value?.contract
+  if (contract?.v === 2) return '2-of-3'
+  if (contract?.v === 1) return '2-of-2'
+  if (marketOrder.value) return '2-of-3'
+  return '2-of-2'
+})
 
 const record = computed<EscrowContractRecord | undefined>(() => escrowService.recordFor(props.orderId))
 const requests = computed(() => escrowService.requestsForOrder(props.orderId))
@@ -56,12 +73,33 @@ const incomingRequest = computed(() => {
 
 const contract = computed(() => record.value?.contract ?? null)
 const state = computed(() => record.value?.state ?? null)
-const status = computed<EscrowStatus | ''>(() => state.value?.status ?? '')
+const rawStatus = computed<EscrowStatus | ''>(() => state.value?.status ?? '')
+// In 2-of-3 escrow, coordination claims never override unverified on-chain reality in the UI.
+const status = computed<EscrowStatus | ''>(() => {
+  const current = rawStatus.value
+  if (!current || contract.value?.v !== 2 || !trackedPayment.value) return current
+  const tracked = trackedPayment.value
+  const chain = tracked.chainState
+  const unfunded = chain === 'AWAITING_PAYMENT' || chain === 'TRANSACTION_DETECTED' || chain === 'AWAITING_CONFIRMATIONS'
+  if (unfunded && ['funded', 'delivered', 'releasing', 'disputed', 'under_arbitration', 'dispute_resolved', 'refund_pending'].includes(current)) {
+    return 'accepted'
+  }
+  if (current === 'released' && tracked.state !== 'PAYMENT_RELEASED') return 'releasing'
+  if (current === 'refunded' && tracked.state !== 'REFUNDED') return 'refund_pending'
+  return current
+})
 
 const canStartEscrow = computed(
-  () => isBuyer.value && !record.value && !outgoingRequest.value && props.orderStatus === 'locked',
+  () =>
+    isBuyer.value &&
+    !record.value &&
+    !outgoingRequest.value &&
+    (props.orderStatus === 'locked' || !!marketOrder.value || trackedPayment.value?.state === 'AWAITING_PAYMENT'),
 )
 const canAcceptRequest = computed(() => isSeller.value && !!incomingRequest.value && !contract.value)
+const canAcceptOrder = computed(
+  () => isSeller.value && !!marketOrder.value && !record.value?.matched && marketOrder.value.role === 'seller',
+)
 
 const showRequestStatus = computed(() => isBuyer.value && !!outgoingRequest.value && !record.value && !contract.value)
 const visible = computed(
@@ -70,6 +108,7 @@ const visible = computed(
     !!contract.value ||
     canStartEscrow.value ||
     canAcceptRequest.value ||
+    canAcceptOrder.value ||
     showRequestStatus.value ||
     (!!outgoingRequest.value && !!record.value),
 )
@@ -94,27 +133,33 @@ function satsToBtc(sats: number): string {
 function statusLabel(value: EscrowStatus | ''): string {
   switch (value) {
     case 'proposed':
-      return 'Proposed — waiting for buyer signature'
+      return escrowModeLabel.value === '2-of-3'
+        ? 'Proposed — waiting for buyer, seller and arbitrator signatures'
+        : 'Proposed — waiting for buyer signature'
     case 'accepted':
       return 'Accepted — awaiting buyer funding'
     case 'funded':
-      return 'Funded in self escrow'
+      return 'Deposit verified — funds in Bitcoin escrow'
     case 'delivered':
       return 'Delivered — awaiting buyer confirmation'
     case 'releasing':
-      return 'Release signed — awaiting seller co-signature'
+      return 'Release PSBT signed — awaiting second participant co-signature'
     case 'released':
-      return 'Released — seller paid'
+      return 'Released — seller paid on-chain'
     case 'refund_pending':
       return 'Refund signed — awaiting counterparty co-signature'
     case 'refunded':
-      return 'Refunded to buyer'
+      return 'Refunded to buyer on-chain'
     case 'cancelled':
       return 'Cancelled — no funds moved'
     case 'disputed':
-      return 'Disputed — funds remain in self escrow'
+      return 'Disputed — evidence shared privately; funds remain in escrow'
+    case 'under_arbitration':
+      return 'Under arbitration — arbitrator reviewing encrypted evidence'
+    case 'dispute_resolved':
+      return 'Dispute resolved — awaiting on-chain release/refund signatures'
     default:
-      return 'Self escrow'
+      return escrowModeLabel.value === '2-of-3' ? '2-of-3 Bitcoin escrow' : 'Bitcoin escrow'
   }
 }
 
@@ -235,36 +280,59 @@ async function copyText(text: string, label: string): Promise<void> {
   }
 }
 
-const canSignContract = computed(
-  () => isBuyer.value && !!record.value && record.value.sellerSigned && !record.value.matched && !!contract.value,
-)
+const hasChainFunding = computed(() => {
+  const s = trackedPayment.value?.state
+  return s === 'ESCROW_FUNDED' || s === 'AWAITING_SELLER_FULFILMENT' || s === 'PRODUCT_SHIPPED' || s === 'AWAITING_BUYER_CONFIRMATION' || s === 'RELEASE_REQUESTED' || s === 'AWAITING_SIGNATURES' || s === 'DISPUTE_OPENED' || s === 'UNDER_ARBITRATION' || s === 'DISPUTE_RESOLVED'
+})
+const canSignContract = computed(() => {
+  const rec = record.value
+  if (!rec || !rec.contract || rec.matched) return false
+  if (rec.contract.v === 2 && isArbitrator.value) return !rec.arbitratorSigned
+  if (isBuyer.value) return rec.sellerSigned && !rec.buyerSigned
+  if (isSeller.value) return !rec.sellerSigned
+  return false
+})
 const canFund = computed(
-  () => isBuyer.value && status.value === 'accepted' && !!state.value?.matched,
-)
-const canMarkDelivered = computed(() => isSeller.value && status.value === 'funded')
-const canRelease = computed(
-  () => isBuyer.value && status.value === 'delivered' && !state.value?.releasePsbt && !state.value?.refundPsbt,
-)
-const canFinalizeRelease = computed(
   () =>
-    isSeller.value &&
-    status.value === 'releasing' &&
-    !!state.value?.releasePsbt &&
-    state.value.releasePsbt.actorPubkey !== me.value,
+    status.value === 'accepted' &&
+    !!state.value?.matched &&
+    (isBuyer.value ||
+      (contract.value?.v === 2 && (isSeller.value || isArbitrator.value))),
 )
+const canMarkDelivered = computed(() => isSeller.value && (status.value === 'funded' || (hasChainFunding.value && status.value !== 'delivered' && status.value !== 'released')))
+const canRelease = computed(() => {
+  const s = state.value
+  if (!s || !contract.value) return false
+  if (status.value === 'released' || status.value === 'refunded' || status.value === 'cancelled') return false
+  if (!s.funded && !hasChainFunding.value) return false
+  if (s.releasePsbt || s.refundPsbt) return false
+  if (s.arbitrationDecision === 'refund' && s.disputed) return false
+  if (isArbitrator.value) return s.disputed && s.arbitrationDecision === 'release'
+  if (isBuyer.value) return s.delivered || (s.disputed && s.arbitrationDecision === 'release')
+  if (isSeller.value && contract.value.v === 2) return s.delivered || s.arbitrationDecision === 'release'
+  return false
+})
+const canFinalizeRelease = computed(() => {
+  const action = state.value?.releasePsbt
+  if (!action || !contract.value) return false
+  if (!(isBuyer.value || isSeller.value || isArbitrator.value)) return false
+  return status.value === 'releasing' && action.actorPubkey !== me.value
+})
 const canRequestRefund = computed(() => {
   if (!state.value || !contract.value) return false
-  if (!(isBuyer.value || isSeller.value)) return false
-  if (!state.value.funded) return false
+  if (!(isBuyer.value || isSeller.value || isArbitrator.value)) return false
+  if (!state.value.funded && !hasChainFunding.value) return false
   if (state.value.released || state.value.refunded || state.value.cancelled) return false
   if (state.value.releasePsbt || state.value.refundPsbt) return false
   if (status.value === 'releasing' || status.value === 'refund_pending') return false
+  if (isArbitrator.value && (!state.value.disputed || state.value.arbitrationDecision !== 'refund')) return false
+  if (state.value.disputed && state.value.arbitrationDecision === 'release') return false
   return true
 })
 const canFinalizeRefund = computed(() => {
   const action = state.value?.refundPsbt
   if (!action || !contract.value) return false
-  if (!(isBuyer.value || isSeller.value)) return false
+  if (!(isBuyer.value || isSeller.value || isArbitrator.value)) return false
   if (status.value !== 'refund_pending') return false
   return action.actorPubkey !== me.value
 })
@@ -279,8 +347,9 @@ const canDispute = computed(() => {
   const s = state.value
   if (!s || !contract.value) return false
   if (!(isBuyer.value || isSeller.value)) return false
+  const funded = s.funded || hasChainFunding.value
   return (
-    s.funded &&
+    funded &&
     !s.released &&
     !s.refunded &&
     !s.cancelled &&
@@ -295,19 +364,54 @@ const canDispute = computed(() => {
 
 const waitingCounterparty = computed(() => {
   if (!state.value) return ''
-  if (status.value === 'releasing' && isBuyer.value) return 'Waiting for seller to co-sign and broadcast the release transaction'
+  if (status.value === 'releasing') {
+    const actor = state.value.releasePsbt?.actorPubkey
+    if (actor && actor !== me.value) return 'You can co-sign and broadcast the release transaction'
+    return 'Waiting for a second participant to co-sign and broadcast the release transaction'
+  }
   if (status.value === 'refund_pending') {
     const actor = state.value.refundPsbt?.actorPubkey
     return actor === me.value
-      ? 'Waiting for the other party to co-sign and broadcast the refund transaction'
+      ? 'Waiting for another participant to co-sign and broadcast the refund transaction'
       : ''
   }
-  if (status.value === 'funded' && isBuyer.value) return 'Seller can mark the order delivered once shipped'
+  if ((status.value === 'funded' || hasChainFunding.value) && isBuyer.value) return 'Seller can mark the order delivered once shipped'
   if (status.value === 'delivered' && isSeller.value) return 'Waiting for buyer to confirm delivery and release funds'
-  if (status.value === 'proposed' && isSeller.value) return 'Waiting for buyer to co-sign the escrow contract'
+  if (status.value === 'proposed') {
+    if (record.value?.contract?.v === 2) {
+      if (!record.value.sellerSigned) return 'Waiting for seller to propose the 2-of-3 contract'
+      if (!record.value.buyerSigned) return 'Waiting for buyer to co-sign the escrow contract'
+      if (!record.value.arbitratorSigned) return 'Waiting for the selected arbitrator to co-sign the 2-of-3 contract'
+    }
+    if (isSeller.value) return 'Waiting for buyer to co-sign the escrow contract'
+  }
   if (status.value === 'accepted' && isSeller.value) return 'Waiting for buyer to deposit BTC into the escrow address'
+  if (status.value === 'under_arbitration') return 'Arbitrator is reviewing the encrypted evidence'
   return ''
 })
+
+async function acceptOrderForSeller(): Promise<void> {
+  const order = marketOrder.value
+  if (!order) return
+  await run(
+    'accept-order',
+    () => escrowService.acceptOrder(props.orderId),
+    '2-of-3 escrow contract proposed — waiting for buyer and arbitrator co-signatures',
+  )
+}
+
+async function flagDispute(): Promise<void> {
+  const order = marketOrder.value
+  if (order) {
+    await run(
+      'dispute',
+      () => disputeService.openDispute(props.orderId, 'other', 'Escrow disputed'),
+      'Dispute opened — evidence can be added in Orders & Disputes',
+    )
+  } else {
+    await run('dispute', () => escrowService.disputeEscrow(props.orderId, 'Escrow disputed'), 'Escrow flagged as disputed')
+  }
+}
 
 const finalTxid = computed(() => state.value?.releasedAction?.payload.data.txid ?? state.value?.refundedAction?.payload.data.txid ?? '')
 const finalAction = computed(() => state.value?.releasedAction ?? state.value?.refundedAction ?? null)
@@ -337,15 +441,49 @@ const displayFiat = computed(() => {
     v-if="visible"
     class="escrow-panel"
     data-testid="escrow-panel"
-    :data-escrow-status="status || (showRequestStatus ? 'requested' : canAcceptRequest ? 'request' : '')"
+    :data-escrow-status="status || (showRequestStatus ? 'requested' : canAcceptRequest ? 'request' : canAcceptOrder ? 'order_received' : '')"
   >
+    <!-- Seller: accept immutable marketplace order and propose 2-of-3 contract -->
+    <div v-if="canAcceptOrder" class="escrow-accept-card">
+      <div class="escrow-accept-copy">
+        <span class="escrow-title">
+          <ShieldCheck :size="15" /> New 2-of-3 escrow order received
+        </span>
+        <p data-testid="escrow-order-info">
+          {{ marketOrder?.snapshot.items.length }} item(s) · {{ marketOrder?.snapshot.totalSats.toLocaleString('en-US') }} sats +
+          {{ marketOrder?.snapshot.arbitrator.feeSats.toLocaleString('en-US') }} sats arbitrator fee ·
+          arbitrator <strong>{{ marketOrder?.snapshot.arbitrator.name }}</strong>
+        </p>
+        <p class="escrow-muted">
+          Accepting creates the 2-of-3 P2WSH contract with the buyer, you and the selected independent arbitrator.
+        </p>
+      </div>
+      <button
+        type="button"
+        class="btn btn-primary btn-sm escrow-accept-order-btn"
+        data-testid="escrow-accept-order-btn"
+        :disabled="!!busyAction"
+        @click="acceptOrderForSeller"
+      >
+        <LoaderCircle v-if="busyAction === 'accept-order'" :size="14" class="spin" />
+        <LockKeyhole v-else :size="14" />
+        {{ busyAction === 'accept-order' ? 'Proposing…' : 'Accept order & propose 2-of-3 escrow' }}
+      </button>
+    </div>
+
     <!-- Buyer: start self escrow -->
     <div v-if="canStartEscrow" class="escrow-start">
       <div class="escrow-start-copy">
-        <span class="escrow-title"><ShieldCheck :size="15" /> Self escrow · 2-of-2 Bitcoin multisig</span>
+        <span class="escrow-title"><ShieldCheck :size="15" /> Bitcoin escrow · {{ escrowModeLabel }} multisig</span>
         <p>
-          Pay into a self-custodial escrow address controlled jointly by you and the seller. Neither side can move the
-          BTC alone: release requires both signatures after delivery, refunds require both signatures.
+          <template v-if="escrowModeLabel === '2-of-3'">
+            Non-custodial 2-of-3 P2WSH escrow controlled by you, the seller and the independent arbitrator you selected
+            in checkout. Any two of the three keys are required to move funds; no single party or platform can spend.
+          </template>
+          <template v-else>
+            Legacy 2-of-2 P2WSH escrow controlled jointly by you and the seller. Both signatures are required to move
+            funds; use a marketplace order for the full 2-of-3 arbitrator-protected flow.
+          </template>
         </p>
       </div>
       <button
@@ -362,7 +500,7 @@ const displayFiat = computed(() => {
     <div v-else-if="showRequestStatus && outgoingRequest" class="escrow-status-line">
       <span class="badge badge-amber"><LoaderCircle :size="11" class="spin" /> Escrow requested</span>
       <span class="escrow-summary">
-        Waiting for seller to propose the 2-of-2 contract · {{ displayFiat }} · {{ formatSats(outgoingRequest.request.amountSats) }}
+        Waiting for seller to propose the {{ escrowModeLabel }} contract · {{ displayFiat }} · {{ formatSats(outgoingRequest.request.amountSats) }}
         · {{ networkLabel }}
       </span>
     </div>
@@ -405,7 +543,7 @@ const displayFiat = computed(() => {
             {{ contract.feeSats }} sats · {{ networkLabel }}
           </span>
         </div>
-        <span class="badge badge-amber"><LockKeyhole :size="11" /> 2-of-2 P2WSH</span>
+        <span class="badge badge-amber"><LockKeyhole :size="11" /> {{ escrowModeLabel }} P2WSH</span>
       </div>
 
       <!-- Proposed contract: buyer reviews and co-signs -->
@@ -427,9 +565,17 @@ const displayFiat = computed(() => {
             <code class="mono escrow-address">{{ contract.buyerRefundAddress }}</code>
           </div>
         </div>
+        <div v-if="contract.v === 2" class="escrow-contract-grid">
+          <div class="escrow-kv">
+            <span class="escrow-k">Arbitrator</span>
+            <code class="mono escrow-address">{{ contract.arbitratorPubkey }}</code>
+            <span class="escrow-muted">fee {{ (contract.arbitratorFeeSats ?? 0).toLocaleString('en-US') }} sats · payout {{ contract.arbitratorPayoutAddress }}</span>
+          </div>
+        </div>
         <p class="escrow-muted">
-          Funds are held in a self-custodial 2-of-2 multisig script (buyer + seller Bitcoin keys). Both parties must
-          publish the identical contract on Nostr before funding.
+          Funds are held in a self-custodial {{ escrowModeLabel }} multisig script
+          ({{ contract.v === 2 ? 'buyer + seller + arbitrator' : 'buyer + seller' }} Bitcoin keys). All participants
+          must co-sign the identical contract on Nostr before funding.
         </p>
         <div class="escrow-actions">
           <button
@@ -438,11 +584,11 @@ const displayFiat = computed(() => {
             class="btn btn-primary btn-sm escrow-sign-btn"
             data-testid="escrow-sign-btn"
             :disabled="!!busyAction"
-            @click="run('sign', () => escrowService.signEscrowContract(orderId), 'Self-escrow contract co-signed')"
+            @click="run('sign', () => escrowService.signEscrowContract(orderId), 'Escrow contract co-signed')"
           >
             <LoaderCircle v-if="busyAction === 'sign'" :size="14" class="spin" />
             <ShieldCheck v-else :size="14" />
-            {{ busyAction === 'sign' ? 'Signing…' : 'Sign escrow contract' }}
+            {{ busyAction === 'sign' ? 'Signing…' : isArbitrator ? 'Co-sign as arbitrator' : 'Sign escrow contract' }}
           </button>
           <span v-if="waitingCounterparty" class="escrow-wait">{{ waitingCounterparty }}</span>
         </div>
@@ -452,7 +598,7 @@ const displayFiat = computed(() => {
       <template v-else-if="status === 'accepted'">
         <div class="escrow-contract-grid">
           <div class="escrow-kv">
-            <span class="escrow-k">Escrow address (2-of-2 multisig)</span>
+            <span class="escrow-k">Escrow address ({{ escrowModeLabel }} multisig)</span>
             <code class="mono escrow-address" data-testid="escrow-address">{{ contract.escrowAddress }}</code>
             <button type="button" class="btn btn-outline btn-sm" @click="copyText(contract.escrowAddress, 'address')">
               <component :is="copied === 'address' ? CircleCheck : Copy" :size="13" /> Copy
@@ -472,9 +618,17 @@ const displayFiat = computed(() => {
           </div>
         </div>
         <p class="escrow-muted">
-          Send the BTC deposit to the escrow address from any Bitcoin wallet. The 2-of-2 script
-          <code class="mono">OP_2 &lt;buyer&gt; &lt;seller&gt; OP_2 OP_CHECKMULTISIG</code> means neither party can move
-          funds alone. After sending, verify the deposit to mark the order funded in escrow.
+          Send the BTC deposit to the escrow address from any Bitcoin wallet.
+          <template v-if="contract.v === 2">
+            The 2-of-3 script <code class="mono">OP_2 &lt;buyer&gt; &lt;seller&gt; &lt;arbitrator&gt; OP_3 OP_CHECKMULTISIG</code>
+            requires any two of the three keys. The disclosed arbitrator fee ({{ (contract.arbitratorFeeSats ?? 0).toLocaleString('en-US') }} sats)
+            is paid only through the co-signed spend transaction. Deposit detection, confirmations and funding are
+            verified on-chain — not from claims.
+          </template>
+          <template v-else>
+            The 2-of-2 script <code class="mono">OP_2 &lt;buyer&gt; &lt;seller&gt; OP_2 OP_CHECKMULTISIG</code>
+            requires both keys. After sending, verify the deposit against the blockchain.
+          </template>
         </p>
         <div class="escrow-actions">
           <button
@@ -483,11 +637,11 @@ const displayFiat = computed(() => {
             class="btn btn-primary btn-sm escrow-fund-btn"
             data-testid="escrow-verify-funding-btn"
             :disabled="!!busyAction"
-            @click="run('fund', () => escrowService.confirmEscrowFunding(orderId), 'Escrow deposit verified — funded in self escrow')"
+            @click="run('fund', () => escrowService.confirmEscrowFunding(orderId), 'Escrow deposit independently verified on-chain')"
           >
             <LoaderCircle v-if="busyAction === 'fund'" :size="14" class="spin" />
             <Bitcoin v-else :size="14" />
-            {{ busyAction === 'fund' ? 'Checking deposit…' : 'Verify deposit & mark funded' }}
+            {{ busyAction === 'fund' ? 'Checking deposit…' : isBuyer ? 'Verify deposit & mark funded' : 'Independently verify deposit' }}
           </button>
           <button
             v-if="canCancel"
@@ -502,8 +656,8 @@ const displayFiat = computed(() => {
         </div>
       </template>
 
-      <!-- Funded / delivered / releasing / disputed -->
-      <template v-else-if="['funded', 'delivered', 'releasing', 'disputed'].includes(status)">
+      <!-- Funded / delivered / releasing / disputed / arbitration -->
+      <template v-else-if="['funded', 'delivered', 'releasing', 'disputed', 'under_arbitration', 'dispute_resolved'].includes(status)">
         <div class="escrow-contract-grid">
           <div class="escrow-kv">
             <span class="escrow-k">Escrow address</span>
@@ -525,12 +679,31 @@ const displayFiat = computed(() => {
           </div>
         </div>
         <p v-if="status === 'disputed'" class="escrow-note escrow-note-warn">
-          <ShieldCheck :size="14" /> Self escrow has no third-party arbitrator. Funds remain locked in the 2-of-2
-          multisig until both parties co-sign a release or refund transaction.
+          <ShieldCheck :size="14" />
+          <template v-if="contract.v === 2">
+            Dispute opened. Evidence is shared privately via encrypted DMs with buyer, seller and arbitrator
+            {{ contract.arbitratorPubkey?.slice(0, 16) }}…. Funds remain in the 2-of-3 multisig until two participants
+            co-sign a release or refund.
+          </template>
+          <template v-else>
+            Legacy 2-of-2 escrow has no third-party arbitrator. Funds remain locked until both parties co-sign a
+            release or refund transaction.
+          </template>
+        </p>
+        <p v-else-if="status === 'under_arbitration'" class="escrow-note escrow-note-warn">
+          <ShieldCheck :size="14" /> Arbitrator accepted the dispute and is reviewing encrypted evidence. A decision can
+          be executed with either party's co-signature (2 of 3).
+        </p>
+        <p v-else-if="status === 'dispute_resolved' && state?.arbitrationDecision" class="escrow-note">
+          <ShieldCheck :size="14" /> Arbitrator decided: <strong>{{ state.arbitrationDecision }}</strong>.
+          A matching {{ state.arbitrationDecision === 'release' ? 'release' : 'refund' }} PSBT must be co-signed by a
+          second participant before broadcast.
         </p>
         <p v-else-if="status === 'releasing' && state?.releasePsbt" class="escrow-note">
-          <Bitcoin :size="14" /> Buyer signed release PSBT (fee {{ state.releasePsbt.payload.data.feeSats }} sats) paying
-          {{ contract.sellerPayoutAddress }}. Seller co-signature and broadcast are required to move the escrowed BTC.
+          <Bitcoin :size="14" /> {{ state.releasePsbt.actorPubkey === buyerPubkey ? 'Buyer' : state.releasePsbt.actorPubkey === sellerPubkey ? 'Seller' : 'Arbitrator' }}
+          signed release PSBT (fee {{ state.releasePsbt.payload.data.feeSats }} sats) paying
+          {{ contract.sellerPayoutAddress }}{{ (contract.arbitratorFeeSats ?? 0) > 0 ? ` and arbitrator fee ${contract.arbitratorFeeSats} sats` : '' }}.
+          A second participant co-signature and broadcast are required to move the escrowed BTC.
         </p>
         <p v-else-if="status === 'releasing' && isBuyer" class="escrow-wait">{{ waitingCounterparty }}</p>
         <div class="escrow-actions">
@@ -587,9 +760,9 @@ const displayFiat = computed(() => {
             type="button"
             class="btn btn-ghost btn-sm escrow-dispute-btn"
             :disabled="!!busyAction"
-            @click="run('dispute', () => escrowService.disputeEscrow(orderId, 'Escrow disputed'), 'Escrow flagged as disputed')"
+            @click="flagDispute"
           >
-            Flag dispute
+            Open dispute
           </button>
           <span v-if="waitingCounterparty && status !== 'releasing'" class="escrow-wait">{{ waitingCounterparty }}</span>
         </div>
@@ -646,6 +819,12 @@ const displayFiat = computed(() => {
 
     </template>
 
+    <PaymentTrackingCard
+      v-if="(record && contract) || trackedPayment"
+      :order-id="orderId"
+      :fiat-label="displayFiat || undefined"
+    />
+
     <div v-if="error" class="banner banner-error escrow-error">
       <CircleX :size="15" />
       <span>{{ error }}</span>
@@ -655,7 +834,7 @@ const displayFiat = computed(() => {
     <BaseModal
       v-if="showRequestModal"
       title="Pay with self escrow"
-      subtitle="Start a self-custodial 2-of-2 Bitcoin escrow for this order. A protected escrow request is sent to the seller via encrypted Nostr DM."
+      subtitle="Start a non-custodial Bitcoin escrow for this order. A protected escrow request is sent to the seller via encrypted Nostr DM."
       size="lg"
       :close-disabled="busyAction === 'request'"
       @close="showRequestModal = false"
@@ -674,8 +853,12 @@ const displayFiat = computed(() => {
           <span>{{ networkLabel }} · {{ ESCROW_DEFAULT_FEE_SATS }} sats</span>
         </div>
         <div class="escrow-modal-row">
-          <span>Self escrow type</span>
-          <span>2-of-2 P2WSH multisig (buyer + seller keys)</span>
+          <span>Escrow type</span>
+          <span>{{ escrowModeLabel === '2-of-3' ? '2-of-3 P2WSH multisig (buyer + seller + independent arbitrator)' : 'Legacy 2-of-2 P2WSH multisig (buyer + seller)' }}</span>
+        </div>
+        <div v-if="marketOrder" class="escrow-modal-row">
+          <span>Arbitrator / disclosed fee</span>
+          <span>{{ marketOrder.snapshot.arbitrator.name }} · {{ marketOrder.snapshot.arbitrator.feeSats.toLocaleString('en-US') }} sats</span>
         </div>
       </div>
       <label class="field">
@@ -712,7 +895,7 @@ const displayFiat = computed(() => {
     <BaseModal
       v-if="showAcceptModal"
       title="Accept self escrow"
-      subtitle="Publish a 2-of-2 Bitcoin escrow contract for this order. The buyer must co-sign identical terms, then fund the escrow address."
+      :subtitle="`Publish a ${escrowModeLabel} Bitcoin escrow contract for this order. All participants must co-sign identical terms, then the buyer funds the escrow address.`"
       size="lg"
       :close-disabled="busyAction === 'accept'"
       @close="showAcceptModal = false"
@@ -777,9 +960,9 @@ const displayFiat = computed(() => {
   gap: 10px;
   padding: 12px 13px;
   border-radius: 13px;
-  border: 1px solid rgba(139, 124, 255, 0.28);
+  border: 1px solid rgba(212, 164, 95, 0.28);
   background:
-    linear-gradient(135deg, rgba(139, 124, 255, 0.07), transparent 55%),
+    linear-gradient(135deg, rgba(212, 164, 95, 0.07), transparent 55%),
     rgba(255, 255, 255, 0.025);
   font-size: 12.5px;
 }
@@ -915,17 +1098,17 @@ const displayFiat = computed(() => {
   color: var(--accent-2);
 }
 .escrow-note-ok {
-  border-color: rgba(52, 211, 153, 0.32);
-  background: rgba(52, 211, 153, 0.08);
-  color: #a7f3d0;
+  border-color: rgba(143, 184, 138, 0.32);
+  background: rgba(143, 184, 138, 0.08);
+  color: #d6e8d2;
 }
 .escrow-note-ok svg {
   color: var(--green);
 }
 .escrow-note-warn {
-  border-color: rgba(251, 191, 36, 0.3);
-  background: rgba(251, 191, 36, 0.07);
-  color: #fde68a;
+  border-color: rgba(224, 179, 109, 0.3);
+  background: rgba(224, 179, 109, 0.07);
+  color: #f3d59f;
 }
 .escrow-note-warn svg {
   color: var(--amber);
@@ -938,7 +1121,7 @@ const displayFiat = computed(() => {
 }
 .escrow-txid {
   font-size: 11px;
-  color: #a7f3d0;
+  color: #d6e8d2;
   word-break: break-all;
   flex: 1;
   min-width: 0;

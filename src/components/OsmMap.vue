@@ -185,7 +185,7 @@ onBeforeUnmount(() => {
   font-size: 11px;
 }
 .osm-map-wrap :deep(.leaflet-control-attribution) {
-  background: rgba(6, 10, 19, 0.78);
+  background: rgba(23, 18, 15, 0.78);
   color: var(--muted);
   font-size: 10px;
   border-radius: 6px 0 0 0;
@@ -216,22 +216,22 @@ onBeforeUnmount(() => {
   height: 24px;
   border-radius: 50% 50% 50% 5px;
   transform: rotate(-45deg);
-  background: linear-gradient(135deg, #9b8cff, #22d3ee);
-  border: 2px solid #07101f;
+  background: linear-gradient(135deg, #e0b36d, #7fa8a0);
+  border: 2px solid #1a120c;
   box-shadow: 0 6px 16px rgba(0, 0, 0, 0.55);
 }
 .osm-map-wrap :deep(.hall-map-pin span) {
   width: 8px;
   height: 8px;
   border-radius: 50%;
-  background: #07101f;
+  background: #1a120c;
   transform: rotate(45deg);
 }
 .osm-map-wrap :deep(.hall-map-marker--user .hall-map-pin) {
-  background: linear-gradient(135deg, #34d399, #22d3ee);
+  background: linear-gradient(135deg, #8fb88a, #7fa8a0);
 }
 .osm-map-wrap :deep(.hall-map-marker--primary .hall-map-pin) {
-  background: linear-gradient(135deg, #fbbf24, #fb7185);
+  background: linear-gradient(135deg, #e0b36d, #d97a6c);
 }
 .osm-map-wrap :deep(.leaflet-tooltip) {
   background: rgba(8, 14, 27, 0.94);

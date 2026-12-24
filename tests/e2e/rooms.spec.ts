@@ -97,7 +97,7 @@ test.describe('rooms', () => {
 
     // Carol leaves: host and Bob drop her tracks, Bob keeps seeing Alice.
     await carol.page.locator('[data-testid="guest-leave"]').click()
-    await expect(carol.page.getByRole('button', { name: /Create a room/i }).first()).toBeVisible({ timeout: 15_000 })
+    await expect(carol.page.getByRole('button', { name: /Open a Pub/i }).first()).toBeVisible({ timeout: 15_000 })
     await expect(host.page.locator('[data-testid="host-peers"]')).toHaveText('1', { timeout: 20_000 })
     await expect(host.page.locator('.tile', { hasText: 'Carol · Camera' })).toHaveCount(0, { timeout: 20_000 })
     await expect(bob.page.locator('.tile', { hasText: 'Carol · Camera' })).toHaveCount(0, { timeout: 20_000 })
@@ -141,10 +141,10 @@ test.describe('rooms', () => {
     // Private rooms are invite-only and NEVER listed in WebRTC rooms / offers APIs.
     await guest.page.waitForTimeout(600)
     await expect(guest.page.locator('.offer-card')).toHaveCount(0)
-    await expect(guest.page.locator('.offer-card', { hasText: 'Private room' })).toHaveCount(0)
+    await expect(guest.page.locator('.offer-card', { hasText: 'Private Pub' })).toHaveCount(0)
     await expect(guest.page.locator('.offer-card', { hasText: 'Secret board' })).toHaveCount(0)
-    await expect(guest.page.locator('.empty-card h3')).toContainText('No open P2P rooms on #nostr-webrtc yet')
-    await expect(guest.page.locator('.filter-note')).toContainText('Only public P2P rooms appear in WebRTC rooms')
+    await expect(guest.page.locator('.empty-card h3')).toContainText("It's quiet in here. Why not open the first Pub?")
+    await expect(guest.page.locator('.filter-note')).toContainText('Only public P2P Pubs appear in WebRTC rooms')
     expect(await guest.page.evaluate(() => window.NostrWebRTC.offers.list())).toEqual([])
     expect(await guest.page.evaluate(() => window.NostrWebRTC.offers.rooms())).toEqual([])
 
@@ -246,17 +246,17 @@ test.describe('rooms', () => {
     // Join dialog: no media checkboxes, shows the send-only note.
     await card.locator('.join-btn').click()
     const modal = guest.page.locator('.modal')
-    await expect(modal.locator('.banner-info')).toContainText('Send-only room')
+    await expect(modal.locator('.banner-info')).toContainText('Send-only Pub')
     await expect(modal.locator('.check-chip')).toHaveCount(0)
     await modal.locator('input[placeholder="Guest"]').fill('Bob')
-    await modal.getByRole('button', { name: /Join room/i }).click()
+    await modal.getByRole('button', { name: /Enter the Pub/i }).click()
     await expectGuestConnected(guest.page)
 
     // Guest has no send controls and cannot send chat.
     await expect(guest.page.locator('[data-testid="guest-cam"]')).toHaveCount(0)
     await expect(guest.page.locator('[data-testid="guest-mic"]')).toHaveCount(0)
     await expect(guest.page.locator('.chat-input')).toBeDisabled()
-    await expect(guest.page.locator('.chat-note')).toContainText('Send-only room')
+    await expect(guest.page.locator('.chat-note')).toContainText('Send-only Pub')
     const guestSendResult = await guest.page.evaluate(() => window.NostrWebRTC.session.current()?.sendChat('nope'))
     expect(guestSendResult).toBe(false)
     const guestTrackResult = await guest.page.evaluate(async () => {
@@ -361,7 +361,7 @@ test.describe('rooms', () => {
     await expect(modal.locator('.check-chip')).toHaveCount(1)
     await expect(modal.locator('.check-chip', { hasText: 'Microphone' })).toBeVisible()
     await modal.locator('input[placeholder="Guest"]').fill('Bob')
-    await modal.getByRole('button', { name: /Join room/i }).click()
+    await modal.getByRole('button', { name: /Enter the Pub/i }).click()
     await expectGuestConnected(guest.page)
 
     await host.page.locator('[data-testid="host-mic"]').click()
@@ -375,9 +375,9 @@ test.describe('rooms', () => {
     await expectChat(host.page, 'voice chat works')
 
     await host.page.locator('[data-testid="host-close"]').click()
-    await expect(host.page.getByRole('button', { name: /Create a room/i }).first()).toBeVisible({ timeout: 15_000 })
+    await expect(host.page.getByRole('button', { name: /Open a Pub/i }).first()).toBeVisible({ timeout: 15_000 })
     await guest.page.locator('[data-testid="guest-leave"]').click()
-    await expect(guest.page.getByRole('button', { name: /Create a room/i }).first()).toBeVisible({ timeout: 15_000 })
+    await expect(guest.page.getByRole('button', { name: /Open a Pub/i }).first()).toBeVisible({ timeout: 15_000 })
     await expect.poll(async () => (await relayEvents(request, 30069)).length, { timeout: 15_000 }).toBe(0)
 
     // ---------- Data only ----------
@@ -385,7 +385,7 @@ test.describe('rooms', () => {
     await expect(host.page.locator('[data-testid="host-open-offers"]')).toContainText('1/1', { timeout: 25_000 })
     await expect(host.page.locator('[data-testid="host-mic"]')).toHaveCount(0)
     await expect(host.page.locator('[data-testid="host-cam"]')).toHaveCount(0)
-    await expect(host.page.locator('.controls')).toContainText('Data-only room')
+    await expect(host.page.locator('.controls')).toContainText('Data-only Pub')
 
     const dataCard = guest.page.locator('.offer-card', { hasText: 'Data room' })
     await expect(dataCard).toBeVisible({ timeout: 25_000 })
@@ -393,11 +393,11 @@ test.describe('rooms', () => {
     await dataCard.locator('.join-btn').click()
     modal = guest.page.locator('.modal')
     await expect(modal.locator('.check-chip')).toHaveCount(0)
-    await expect(modal.locator('.banner-info')).toContainText('Data-only room')
+    await expect(modal.locator('.banner-info')).toContainText('Data-only Pub')
     await modal.locator('input[placeholder="Guest"]').fill('Bob')
-    await modal.getByRole('button', { name: /Join room/i }).click()
+    await modal.getByRole('button', { name: /Enter the Pub/i }).click()
     await expectGuestConnected(guest.page)
-    await expect(guest.page.locator('.controls')).toContainText('Data-only room — chat & files only')
+    await expect(guest.page.locator('.controls')).toContainText('Data-only Pub — Pub Chat & files only')
     await expect(guest.page.locator('[data-testid="guest-cam"]')).toHaveCount(0)
     await expect(guest.page.locator('[data-testid="guest-mic"]')).toHaveCount(0)
     await expect(host.page.locator('.tile')).toHaveCount(0)
@@ -425,14 +425,14 @@ test.describe('rooms', () => {
     const guest = await newClient(browser)
 
     // Create form validation: at least one capability is required.
-    await host.page.getByRole('button', { name: /Create a room/i }).first().click()
+    await host.page.getByRole('button', { name: /Open a Pub/i }).first().click()
     let modal = host.page.locator('.modal')
     await modal.locator('input[placeholder="Friday demo"]').fill('No caps')
     await modal.locator('.slot-btn').nth(0).click()
     await modal.locator('.check-chip', { hasText: 'Video' }).click()
     await modal.locator('.check-chip', { hasText: 'Audio' }).click()
     await modal.locator('.check-chip', { hasText: 'Data' }).click()
-    await modal.getByRole('button', { name: /Create & publish/i }).click()
+    await modal.getByRole('button', { name: /Open the Pub/i }).click()
     await expect(modal.locator('.banner-error')).toContainText('Enable at least one capability')
     expect((await relayEvents(request, 30069)).length).toBe(0)
 
@@ -440,12 +440,12 @@ test.describe('rooms', () => {
     await modal.locator('.check-chip', { hasText: 'Video' }).click()
     await modal.locator('.check-chip', { hasText: 'Audio' }).click()
     await modal.locator('input[placeholder="Friday demo"]').fill('Media only')
-    await modal.getByRole('button', { name: /Create & publish/i }).click()
+    await modal.getByRole('button', { name: /Open the Pub/i }).click()
     await expect(host.page.locator('.ws-title')).toHaveText('Media only', { timeout: 25_000 })
     await expect(host.page.locator('[data-testid="host-open-offers"]')).toContainText('1/1', { timeout: 25_000 })
     await expect(host.page.locator('.files-summary')).toHaveCount(0)
     await expect(host.page.locator('.chat-input')).toHaveCount(0)
-    await expect(host.page.locator('.data-off')).toContainText('Data (chat + files) is disabled')
+    await expect(host.page.locator('.data-off')).toContainText('Data (Pub Chat + files) is disabled')
 
     // Data APIs are inert for this room.
     const apiNoData = await host.page.evaluate(async () => {
@@ -480,16 +480,16 @@ test.describe('rooms', () => {
     await card.locator('.join-btn').click()
     modal = guest.page.locator('.modal')
     await expect(modal.locator('.send-box .field-hint')).toContainText(
-      'Media-only room — chat and file sharing are disabled',
+      'Media-only Pub — Pub Chat and file sharing are disabled.',
     )
     await modal.locator('input[placeholder="Guest"]').fill('Bob')
     await modal.locator('.check-chip', { hasText: 'Microphone' }).click()
     await modal.locator('.check-chip', { hasText: 'Camera' }).click()
-    await modal.getByRole('button', { name: /Join room/i }).click()
+    await modal.getByRole('button', { name: /Enter the Pub/i }).click()
     await expectGuestConnected(guest.page)
     await expect(guest.page.locator('.files-box')).toHaveCount(0)
     await expect(guest.page.locator('.chat-input')).toHaveCount(0)
-    await expect(guest.page.locator('.data-off')).toContainText('Data (chat + files) is disabled')
+    await expect(guest.page.locator('.data-off')).toContainText('Data (Pub Chat + files) is disabled')
     expect(await guest.page.evaluate(() => window.NostrWebRTC.session.current()!.sendChat('nope'))).toBe(false)
     expect(await guest.page.evaluate(() => window.NostrWebRTC.session.current()!.requestFile('abc123'))).toBe(false)
 
@@ -548,8 +548,8 @@ test.describe('rooms', () => {
 
     // Submit both nearly simultaneously: both target the single open slot.
     await Promise.all([
-      bob.page.locator('.modal').getByRole('button', { name: /Join room/i }).click(),
-      carol.page.locator('.modal').getByRole('button', { name: /Join room/i }).click(),
+      bob.page.locator('.modal').getByRole('button', { name: /Enter the Pub/i }).click(),
+      carol.page.locator('.modal').getByRole('button', { name: /Enter the Pub/i }).click(),
     ])
 
     // The host consumes the slot for the first answer, rejects the second via an

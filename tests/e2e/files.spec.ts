@@ -49,7 +49,7 @@ test.describe('file sharing over the data channel', () => {
     await expect(host.page.locator('[data-testid="host-peers"]')).toHaveText('2', { timeout: 20_000 })
 
     // Guests start with an empty shared-files explorer.
-    await expect(guest1.page.locator('.files-box')).toContainText('The host hasn’t shared any files yet')
+    await expect(guest1.page.locator('.files-box')).toContainText('The Pub Host hasn’t shared any files yet')
     await expect(guest1.page.locator('.files-box .count-pill')).toHaveText('0')
 
     // Host opens the complete folder explorer (modal).
@@ -339,7 +339,7 @@ test.describe('file sharing over the data channel', () => {
     await expect(host.page.locator('[data-testid="host-open-offers"]')).toContainText('1/1', { timeout: 25_000 })
     await expect(host.page.locator('[data-testid="host-mic"]')).toHaveCount(0)
     await expect(host.page.locator('[data-testid="host-cam"]')).toHaveCount(0)
-    await expect(host.page.locator('.controls')).toContainText('Data-only room')
+    await expect(host.page.locator('.controls')).toContainText('Data-only Pub')
 
     // Host prepares a folder with a small and a larger file before the guest joins.
     await host.page.locator('[data-testid="host-files-open"]').click()
@@ -386,7 +386,7 @@ test.describe('file sharing over the data channel', () => {
     await expectGuestConnected(guest.page)
     await expect(guest.page.locator('[data-testid="guest-title"]')).toHaveText('Secret files')
     await expect(guest.page.locator('.tile')).toHaveCount(0)
-    await expect(guest.page.locator('.controls')).toContainText('Data-only room — chat & files only')
+    await expect(guest.page.locator('.controls')).toContainText('Data-only Pub — Pub Chat & files only')
     await expect(guest.page.locator('.files-box .count-pill')).toHaveText('2')
     await expect(guest.page.locator('.files-box')).not.toContainText('small.txt') // inside Private folder
 

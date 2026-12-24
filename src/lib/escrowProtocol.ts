@@ -19,9 +19,11 @@ import { isFiatCurrency, type FiatCurrency } from './fx'
 import {
   ESCROW_DEFAULT_FEE_SATS,
   computeEscrowAddress,
+  computeEscrowAddress2of3,
   isEscrowNetwork,
   isValidBitcoinAddress,
   isValidBitcoinPubkey,
+  verifyMultisigConfig,
   type EscrowNetwork,
 } from './escrowBitcoin'
 
@@ -36,7 +38,7 @@ const HEX64_RE = /^[0-9a-f]{64}$/
 const HEX_RE = /^[0-9a-fA-F]+$/
 
 export interface EscrowContractPayload {
-  v: 1
+  v: 1 | 2
   type: 'escrow-contract'
   contractId: string
   orderId: string
@@ -47,6 +49,10 @@ export interface EscrowContractPayload {
   productName: string
   buyerPubkey: string
   sellerPubkey: string
+  /** v2 2-of-3 escrow: independent arbitrator identity + Bitcoin key + address. */
+  arbitratorPubkey?: string
+  arbitratorBtcPubkey?: string
+  arbitratorPayoutAddress?: string
   buyerBtcPubkey: string
   sellerBtcPubkey: string
   buyerRefundAddress: string
@@ -57,7 +63,17 @@ export interface EscrowContractPayload {
   amountFiat: number
   currency: FiatCurrency
   amountSats: number
+  /** Miner fee budget in satoshis for the escrow spend transaction. */
   feeSats: number
+  /** Disclosed arbitrator fee in satoshis (v2). */
+  arbitratorFeeSats?: number
+  /** Required confirmations before the deposit is considered confirmed (v2). */
+  confirmationTarget?: number
+  /** Optional CLTV recovery height, if the integration opts in (v2). */
+  recoveryLockTime?: number
+  /** Hash of the immutable order snapshot terms (v2). */
+  orderTermsHash?: string
+  /** Ordered product/item summary hash / id count for multi-item orders (v2). */
   createdAt: number
 }
 
@@ -70,6 +86,8 @@ export type EscrowActionType =
   | 'refunded'
   | 'cancelled'
   | 'disputed'
+  | 'arbitration-accepted'
+  | 'arbitration-decision'
 
 export interface EscrowActionData {
   /** funded: escrow deposit UTXO */
@@ -82,8 +100,12 @@ export interface EscrowActionData {
   /** released / refunded: final raw tx hex, txid and the PSBT action event id that was finalized */
   txHex?: string
   psbtEventId?: string
-  /** cancelled / disputed: optional note */
+  /** cancelled / disputed / arbitration: optional note */
   reason?: string
+  /** arbitration-decision: release funds to seller or refund buyer. */
+  decision?: 'release' | 'refund'
+  /** Optional evidence hash anchored publicly (evidence itself stays private). */
+  evidenceHash?: string
 }
 
 export interface EscrowActionPayload {
@@ -98,7 +120,7 @@ export interface EscrowActionPayload {
 }
 
 export interface EscrowRequestPayload {
-  v: 1
+  v: 1 | 2
   type: 'escrow-request'
   orderId: string
   storeId: string
@@ -114,6 +136,16 @@ export interface EscrowRequestPayload {
   currency: FiatCurrency
   amountSats: number
   feeSats: number
+  /** v2: buyer-selected independent arbitrator and disclosed fee. */
+  arbitratorPubkey?: string
+  arbitratorBtcPubkey?: string
+  arbitratorPayoutAddress?: string
+  arbitratorFeeSats?: number
+  confirmationTarget?: number
+  recoveryLockTime?: number
+  orderTermsHash?: string
+  /** v2 multi-item escrow summary (number of distinct products purchased). */
+  itemCount?: number
   createdAt: number
 }
 
@@ -126,6 +158,8 @@ export const ESCROW_ACTIONS: readonly EscrowActionType[] = [
   'refunded',
   'cancelled',
   'disputed',
+  'arbitration-accepted',
+  'arbitration-decision',
 ]
 
 function asRecord(v: unknown): Record<string, unknown> | null {
@@ -175,7 +209,10 @@ function cleanReason(v: unknown): string | undefined {
 export function normalizeEscrowContractPayload(input: unknown): EscrowContractPayload {
   const rec = asRecord(input)
   if (!rec) throw new ProtocolError('Invalid escrow contract payload')
-  if (rec.v !== 1 || rec.type !== 'escrow-contract') throw new ProtocolError('Not a v1 escrow-contract payload')
+  if ((rec.v !== 1 && rec.v !== 2) || rec.type !== 'escrow-contract') {
+    throw new ProtocolError('Not a v1/v2 escrow-contract payload')
+  }
+  const version = rec.v as 1 | 2
   const orderId = requireId(rec.orderId, 'escrow orderId')
   const contractId = requireId(rec.contractId, 'escrow contractId')
   if (contractId !== orderId) throw new ProtocolError('Escrow contractId must equal orderId')
@@ -191,24 +228,13 @@ export function normalizeEscrowContractPayload(input: unknown): EscrowContractPa
   const amountSats = requirePositiveInt(rec.amountSats, 'escrow amountSats')
   const feeSats = requirePositiveInt(rec.feeSats, 'escrow feeSats')
   if (feeSats >= amountSats) throw new ProtocolError('Escrow feeSats must be smaller than amountSats')
-  let computed
-  try {
-    computed = computeEscrowAddress(buyerBtcPubkey, sellerBtcPubkey, network)
-  } catch {
-    throw new ProtocolError('Could not derive escrow address from Bitcoin keys')
-  }
-  const escrowAddress = typeof rec.escrowAddress === 'string' ? rec.escrowAddress.trim() : ''
-  const witnessScript = typeof rec.witnessScript === 'string' ? rec.witnessScript.toLowerCase() : ''
-  if (escrowAddress !== computed.escrowAddress) throw new ProtocolError('Escrow address does not match 2-of-2 multisig script')
-  if (witnessScript !== computed.witnessScript) throw new ProtocolError('Escrow witness script does not match party keys')
   const currency = isFiatCurrency(rec.currency) ? rec.currency : null
   if (!currency) throw new ProtocolError('Invalid escrow fiat currency')
   if (typeof rec.amountFiat !== 'number' || !Number.isFinite(rec.amountFiat) || rec.amountFiat <= 0) {
     throw new ProtocolError('Invalid escrow amountFiat')
   }
-  return {
-    v: 1,
-    type: 'escrow-contract',
+  const base = {
+    type: 'escrow-contract' as const,
     contractId,
     orderId,
     storeId: requireId(rec.storeId, 'storeId'),
@@ -222,14 +248,96 @@ export function normalizeEscrowContractPayload(input: unknown): EscrowContractPa
     sellerBtcPubkey,
     buyerRefundAddress,
     sellerPayoutAddress,
-    escrowAddress,
-    witnessScript,
     network,
     amountFiat: Math.round(rec.amountFiat * 100) / 100,
     currency,
     amountSats,
     feeSats,
     createdAt: requireTimestamp(rec.createdAt),
+  }
+  if (version === 1) {
+    let computed
+    try {
+      computed = computeEscrowAddress(buyerBtcPubkey, sellerBtcPubkey, network)
+    } catch {
+      throw new ProtocolError('Could not derive escrow address from Bitcoin keys')
+    }
+    const escrowAddress = typeof rec.escrowAddress === 'string' ? rec.escrowAddress.trim() : ''
+    const witnessScript = typeof rec.witnessScript === 'string' ? rec.witnessScript.toLowerCase() : ''
+    if (escrowAddress !== computed.escrowAddress) throw new ProtocolError('Escrow address does not match 2-of-2 multisig script')
+    if (witnessScript !== computed.witnessScript) throw new ProtocolError('Escrow witness script does not match party keys')
+    return { v: 1, ...base, escrowAddress, witnessScript }
+  }
+
+  // v2: independent 2-of-3 multisig escrow with arbitrator + disclosed fee.
+  const arbitratorPubkey = requirePubkey(rec.arbitratorPubkey, 'arbitrator pubkey')
+  if (arbitratorPubkey === buyerPubkey || arbitratorPubkey === sellerPubkey) {
+    throw new ProtocolError('Arbitrator must be an independent participant')
+  }
+  const arbitratorBtcPubkey = requireBtcPubkey(rec.arbitratorBtcPubkey, 'arbitrator Bitcoin escrow pubkey')
+  const arbitratorPayoutAddress = requireAddress(rec.arbitratorPayoutAddress, network, 'arbitrator payout address')
+  let arbitratorFeeSats = 0
+  if (rec.arbitratorFeeSats !== undefined) {
+    if (
+      typeof rec.arbitratorFeeSats !== 'number' ||
+      !Number.isFinite(rec.arbitratorFeeSats) ||
+      !Number.isInteger(rec.arbitratorFeeSats) ||
+      rec.arbitratorFeeSats < 0
+    ) {
+      throw new ProtocolError('Invalid arbitrator fee sats')
+    }
+    arbitratorFeeSats = rec.arbitratorFeeSats
+  }
+  if (arbitratorFeeSats >= amountSats) throw new ProtocolError('Arbitrator fee must be smaller than escrow amount')
+  const confirmationTarget =
+    rec.confirmationTarget === undefined ? 1 : requirePositiveInt(rec.confirmationTarget, 'confirmation target')
+  if (confirmationTarget > 100) throw new ProtocolError('Confirmation target is too high')
+  let computed
+  try {
+    computed = computeEscrowAddress2of3(buyerBtcPubkey, sellerBtcPubkey, arbitratorBtcPubkey, network)
+  } catch {
+    throw new ProtocolError('Could not derive 2-of-3 escrow address from Bitcoin keys')
+  }
+  const escrowAddress = typeof rec.escrowAddress === 'string' ? rec.escrowAddress.trim() : ''
+  const witnessScript = typeof rec.witnessScript === 'string' ? rec.witnessScript.toLowerCase() : ''
+  if (escrowAddress !== computed.escrowAddress) {
+    throw new ProtocolError('Escrow address does not match 2-of-3 multisig script')
+  }
+  if (witnessScript !== computed.witnessScript) {
+    throw new ProtocolError('Escrow witness script does not match party keys')
+  }
+  // Ensure script keys are distinct and descriptor derives the same address.
+  verifyMultisigConfig({
+    buyerBtcPubkey,
+    sellerBtcPubkey,
+    arbitratorBtcPubkey,
+    network,
+    escrowAddress,
+    witnessScript,
+  })
+  let orderTermsHash: string | undefined
+  if (rec.orderTermsHash !== undefined) {
+    if (typeof rec.orderTermsHash !== 'string' || !/^[0-9a-f]{64}$/i.test(rec.orderTermsHash)) {
+      throw new ProtocolError('Invalid order terms hash')
+    }
+    orderTermsHash = rec.orderTermsHash.toLowerCase()
+  }
+  let recoveryLockTime: number | undefined
+  if (rec.recoveryLockTime !== undefined) {
+    recoveryLockTime = requirePositiveInt(rec.recoveryLockTime, 'recovery lock time')
+  }
+  return {
+    v: 2,
+    ...base,
+    arbitratorPubkey,
+    arbitratorBtcPubkey,
+    arbitratorPayoutAddress,
+    arbitratorFeeSats,
+    confirmationTarget,
+    ...(recoveryLockTime !== undefined ? { recoveryLockTime } : {}),
+    ...(orderTermsHash ? { orderTermsHash } : {}),
+    escrowAddress,
+    witnessScript,
   }
 }
 
@@ -240,7 +348,10 @@ export function escrowContractTermsEqual(a: EscrowContractPayload, b: EscrowCont
 export function normalizeEscrowRequestPayload(input: unknown): EscrowRequestPayload {
   const rec = asRecord(input)
   if (!rec) throw new ProtocolError('Invalid escrow request payload')
-  if (rec.v !== 1 || rec.type !== 'escrow-request') throw new ProtocolError('Not a v1 escrow-request payload')
+  if ((rec.v !== 1 && rec.v !== 2) || rec.type !== 'escrow-request') {
+    throw new ProtocolError('Not a v1/v2 escrow-request payload')
+  }
+  const version = rec.v as 1 | 2
   const orderId = requireId(rec.orderId, 'escrow request orderId')
   const network = isEscrowNetwork(rec.network) ? rec.network : null
   if (!network) throw new ProtocolError('Invalid escrow request Bitcoin network')
@@ -257,9 +368,8 @@ export function normalizeEscrowRequestPayload(input: unknown): EscrowRequestPayl
   if (typeof rec.amountFiat !== 'number' || !Number.isFinite(rec.amountFiat) || rec.amountFiat <= 0) {
     throw new ProtocolError('Invalid escrow request amountFiat')
   }
-  return {
-    v: 1,
-    type: 'escrow-request',
+  const base = {
+    type: 'escrow-request' as const,
     orderId,
     storeId: requireId(rec.storeId, 'storeId'),
     storePubkey,
@@ -275,6 +385,55 @@ export function normalizeEscrowRequestPayload(input: unknown): EscrowRequestPayl
     amountSats,
     feeSats,
     createdAt: requireTimestamp(rec.createdAt),
+  }
+  if (version === 1) return { v: 1, ...base }
+  const arbitratorPubkey = requirePubkey(rec.arbitratorPubkey, 'arbitrator pubkey')
+  if (arbitratorPubkey === buyerPubkey || arbitratorPubkey === storePubkey) {
+    throw new ProtocolError('Arbitrator must be an independent participant')
+  }
+  const arbitratorBtcPubkey = requireBtcPubkey(rec.arbitratorBtcPubkey, 'arbitrator Bitcoin escrow pubkey')
+  const arbitratorPayoutAddress = requireAddress(rec.arbitratorPayoutAddress, network, 'arbitrator payout address')
+  let arbitratorFeeSats = 0
+  if (rec.arbitratorFeeSats !== undefined) {
+    if (
+      typeof rec.arbitratorFeeSats !== 'number' ||
+      !Number.isInteger(rec.arbitratorFeeSats) ||
+      rec.arbitratorFeeSats < 0
+    ) {
+      throw new ProtocolError('Invalid arbitrator fee sats')
+    }
+    arbitratorFeeSats = rec.arbitratorFeeSats
+  }
+  if (arbitratorFeeSats >= amountSats) throw new ProtocolError('Arbitrator fee must be smaller than escrow amount')
+  let confirmationTarget = 1
+  if (rec.confirmationTarget !== undefined) {
+    confirmationTarget = requirePositiveInt(rec.confirmationTarget, 'confirmation target')
+    if (confirmationTarget > 100) throw new ProtocolError('Confirmation target is too high')
+  }
+  const itemCount =
+    rec.itemCount === undefined ? undefined : requirePositiveInt(rec.itemCount, 'escrow item count')
+  let orderTermsHash: string | undefined
+  if (rec.orderTermsHash !== undefined) {
+    if (typeof rec.orderTermsHash !== 'string' || !/^[0-9a-f]{64}$/i.test(rec.orderTermsHash)) {
+      throw new ProtocolError('Invalid order terms hash')
+    }
+    orderTermsHash = rec.orderTermsHash.toLowerCase()
+  }
+  let recoveryLockTime: number | undefined
+  if (rec.recoveryLockTime !== undefined) {
+    recoveryLockTime = requirePositiveInt(rec.recoveryLockTime, 'recovery lock time')
+  }
+  return {
+    v: 2,
+    ...base,
+    arbitratorPubkey,
+    arbitratorBtcPubkey,
+    arbitratorPayoutAddress,
+    arbitratorFeeSats,
+    confirmationTarget,
+    ...(itemCount !== undefined ? { itemCount } : {}),
+    ...(orderTermsHash ? { orderTermsHash } : {}),
+    ...(recoveryLockTime !== undefined ? { recoveryLockTime } : {}),
   }
 }
 
@@ -330,6 +489,23 @@ export function normalizeEscrowActionPayload(input: unknown): EscrowActionPayloa
   } else if (action === 'cancelled' || action === 'disputed') {
     const reason = cleanReason(rawData.reason)
     if (reason) data.reason = reason
+    if (typeof rawData.evidenceHash === 'string' && /^[0-9a-f]{64}$/i.test(rawData.evidenceHash)) {
+      data.evidenceHash = rawData.evidenceHash.toLowerCase()
+    }
+  } else if (action === 'arbitration-accepted') {
+    if (typeof rawData.evidenceHash === 'string' && /^[0-9a-f]{64}$/i.test(rawData.evidenceHash)) {
+      data.evidenceHash = rawData.evidenceHash.toLowerCase()
+    }
+  } else if (action === 'arbitration-decision') {
+    if (rawData.decision !== 'release' && rawData.decision !== 'refund') {
+      throw new ProtocolError('Arbitration decision must be release or refund')
+    }
+    data.decision = rawData.decision
+    const reason = cleanReason(rawData.reason)
+    if (reason) data.reason = reason
+    if (typeof rawData.evidenceHash === 'string' && /^[0-9a-f]{64}$/i.test(rawData.evidenceHash)) {
+      data.evidenceHash = rawData.evidenceHash.toLowerCase()
+    }
   }
   return {
     v: 1,
@@ -361,15 +537,17 @@ export function buildEscrowContractTemplate(payload: EscrowContractPayload, opts
       ['t', ESCROW_MARKERS.CONTRACT],
       ['p', normalized.buyerPubkey],
       ['p', normalized.sellerPubkey],
+      ...(normalized.arbitratorPubkey ? [['p', normalized.arbitratorPubkey]] : []),
       ['a', `${KINDS.STORE_ORDER}:${normalized.buyerPubkey}:${normalized.orderId}`],
       ['store', normalized.storeId],
+      ...(normalized.v === 2 ? [['escrow', '2-of-3']] : []),
       ['client', CLIENT_TAG],
     ],
     content: JSON.stringify(normalized),
   }
 }
 
-export function parseEscrowContractEvent(event: Event): { payload: EscrowContractPayload; role: 'buyer' | 'seller' } {
+export function parseEscrowContractEvent(event: Event): { payload: EscrowContractPayload; role: 'buyer' | 'seller' | 'arbitrator' } {
   if (event.kind !== KINDS.ESCROW_CONTRACT) throw new ProtocolError('Not an escrow contract event')
   if (!event.tags.some((t) => t[0] === 't' && t[1] === ESCROW_MARKERS.CONTRACT)) {
     throw new ProtocolError('Event is not marked as an escrow contract')
@@ -384,16 +562,25 @@ export function parseEscrowContractEvent(event: Event): { payload: EscrowContrac
   }
   const payload = normalizeEscrowContractPayload(raw)
   if (payload.orderId !== d) throw new ProtocolError('Escrow contract orderId does not match its d tag')
-  if (event.pubkey !== payload.buyerPubkey && event.pubkey !== payload.sellerPubkey) {
-    throw new ProtocolError('Escrow contract signer is neither buyer nor seller')
+  const signer = event.pubkey.toLowerCase()
+  if (payload.v === 2 && payload.arbitratorPubkey && signer === payload.arbitratorPubkey) {
+    return { payload, role: 'arbitrator' }
   }
-  return { payload, role: event.pubkey === payload.buyerPubkey ? 'buyer' : 'seller' }
+  if (signer !== payload.buyerPubkey && signer !== payload.sellerPubkey) {
+    throw new ProtocolError(
+      payload.v === 2
+        ? 'Escrow contract signer is neither buyer, seller nor arbitrator'
+        : 'Escrow contract signer is neither buyer nor seller',
+    )
+  }
+  return { payload, role: signer === payload.buyerPubkey ? 'buyer' : 'seller' }
 }
 
 export interface BuildEscrowActionOptions {
   hashtag: string
   buyerPubkey: string
   sellerPubkey: string
+  arbitratorPubkey?: string
   createdAt?: number
 }
 
@@ -402,6 +589,7 @@ export function buildEscrowActionTemplate(payload: EscrowActionPayload, opts: Bu
   const hashtag = normalizeHashtag(opts.hashtag)
   const buyer = requirePubkey(opts.buyerPubkey, 'buyer pubkey')
   const seller = requirePubkey(opts.sellerPubkey, 'seller pubkey')
+  const arbitrator = opts.arbitratorPubkey ? requirePubkey(opts.arbitratorPubkey, 'arbitrator pubkey') : ''
   return {
     kind: KINDS.ESCROW_ACTION,
     created_at: opts.createdAt ?? nowSec(),
@@ -413,6 +601,7 @@ export function buildEscrowActionTemplate(payload: EscrowActionPayload, opts: Bu
       ['a', `${KINDS.STORE_ORDER}:${buyer}:${normalized.orderId}`],
       ['p', buyer],
       ['p', seller],
+      ...(arbitrator ? [['p', arbitrator]] : []),
       ['client', CLIENT_TAG],
     ],
     content: JSON.stringify(normalized),
@@ -450,6 +639,8 @@ export type EscrowStatus =
   | 'refunded'
   | 'cancelled'
   | 'disputed'
+  | 'under_arbitration'
+  | 'dispute_resolved'
 
 export interface EscrowActionRecordLike {
   id: string
@@ -463,9 +654,12 @@ export interface EscrowState {
   matched: boolean
   buyerSigned: boolean
   sellerSigned: boolean
+  arbitratorSigned: boolean
   funded: boolean
   delivered: boolean
   disputed: boolean
+  arbitrationAccepted: boolean
+  arbitrationDecision: 'release' | 'refund' | null
   released: boolean
   refunded: boolean
   cancelled: boolean
@@ -477,6 +671,8 @@ export interface EscrowState {
   refundedAction: EscrowActionRecordLike | null
   cancelledAction: EscrowActionRecordLike | null
   disputedAction: EscrowActionRecordLike | null
+  arbitrationAcceptedAction: EscrowActionRecordLike | null
+  arbitrationDecisionAction: EscrowActionRecordLike | null
   validActions: EscrowActionRecordLike[]
 }
 
@@ -487,18 +683,28 @@ export interface EscrowState {
  */
 export function deriveEscrowState(
   contract: EscrowContractPayload | null,
-  opts: { buyerSigned: boolean; sellerSigned: boolean; matched: boolean },
+  opts: { buyerSigned: boolean; sellerSigned: boolean; matched: boolean; arbitratorSigned?: boolean },
   actions: EscrowActionRecordLike[],
 ): EscrowState {
-  const matched = !!contract && opts.matched && opts.buyerSigned && opts.sellerSigned
+  const arbitratorSigned = !!opts.arbitratorSigned
+  const isV2 = contract?.v === 2
+  const matched =
+    !!contract &&
+    opts.matched &&
+    opts.buyerSigned &&
+    opts.sellerSigned &&
+    (!isV2 || arbitratorSigned)
   const base: EscrowState = {
     status: 'proposed',
     matched,
     buyerSigned: opts.buyerSigned,
     sellerSigned: opts.sellerSigned,
+    arbitratorSigned,
     funded: false,
     delivered: false,
     disputed: false,
+    arbitrationAccepted: false,
+    arbitrationDecision: null,
     released: false,
     refunded: false,
     cancelled: false,
@@ -510,6 +716,8 @@ export function deriveEscrowState(
     refundedAction: null,
     cancelledAction: null,
     disputedAction: null,
+    arbitrationAcceptedAction: null,
+    arbitrationDecisionAction: null,
     validActions: [],
   }
   if (!matched || !contract) return base
@@ -529,18 +737,28 @@ export function deriveEscrowState(
   let refundedAction: EscrowActionRecordLike | null = null
   let cancelledAction: EscrowActionRecordLike | null = null
   let disputedAction: EscrowActionRecordLike | null = null
+  let arbitrationAcceptedAction: EscrowActionRecordLike | null = null
+  let arbitrationDecisionAction: EscrowActionRecordLike | null = null
 
   for (const rec of ordered) {
     const actor = rec.actorPubkey.toLowerCase()
     const isBuyer = actor === contract.buyerPubkey
     const isSeller = actor === contract.sellerPubkey
-    if (!isBuyer && !isSeller) continue
+    const isArbitrator = isV2 && !!contract.arbitratorPubkey && actor === contract.arbitratorPubkey
+    if (!isBuyer && !isSeller && !isArbitrator) continue
+    if (isArbitrator && contract.v !== 2) continue
     const action = rec.payload.action
     if (rec.payload.orderId !== contract.orderId) continue
     const terminal = !!releasedAction || !!refundedAction || !!cancelledAction
+    const decision = arbitrationDecisionAction?.payload.data.decision ?? null
     switch (action) {
       case 'funded':
-        if (funding || terminal || !isBuyer) continue
+        // v2: any of the three participants may publish the funded action after independently
+        // verifying the confirmed on-chain deposit (so a missing buyer does not freeze escrow).
+        // v1 legacy keeps buyer-only behaviour.
+        if (funding || terminal) continue
+        if (!isV2 && !isBuyer) continue
+        if (isV2 && !(isBuyer || isSeller || isArbitrator)) continue
         funding = rec
         break
       case 'delivered':
@@ -548,34 +766,64 @@ export function deriveEscrowState(
         delivery = rec
         break
       case 'disputed':
-        if (!funding || terminal || disputedAction) continue
+        if (!funding || terminal || disputedAction || isArbitrator) continue
         disputedAction = rec
         break
-      case 'release-psbt':
-        if (!funding || !delivery || terminal || releasePsbt || refundPsbt || !isBuyer) continue
+      case 'arbitration-accepted':
+        if (!isV2 || !isArbitrator || !disputedAction || terminal || arbitrationAcceptedAction) continue
+        arbitrationAcceptedAction = rec
+        break
+      case 'arbitration-decision':
+        if (!isV2 || !isArbitrator || !disputedAction || terminal || arbitrationDecisionAction) continue
+        if (rec.payload.data.decision !== 'release' && rec.payload.data.decision !== 'refund') continue
+        arbitrationDecisionAction = rec
+        break
+      case 'release-psbt': {
+        if (!funding || terminal || releasePsbt || refundPsbt) continue
+        if (isV2) {
+          if (isArbitrator) {
+            if (!disputedAction || decision !== 'release') continue
+          } else if (decision === 'refund' && disputedAction) {
+            continue
+          } else if (!delivery && !disputedAction) {
+            continue
+          }
+        } else if (!delivery || !isBuyer) {
+          continue
+        }
         releasePsbt = rec
         break
-      case 'released':
-        if (!releasePsbt || releasedAction || refundedAction || cancelledAction || !isSeller) continue
+      }
+      case 'released': {
+        if (!releasePsbt || releasedAction || refundedAction || cancelledAction) continue
+        if (!isBuyer && !isSeller && !isArbitrator) continue
+        if (releasePsbt.actorPubkey.toLowerCase() === actor) continue
         if (rec.payload.data.psbtEventId && rec.payload.data.psbtEventId.toLowerCase() !== releasePsbt.id.toLowerCase()) {
           continue
         }
         releasedAction = rec
         break
-      case 'refund-psbt':
+      }
+      case 'refund-psbt': {
         if (!funding || releasedAction || refundedAction || cancelledAction || releasePsbt || refundPsbt) continue
+        if (!isBuyer && !isSeller && !isArbitrator) continue
+        if (isArbitrator && (decision !== 'refund' || !disputedAction)) continue
+        if (isV2 && decision === 'release' && disputedAction) continue
         refundPsbt = rec
         break
-      case 'refunded':
+      }
+      case 'refunded': {
         if (!refundPsbt || refundedAction || releasedAction || cancelledAction) continue
+        if (!isBuyer && !isSeller && !isArbitrator) continue
         if (rec.payload.data.psbtEventId && rec.payload.data.psbtEventId.toLowerCase() !== refundPsbt.id.toLowerCase()) {
           continue
         }
         if (refundPsbt.actorPubkey.toLowerCase() === actor) continue
         refundedAction = rec
         break
+      }
       case 'cancelled':
-        if (funding || delivery || terminal) continue
+        if (funding || delivery || terminal || isArbitrator) continue
         cancelledAction = rec
         break
       default:
@@ -590,6 +838,8 @@ export function deriveEscrowState(
   else if (cancelledAction) status = 'cancelled'
   else if (releasePsbt) status = 'releasing'
   else if (refundPsbt) status = 'refund_pending'
+  else if (arbitrationDecisionAction) status = 'dispute_resolved'
+  else if (arbitrationAcceptedAction) status = 'under_arbitration'
   else if (disputedAction) status = 'disputed'
   else if (delivery) status = 'delivered'
   else if (funding) status = 'funded'
@@ -599,9 +849,12 @@ export function deriveEscrowState(
     matched: true,
     buyerSigned: true,
     sellerSigned: true,
+    arbitratorSigned,
     funded: !!funding,
     delivered: !!delivery,
     disputed: !!disputedAction,
+    arbitrationAccepted: !!arbitrationAcceptedAction,
+    arbitrationDecision: arbitrationDecisionAction?.payload.data.decision ?? null,
     released: !!releasedAction,
     refunded: !!refundedAction,
     cancelled: !!cancelledAction,
@@ -613,6 +866,8 @@ export function deriveEscrowState(
     refundedAction,
     cancelledAction,
     disputedAction,
+    arbitrationAcceptedAction,
+    arbitrationDecisionAction,
     validActions: valid,
   }
 }

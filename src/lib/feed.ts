@@ -207,7 +207,7 @@ export class OfferFeed extends Emitter<{ offers: (offers: OfferSummary[]) => voi
         npub: nip19.npubEncode(event.pubkey),
         isMine: event.pubkey === this.nostr.pubkey.value,
         isPrivate: true,
-        title: 'Private room',
+        title: 'Private Pub',
         hostName: null,
         mode: null,
         caps: null,

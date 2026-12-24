@@ -12,7 +12,7 @@ test.describe('API & protocol page + window.NostrWebRTC', () => {
 
     await page.goto(`/${FAST}#/api`)
     await page.waitForSelector('.docs-hero')
-    await expect(page.locator('.docs-hero h1')).toContainText('Nostr Hall protocol')
+    await expect(page.locator('.docs-hero h1')).toContainText('Nostr Pub protocol')
     await expect(page.locator('.docs-hero')).toContainText('window.NostrWebRTC')
 
     // All documented sections exist and mention the real event kinds.
@@ -34,6 +34,7 @@ test.describe('API & protocol page + window.NostrWebRTC', () => {
       'escrow',
       'messenger-events',
       'live-location',
+      'dating',
       'invites',
       'calls',
       'pricing',
@@ -104,8 +105,8 @@ test.describe('API & protocol page + window.NostrWebRTC', () => {
     await expect(page.locator('#invites')).toContainText('room-invite')
     await expect(page.locator('#invites')).toContainText('store-room')
     await expect(page.locator('#invites')).toContainText('generated strong password')
-    await expect(page.locator('#invites')).toContainText('hidden from WebRTC rooms')
-    await expect(page.locator('#offer-event')).toContainText('never shown in WebRTC rooms')
+    await expect(page.locator('#invites')).toContainText('hidden from Pubs Open Now')
+    await expect(page.locator('#offer-event')).toContainText('never shown in Pubs Open Now')
     await expect(page.locator('#pricing')).toContainText('EUR')
     await expect(page.locator('#pricing')).toContainText('CHF')
     await expect(page.locator('#pricing')).toContainText('BTC')
@@ -125,7 +126,7 @@ test.describe('API & protocol page + window.NostrWebRTC', () => {
     await expect(page.locator('#api')).toContainText('messenger.sendLocation')
     await expect(page.locator('#api')).toContainText('location.start')
     await expect(page.locator('#api')).toContainText('sendLocation(location)')
-    await expect(page.locator('#api')).toContainText('window.NostrHall')
+    await expect(page.locator('#api')).toContainText('window.NostrPub')
     await expect(page.locator('#api')).toContainText('reports.submit')
     await expect(page.locator('#api')).toContainText('reports.isStoreHidden')
     await expect(page.locator('#api')).toContainText('reports.hiddenStores')
@@ -133,16 +134,33 @@ test.describe('API & protocol page + window.NostrWebRTC', () => {
     await expect(page.locator('#overview')).toContainText('live-location')
     await expect(page.locator('#encryption')).toContainText('AES-256-GCM')
     await expect(page.locator('#encryption')).toContainText('PBKDF2')
+    await expect(page.locator('#encryption')).toContainText('NIP-44')
+    await expect(page.locator('#dating')).toContainText('self-attested')
+    await expect(page.locator('#dating')).toContainText('kind-30095')
+    await expect(page.locator('#dating')).toContainText('docs/DATING.md')
+    await expect(page.locator('#kinds')).toContainText('30090')
+    await expect(page.locator('#kinds')).toContainText('30095')
+    await expect(page.locator('#kinds')).toContainText('1076')
+    await expect(page.locator('#api')).toContainText('dating.status()')
+    await expect(page.locator('#api')).toContainText('dating.moderation')
     await expect(page.locator('#media')).toContainText('File sharing: list first, transfer on request')
     await expect(page.locator('#media')).toContainText('file-request')
     await expect(page.locator('#media')).toContainText('chat-location')
     await expect(page.locator('#android')).toContainText('NostrHall-android.apk')
     await expect(page.locator('#android')).toContainText('GitHub Releases')
     await expect(page.locator('#android')).toContainText('never from GitHub Pages')
-    await expect(page.locator('#android')).toContainText('Nostr Hall emblem')
-    await expect(page.locator('#android')).toContainText('Bitcoin coin (stores, product catalog + self-custodial escrow)')
+    await expect(page.locator('#android')).toContainText('Nostr Pub emblem')
+    await expect(page.locator('#android')).toContainText('Bitcoin coin (marketplace + self-custodial escrow)')
     await expect(page.locator('#android')).toContainText('broadcast arcs')
+    await expect(page.locator('#android')).toContainText('foamy beer mug')
     const appVersion = await page.evaluate(() => window.NostrHall.version)
+    const aliases = await page.evaluate(() => ({
+      pub: window.NostrPub,
+      hall: window.NostrHall,
+      webrtc: window.NostrWebRTC,
+    }))
+    expect(aliases.pub).toBe(aliases.hall)
+    expect(aliases.pub).toBe(aliases.webrtc)
     await expect(page.locator('#android a', { hasText: 'NostrHall-android.apk' })).toHaveAttribute(
       'href',
       `https://github.com/hdlopesrocha/nostr-webrtc/releases/download/v${appVersion}/NostrHall-android.apk`,
@@ -202,18 +220,37 @@ test.describe('API & protocol page + window.NostrWebRTC', () => {
     const kinds = JSON.parse(await out.innerText())
     expect(kinds.protocol).toBe('nostr-webrtc/1')
     expect(kinds.kinds).toEqual({
-      OFFER: 30069,
-      ANSWER: 1069,
-      SIGNAL: 20069,
+      NOTE: 1,
+      CONTACTS: 3,
+      DM: 4,
       DELETE: 5,
+      ANSWER: 1069,
+      AUDIO_CONTROL: 1075,
+      ESCROW_ACTION: 1074,
+      REPORT: 1984,
+      SIGNAL: 20069,
+      AUDIO_PRESENCE: 20070,
+      OFFER: 30069,
       STORE: 30070,
       STORE_IMAGE: 30071,
       STORE_ORDER: 30072,
-      CONTACTS: 3,
-      DM: 4,
       ESCROW_CONTRACT: 30073,
-      ESCROW_ACTION: 1074,
-      REPORT: 1984,
+      CATEGORY: 30074,
+      ARBITRATOR: 30075,
+      ARBITRATOR_REVIEW: 30076,
+      SOCIAL_MEDIA: 30077,
+      APP_DATA: 30078,
+      AUDIO_ROOM: 30079,
+      DONATION: 30080,
+      DATING_PROFILE: 30090,
+      DATING_PRIVATE: 30091,
+      DATING_PHOTO_CHUNK: 30092,
+      DATING_REPORT: 30094,
+      DATING_GOVERNANCE: 30095,
+      DATING_MODERATION_NOTE: 30097,
+      DATING_EVIDENCE_CHUNK: 30098,
+      DATING_APPEAL: 30099,
+      DATING_MODERATION_ACTION: 1076,
     })
 
     await page.locator('.console-btn', { hasText: 'room.current()' }).click()
@@ -271,7 +308,7 @@ test.describe('API & protocol page + window.NostrWebRTC', () => {
     })
     expect(created.openOffers).toBe(2)
     expect(created.title).toBe('Docs demo')
-    await expect(page.locator('.live-pill')).toContainText('Hosting', { timeout: 10_000 })
+    await expect(page.locator('.live-pill')).toContainText('Pub Host', { timeout: 10_000 })
 
     await page.locator('.console-btn', { hasText: 'offers.list()' }).click()
     await expect.poll(() => out.innerText()).toContain('Docs demo')
@@ -469,7 +506,7 @@ test.describe('API & protocol page + window.NostrWebRTC', () => {
         return (err as Error).message
       }
     })
-    expect(lockHashtag).toContain('Leave your room or session')
+    expect(lockHashtag).toContain('Leave the Pub or session')
     const lockImport = await host.page.evaluate((nsec) => {
       try {
         window.NostrWebRTC.identity.importKey(nsec)
@@ -478,7 +515,7 @@ test.describe('API & protocol page + window.NostrWebRTC', () => {
         return (err as Error).message
       }
     }, guestNsec)
-    expect(lockImport).toContain('Leave your room or session')
+    expect(lockImport).toContain('Leave the Pub or session')
     // ICE servers can still be changed mid-session.
     const iceChanged = await host.page.evaluate(() => window.NostrWebRTC.config.set({ iceServers: [] }))
     expect(iceChanged.iceServers).toEqual([])
