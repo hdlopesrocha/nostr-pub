@@ -450,7 +450,7 @@ const bytes = await packAudioPacket({
 // recipients with the media key decrypt:
 const opened = await openAudioPacket(bytes, key.cryptoKey)
 const tracker = new SpeakerActivityTracker()
-tracker.noteFrame(opened!.streamId, rmsDbFromPcm16(opened!.pcm), Date.now())`
+tracker.noteFrame(opened!.streamId, rmsDbFromPcm16(opened!.pcm), Date.now(), (opened!.pcm.length * 1000) / 16000)`
 
 const recordingSample = `// Optional client capability (implemented in src/lib/recording.ts + AudioConversationPanel.vue)
 // 1. Check room policy and native MP4 support

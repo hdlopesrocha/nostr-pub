@@ -1,6 +1,6 @@
 # Nostr Pub Developer Protocol Manual
 
-**Protocol:** `nostr-webrtc/1` · **App version:** `1.1.4` · **Manual revision:** 2026-12-24
+**Protocol:** `nostr-webrtc/1` · **App version:** `1.1.5` · **Manual revision:** 2026-12-24
 
 This manual is the independent implementation reference for developers building clients,
 relays, bots, test harnesses or tooling for Nostr Pub's post-linked audio/video
@@ -547,8 +547,10 @@ view and recording composition:
   frames; local capture `rmsDb` also accepted).
 - Exponential smoothing across frames (`smoothing` default 0.35).
 - Dual thresholds with hysteresis: activation `-42 dBFS`, release `-50 dBFS`.
-- Attack `80 ms` of sustained loud audio before speaking; release `450 ms` after the
-  last voiced frame; `-70 dBFS` absolute floor prevents digital silence triggering.
+- Attack `80 ms` of sustained loud audio before speaking (counted against wall-clock arrival
+  and supplied frame audio duration — 20 ms per 320-sample/16 kHz frame — so bursty async
+  decryption or main-thread scheduling still accumulates the full attack window); release
+  `450 ms` after the last voiced frame; `-70 dBFS` absolute floor prevents digital silence triggering.
 - **Simultaneous speakers:** each pubkey has an independent entry, so multiple people
   can be flagged speaking at the same time. `activeSpeakers()` returns all sorted
   active pubkeys.

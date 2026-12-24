@@ -25,6 +25,8 @@ interface Entry {
   smoothedDb: number
   speaking: boolean
   loudSince: number | null
+  /** Accumulated duration of voiced frames since loudSince; immune to bursty callback scheduling. */
+  voicedMs: number
   lastVoiceAt: number | null
   lastFrameAt: number
   lastRawDb: number
@@ -72,6 +74,7 @@ export class SpeakerActivityTracker {
         smoothedDb: -100,
         speaking: false,
         loudSince: null,
+        voicedMs: 0,
         lastVoiceAt: null,
         lastFrameAt: 0,
         lastRawDb: -100,
@@ -82,10 +85,16 @@ export class SpeakerActivityTracker {
     return entry
   }
 
-  /** Feed a PCM RMS measurement (dBFS) from a local or decrypted remote frame. */
-  noteFrame(pubkey: string, rmsDbInput: number, nowMs = Date.now()): void {
+  /**
+   * Feed a PCM RMS measurement (dBFS) from a local or decrypted remote frame.
+   * `frameDurationMs` is the audio duration represented by the frame (e.g. 20 ms
+   * for 320 samples at 16 kHz). Supplying it keeps attack timing accurate even
+   * when async decryption/main-thread load delivers several frames in one burst.
+   */
+  noteFrame(pubkey: string, rmsDbInput: number, nowMs = Date.now(), frameDurationMs = 0): void {
     if (typeof pubkey !== 'string' || !pubkey) return
     const rmsDb = clampDb(rmsDbInput)
+    const frameMs = Number.isFinite(frameDurationMs) && frameDurationMs > 0 ? frameDurationMs : 0
     const entry = this.entryFor(pubkey)
     if (!entry.initialized) {
       // Start from the actual noise level so a noisy room does not immediately
@@ -102,11 +111,16 @@ export class SpeakerActivityTracker {
     if (voiced) {
       entry.lastVoiceAt = nowMs
       if (!entry.speaking) {
-        if (entry.loudSince === null) entry.loudSince = nowMs
-        if (nowMs - entry.loudSince >= this.attackMs) entry.speaking = true
+        if (entry.loudSince === null) {
+          entry.loudSince = nowMs
+          entry.voicedMs = 0
+        }
+        entry.voicedMs += frameMs
+        if (nowMs - entry.loudSince >= this.attackMs || entry.voicedMs >= this.attackMs) entry.speaking = true
       }
     } else {
       entry.loudSince = null
+      entry.voicedMs = 0
     }
     this.applyRelease(entry, nowMs)
   }
@@ -116,6 +130,7 @@ export class SpeakerActivityTracker {
     const entry = this.entries.get(pubkey.toLowerCase())
     if (!entry) return
     entry.loudSince = null
+    entry.voicedMs = 0
     if (entry.lastVoiceAt !== null) {
       entry.lastVoiceAt = Math.min(entry.lastVoiceAt, nowMs - this.releaseMs - 1)
     }
@@ -137,6 +152,7 @@ export class SpeakerActivityTracker {
     if (entry.lastVoiceAt === null || nowMs - entry.lastVoiceAt > this.releaseMs) {
       entry.speaking = false
       entry.loudSince = null
+      entry.voicedMs = 0
     }
   }
 
@@ -148,6 +164,7 @@ export class SpeakerActivityTracker {
     // If no frame arrived for the attack window, a partial candidate expires.
     if (!entry.speaking && entry.loudSince !== null && nowMs - entry.lastFrameAt > this.attackMs) {
       entry.loudSince = null
+      entry.voicedMs = 0
     }
     this.applyRelease(entry, nowMs)
     const idleMs = Math.max(0, nowMs - entry.lastFrameAt)

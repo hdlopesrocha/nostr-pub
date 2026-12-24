@@ -82,8 +82,9 @@ responsive/mobile layout.
   SDF Compression, Infinity Edge Web, OpenSky VR, Web Gource, PDF Reader, Road Copilot, …) with links to
   [hdlopesrocha.github.io](https://hdlopesrocha.github.io/), and motivating optional support. Donations use the **same
   system as the portfolio**: a Lightning Address (`hdlrocha@walletofsatoshi.com`) LNURL-pay flow that fetches wallet
-  params and generates a live invoice with presets/custom sats, optional comment, QR code, copy/open-in-wallet actions,
-  and a reusable Bitcoin Silent Payments (BIP-352) address with copy button and styled QR. Supports `?sats=`/`?comment=`
+  params and generates a live invoice with presets/custom sats, optional comment, square QR code matched to the same
+  size as the Bitcoin QR, copy/open-in-wallet actions, and a reusable Bitcoin Silent Payments (BIP-352) address with copy
+  button and styled QR. Supports `?sats=`/`?comment=`
   deep links, shows honest messages when the wallet is unreachable, and adds no backend/account.
 - **Privacy-first Dating (`#/dating`)** — a complete decentralized dating platform integrated into the existing Nostr
   identity/relay/messenger layer with no separate account and no backend server. Profiles use private self-encrypted
@@ -153,7 +154,7 @@ responsive/mobile layout.
 - **Live participant view & active-speaker detection** — a dedicated responsive `ParticipantView` grid shows each
   participant's avatar/name, distinct role badge (Creator, Moderator, Speaker, Listener), microphone state, connection
   state (this device / direct P2P link / relay tree), level meter and active-speaker ring/equalizer. Active speakers are
-  detected from actual PCM audio energy (RMS dBFS with smoothing, attack 80 ms, release 450 ms and dual thresholds), never
+  detected from actual PCM audio energy (RMS dBFS with smoothing, 80 ms attack timed by received frame audio duration so async-decrypt/main-thread bursts cannot starve it, 450 ms release and dual thresholds), never
   from microphone activation alone; multiple simultaneous speakers work independently. Large rooms paginate (12 cards
   per page), and existing `.audio-participant[data-pubkey][data-role][data-speaking]` hooks remain intact alongside
   `data-mic`/`data-connection`.

@@ -108,6 +108,17 @@ test.describe('Buy me a beer donation page', () => {
         }),
       )
       .toBe(true)
+    const expectMatchingSquareQr = async () => {
+      const invoiceBox = await page.locator('[data-testid="donation-invoice-qr"]').boundingBox()
+      const bitcoinBox = await page.locator('[data-testid="donation-bitcoin-qr"]').boundingBox()
+      expect(invoiceBox).not.toBeNull()
+      expect(bitcoinBox).not.toBeNull()
+      expect(Math.abs(invoiceBox!.width - invoiceBox!.height)).toBeLessThanOrEqual(1)
+      expect(Math.abs(bitcoinBox!.width - bitcoinBox!.height)).toBeLessThanOrEqual(1)
+      expect(Math.abs(invoiceBox!.width - bitcoinBox!.width)).toBeLessThanOrEqual(1)
+      expect(Math.abs(invoiceBox!.height - bitcoinBox!.height)).toBeLessThanOrEqual(1)
+    }
+    await expectMatchingSquareQr()
     expect(walletRequests[0]).toBe('https://walletofsatoshi.com/.well-known/lnurlp/hdlrocha')
     const callback = new URL(walletRequests[1])
     expect(callback.searchParams.get('amount')).toBe('420000')
@@ -132,6 +143,7 @@ test.describe('Buy me a beer donation page', () => {
       viewport: window.innerWidth,
     }))
     expect(overflow.doc).toBeLessThanOrEqual(overflow.viewport + 2)
+    await expectMatchingSquareQr()
     await expect(page.locator('[data-testid="buy-me-beer-btn"]')).toBeVisible()
     expect(errors).toEqual([])
 

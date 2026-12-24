@@ -55,6 +55,7 @@ import {
   type SpeakingPolicy,
 } from './audioProtocol'
 import {
+  AUDIO_SAMPLE_RATE,
   AudioPacketDeduper,
   forwardAudioPacket,
   generateAudioMediaKey,
@@ -232,6 +233,11 @@ interface PeerEntry {
 }
 
 const AUDIO_NAMESPACE = 'audio'
+
+/** Audio duration represented by one PCM frame (16 kHz mono Int16). */
+function audioFrameDurationMs(pcm: Int16Array): number {
+  return pcm.length > 0 ? (pcm.length * 1000) / AUDIO_SAMPLE_RATE : 0
+}
 
 export class AudioRoomSession {
   readonly state: AudioSessionState
@@ -1313,7 +1319,7 @@ export class AudioRoomSession {
     void openAudioPacket(bytes, key.cryptoKey).then((opened) => {
       if (!opened || this.closed) return
       const now = Date.now()
-      this.activity.noteFrame(opened.streamId, rmsDbFromPcm16(opened.pcm), now)
+      this.activity.noteFrame(opened.streamId, rmsDbFromPcm16(opened.pcm), now, audioFrameDurationMs(opened.pcm))
       this.emitAudioFrame(opened.streamId, opened.pcm, 'remote')
       this.playback?.push(opened.streamId, opened.pcm, opened.timestampMs)
     })
@@ -1922,7 +1928,7 @@ export class AudioRoomSession {
   private onCaptureFrame(pcm: Int16Array, float: Float32Array, rmsDb: number): void {
     if (!this.micEnabled || this.closed) return
     const now = Date.now()
-    this.activity.noteFrame(this.me, rmsDb <= -100 ? rmsDbFromPcm16(pcm) : rmsDb, now)
+    this.activity.noteFrame(this.me, rmsDb <= -100 ? rmsDbFromPcm16(pcm) : rmsDb, now, audioFrameDurationMs(pcm))
     this.emitAudioFrame(this.me, pcm, 'local')
     const result = this.vad.process(float, now)
     this.vadSpeaking = result.speaking

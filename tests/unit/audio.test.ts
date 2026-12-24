@@ -1033,6 +1033,21 @@ describe('recording policy, announcements and active-speaker tracking', () => {
     expect(tracker.isSpeaking(alice, 3_180)).toBe(false)
   })
 
+  it('accumulates audio frame duration for attack timing when frames arrive in a burst', () => {
+    const tracker = new SpeakerActivityTracker({ activationDb: -42, releaseDb: -50, attackMs: 80, releaseMs: 450, smoothing: 0.35 })
+    const carol = 'c'.repeat(64)
+    const loudDb = rmsDbFromPcm16(new Int16Array(320).fill(6000))
+    tracker.noteFrame(carol, -100, 1_000)
+    // All callbacks land at the same wall-clock instant (async decrypt/main-thread burst),
+    // but each 320-sample frame still represents 20 ms of audio.
+    for (const expected of [false, false, false, false, false]) {
+      tracker.noteFrame(carol, loudDb, 2_000, 20)
+      expect(tracker.isSpeaking(carol, 2_000)).toBe(expected)
+    }
+    tracker.noteFrame(carol, loudDb, 2_000, 20)
+    expect(tracker.isSpeaking(carol, 2_000)).toBe(true)
+  })
+
   it('formats durations and validates real MP4 ftyp headers without renaming WebM', async () => {
     expect(formatRecordingDuration(0)).toBe('00:00')
     expect(formatRecordingDuration(65_000)).toBe('01:05')

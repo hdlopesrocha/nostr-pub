@@ -163,12 +163,17 @@ async function generate(): Promise<void> {
     try {
       const mod = await import('qrcode')
       const QRCode = mod.default
-      if (!qrCanvas.value) throw new Error('QR canvas unavailable')
-      await QRCode.toCanvas(qrCanvas.value, result.invoice, {
+      const canvas = qrCanvas.value
+      if (!canvas) throw new Error('QR canvas unavailable')
+      await QRCode.toCanvas(canvas, result.invoice, {
         width: 320,
         margin: 1,
         color: { dark: '#09090b', light: '#ffffff' },
       })
+      // qrcode writes inline pixel width/height styles that would override the shared
+      // square CSS sizing; clear them so the canvas matches the Bitcoin QR exactly.
+      canvas.style.removeProperty('width')
+      canvas.style.removeProperty('height')
     } catch {
       qrError.value = 'QR rendering is unavailable — copy the invoice below into your Lightning wallet.'
     }
@@ -408,7 +413,7 @@ onMounted(async () => {
                 ref="qrCanvas"
                 width="320"
                 height="320"
-                class="invoice-qr"
+                class="donation-qr invoice-qr"
                 aria-label="Lightning invoice QR code"
                 data-testid="donation-invoice-qr"
               ></canvas>
@@ -453,6 +458,7 @@ onMounted(async () => {
               :src="bitcoinQrSrc"
               width="280"
               height="280"
+              class="donation-qr"
               alt="Styled QR code for the Bitcoin Silent Payments donation address"
               loading="lazy"
               data-testid="donation-bitcoin-qr"
@@ -532,14 +538,15 @@ onMounted(async () => {
 .status-line { font-size: 11.8px; line-height: 1.5; color: var(--muted); }
 .status-line.ok { color: #86efac; }
 .status-line.err { color: #fca5a5; }
-.invoice-panel { display: grid; grid-template-columns: 200px minmax(0, 1fr); gap: 12px; align-items: start; padding: 11px; border-radius: 13px; border: 1px solid var(--border); background: var(--panel-soft); }
+.invoice-panel { display: grid; grid-template-columns: minmax(0, 280px) minmax(0, 1fr); gap: 12px; align-items: start; padding: 11px; border-radius: 13px; border: 1px solid var(--border); background: var(--panel-soft); }
 .invoice-qr-wrap { display: flex; justify-content: center; }
-.invoice-qr { width: 100%; max-width: 200px; height: auto; border-radius: 12px; background: #fff; padding: 4px; }
+/* Shared square sizing so the Lightning and Bitcoin QR codes always render identically. */
+.donation-qr { display: block; width: min(280px, 100%); height: auto; aspect-ratio: 1 / 1; object-fit: contain; border-radius: 16px; }
+.invoice-qr { background: #fff; }
 .invoice-details { display: flex; flex-direction: column; gap: 8px; min-width: 0; }
 .bolt11 { display: block; padding: 8px; border-radius: 9px; border: 1px solid var(--border); background: rgba(9,9,11,0.65); color: #e4e4e7; font-family: var(--font-mono); font-size: 10.5px; line-height: 1.5; overflow-wrap: anywhere; max-height: 110px; overflow-y: auto; user-select: all; }
 .invoice-actions { display: flex; gap: 6px; flex-wrap: wrap; }
 .bitcoin-qr { display: flex; flex-direction: column; align-items: center; gap: 6px; margin: 2px 0 0; }
-.bitcoin-qr img { width: min(280px, 100%); height: auto; aspect-ratio: 1; display: block; border-radius: 16px; }
 .bitcoin-qr figcaption { font-size: 11.5px; color: var(--faint); text-align: center; }
 .donate-thanks { display: flex; align-items: flex-start; gap: 11px; }
 .donate-thanks > svg { color: var(--amber); flex: none; margin-top: 2px; }
@@ -564,7 +571,8 @@ onMounted(async () => {
 @media (max-width: 560px) {
   .project-grid { grid-template-columns: 1fr; }
   .invoice-panel { grid-template-columns: 1fr; }
-  .invoice-qr { max-width: 170px; }
+  /* Keep both QR codes equal on narrow phones even inside the nested invoice panel. */
+  .donation-qr { width: min(280px, 100%, calc(100vw - 100px)); }
   .panel { padding: 14px; border-radius: 15px; }
   .donate-hero h1 { font-size: 29px; }
 }

@@ -191,7 +191,8 @@ activated**:
   entry. Input is RMS dBFS computed from actual PCM frames (`rmsDbFromPcm16` for remote
   decrypted frames; capture `rmsDb`/PCM for local).
 - Exponential smoothing (`smoothing = 0.35`), activation threshold `-42 dBFS`, release
-  threshold `-50 dBFS`, attack `80 ms`, release `450 ms`, absolute floor `-70 dBFS`.
+  threshold `-50 dBFS`, attack `80 ms` (wall-clock plus frame audio duration, so async decrypt
+  batching cannot skip the attack window), release `450 ms`, absolute floor `-70 dBFS`.
 - Multiple participants can be active simultaneously. `noteInactive()` clears activity
   immediately on mute/revoke/capture stop; normal PTT release follows release decay.
 - A silent microphone (or merely enabling the mic / holding PTT without sound) never
