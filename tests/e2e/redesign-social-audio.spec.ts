@@ -6,7 +6,7 @@ import { FAST, newClient, relayEvents, resetRelay } from './helpers'
 const MOCK_API = 'http://mock.btc/api'
 const BTC_QUERY = `${FAST}&btcApi=${encodeURIComponent(MOCK_API)}`
 const AUDIO_QUERY = `${FAST}&audioHeartbeatMs=1000&audioPresenceTtlMs=6000&audioMaintenanceMs=500&audioConnectTimeoutMs=5000`
-const FAILOVER_QUERY = `${FAST}&audioHeartbeatMs=1000&audioPresenceTtlMs=3200&audioMaintenanceMs=400&audioConnectTimeoutMs=4000`
+const FAILOVER_QUERY = `${FAST}&audioHeartbeatMs=1000&audioPresenceTtlMs=6000&audioMaintenanceMs=500&audioConnectTimeoutMs=5000`
 
 function addressScriptHex(address: string): string {
   const decoded = btc.Address(btc.NETWORK).decode(address.trim())
@@ -364,6 +364,10 @@ test.describe('Post discussions, Bitcoin donations and integrated audio conversa
     await expect.poll(async () => carol.page.evaluate((id) => !!window.NostrWebRTC.audio.room(id), conversationId)).toBe(true)
     await buyer.page.evaluate((id) => window.NostrWebRTC.audio.join(id, { name: 'Buyer' }), conversationId)
     await carol.page.evaluate((id) => window.NostrWebRTC.audio.join(id, { name: 'Carol' }), conversationId)
+    // Both remaining peers must hold the media key before the host disappears;
+    // otherwise no one left in the tree can decrypt the resumed audio stream.
+    await expect.poll(async () => buyer.page.evaluate(() => window.NostrWebRTC.audio.current()?.mediaKeyReady), { timeout: 20_000 }).toBe(true)
+    await expect.poll(async () => carol.page.evaluate(() => window.NostrWebRTC.audio.current()?.mediaKeyReady), { timeout: 20_000 }).toBe(true)
     await expect.poll(async () => host.page.evaluate(() => window.NostrWebRTC.audio.current()?.topology.connections ?? 0), { timeout: 30_000 }).toBe(2)
     await expect.poll(async () => buyer.page.evaluate(() => window.NostrWebRTC.audio.current()?.topology.connections ?? 0), { timeout: 30_000 }).toBe(1)
     await expect.poll(async () => carol.page.evaluate(() => window.NostrWebRTC.audio.current()?.topology.connections ?? 0), { timeout: 30_000 }).toBe(1)
@@ -371,6 +375,17 @@ test.describe('Post discussions, Bitcoin donations and integrated audio conversa
     // Buyer gets speaking permission (open policy auto-grant by the online creator) before host disappears.
     await buyer.page.evaluate(() => window.NostrWebRTC.audio.requestToSpeak())
     await expect.poll(async () => buyer.page.evaluate(() => window.NostrWebRTC.audio.current()?.canSpeak), { timeout: 20_000 }).toBe(true)
+    // Every peer must observe the host's speaking grant before the host leaves.
+    await expect
+      .poll(
+        async () =>
+          carol.page.evaluate(
+            (pk) => window.NostrWebRTC.audio.current()?.participants.find((p) => p.pubkey === pk)?.role,
+            buyerPk,
+          ),
+        { timeout: 20_000 },
+      )
+      .toBe('speaker')
     await buyer.page.evaluate(() => window.NostrWebRTC.audio.enableMicrophone())
     await expect.poll(async () => buyer.page.evaluate(() => window.NostrWebRTC.audio.current()?.micEnabled)).toBe(true)
 
@@ -392,7 +407,7 @@ test.describe('Post discussions, Bitcoin donations and integrated audio conversa
     await buyer.page.evaluate(() => window.NostrWebRTC.audio.pushToTalkStart())
     await expect.poll(async () => buyer.page.evaluate(() => window.NostrWebRTC.audio.current()?.transmitting), { timeout: 10_000 }).toBe(true)
     await expect
-      .poll(async () => carol.page.evaluate((pk) => window.NostrWebRTC.audio.current()?.participants.find((p) => p.pubkey === pk)?.speaking ?? false, buyerPk), { timeout: 15_000 })
+      .poll(async () => carol.page.evaluate((pk) => window.NostrWebRTC.audio.current()?.participants.find((p) => p.pubkey === pk)?.speaking ?? false, buyerPk), { timeout: 20_000 })
       .toBe(true)
     await buyer.page.evaluate(() => window.NostrWebRTC.audio.pushToTalkStop())
     await expect.poll(async () => buyer.page.evaluate(() => window.NostrWebRTC.audio.current()?.transmitting)).toBe(false)

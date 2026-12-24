@@ -689,7 +689,7 @@ a room or session is active. See the
 | `npm run preview` | Preview the production build |
 | `npm run relay` | Start the in-memory dev relay on `ws://127.0.0.1:7777` (`PORT` to override) |
 | `npm test` | Vitest unit tests (crypto, protocol, feed, stores/pricing, messenger) |
-| `npm run test:e2e` | Playwright end-to-end tests (starts relay + Vite automatically) |
+| `npm run test:e2e` | Playwright end-to-end tests (starts relay + Vite automatically; MP4 validation requires `ffmpeg`/`ffprobe` — installed automatically in CI) |
 | `npm run typecheck` | `vue-tsc --noEmit` |
 | `npm run android:debug` | Build the web app + debug Android APK |
 | `npm run android:release` | Build the web app + signed release Android APK |
@@ -749,8 +749,8 @@ The full protocol is in [`docs/RELEASE_PROTOCOL.md`](docs/RELEASE_PROTOCOL.md) a
   npm run release:tag:push       # annotated immutable tag vX.Y.Z
   ```
 - **GitHub Actions:**
-  - `.github/workflows/ci.yml` — web typecheck/unit tests/build, Android debug build and Playwright E2E on pushes to
-    `main`, PRs and manual dispatch.
+  - `.github/workflows/ci.yml` — web typecheck/unit tests/build, Android debug build and Playwright E2E (with
+    ffmpeg/ffprobe installed) on pushes to `main`, PRs and manual dispatch.
   - `.github/workflows/release.yml` — triggered by pushed `v*.*.*` tags or manual `workflow_dispatch` with an existing
     tag: validates tag == package version, runs tests/build, verifies the signed APK at
     `release/NostrHall-android.apk` (or rebuilds it with optional `ANDROID_KEYSTORE_BASE64` / password / alias

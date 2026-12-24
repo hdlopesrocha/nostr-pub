@@ -67,6 +67,8 @@ jobs:
           cache: npm
       - uses: browser-actions/setup-chrome@v1
         id: setup-chrome
+      - name: Install ffmpeg (ffprobe for MP4 recording validation)
+        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends ffmpeg
       - run: npm ci
       - run: npm run test:e2e
         env:

@@ -42,7 +42,7 @@ const head = git(['rev-parse', 'HEAD'])
 git(['tag', '-a', tag, '-m', `Nostr Pub ${tag}`])
 console.log(`Created annotated tag ${tag} at ${head.slice(0, 12)}`)
 if (process.argv.includes('--push')) {
-  git(['push', 'origin', tag], { stdio: 'inherit' })
+  execFileSync('git', ['push', 'origin', tag], { cwd: root, stdio: 'inherit' })
   console.log(`Pushed ${tag} — GitHub Actions will publish the GitHub Release assets and deploy the web app to gh-pages.`)
 } else {
   console.log(`Push it with: git push origin ${tag}`)
