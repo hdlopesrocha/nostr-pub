@@ -52,7 +52,7 @@ and hashtag isolation apply. Private matching data does not go in clear event fi
 | `30097` | `DATING_MODERATION_NOTE` | Addressable (`d = noteId`) | Active moderator | Sealed envelope (entity `note`) internal note encrypted to active moderators + roots. Never shown to reporter or target. |
 | `30098` | `DATING_EVIDENCE_CHUNK` | Addressable (`d = "<blobId>-p<index>"`), replaceable | Report/appeal author | AES-256-GCM encrypted evidence blob chunk, with optional NIP-40 `expiration` tag at retention deadline. |
 | `30099` | `DATING_APPEAL` | Addressable (`d = appealId`) | Applicant | Sealed envelope (entity `appeal`) with target decision event id, explanation and optional evidence file refs/keys encrypted to active moderators + roots. No target `p` tag. |
-| `1076` | `DATING_MODERATION_ACTION` | Regular, stored (immutable) | Active moderator / governance root | Signed moderation/audit action (`assign`, `request-info`, `dismiss`, `warning`, `suspend`, `remove`, `restrict`, `reopen`, `appeal-claim`, `appeal-decision`). Public audit record with reason/policy/expiry/target; original actions are never edited/deleted. |
+| `1076` | `DATING_MODERATION_ACTION` | Regular, stored (immutable) | Active scoped moderator / governance root | Unified signed moderation/audit action: Dating/Dating-scope actions plus platform 1-of-N post/product/store/profile/account decisions, product edits, store publishing bans, governance role changes and `ceil(N/2)` escrow/dispute quorum approvals. Public audit record with reason/policy/expiry/target; original actions are never edited/deleted. |
 | `4` | Existing NIP-04 DM transport | Regular, stored | Sender | Dating carries NIP-44 encrypted `dating-envelope` JSON letters (like, match-profile, message, key-rotate, unmatch) in kind-4 events alongside ordinary DMs. Messenger routes Dating envelopes to `DatingService` and does not display them in normal threads. Older clients cannot decrypt NIP-44 envelopes as NIP-04 and ignore them. |
 
 Dating kind constants live in `KINDS` in `src/lib/protocol.ts`; templates, parsers, validators,
@@ -349,31 +349,54 @@ what a reporter explicitly selected and submitted.
 
 ## 9. Moderation governance, dashboard, enforcement and appeals
 
+Dating uses the **unified platform governance/moderation layer** (see
+[`docs/MODERATION_GOVERNANCE.md`](./MODERATION_GOVERNANCE.md)). The dedicated Dating
+moderation panel remains available under `#/dating` → Moderation and shares the exact
+same signed events and reducer with `#/moderation`.
+
 ### Governance & roles
-- The repository previously only had room-scoped audio moderators and marketplace
-  arbiters; Dating needs a global role registry. It is defined as signed kind-`30095`
-  `dating-governance` events anchored to **configured governance roots**.
+- There is one signed role registry: kind-`30095` `dating-governance` events (shared with
+  posts, products, stores, profiles, escrow/disputes and Dating). Payload entries carry
+  `addedAt`/`removedAt`, optional `scopes`, `suspendedAt`/`suspendedUntil` and `reason`.
+- **Scopes:** `posts`, `products`, `stores`, `profiles`, `dating`, `escrow`, `disputes`,
+  `governance`. Configured roots always have all scopes. **Legacy entries without
+  `scopes` keep `dating` only** to avoid silently escalating privileges.
 - Roots come from (highest priority): localStorage
   `nw.v1.dating.governanceRoots`, `VITE_DATING_GOVERNANCE_PUBKEYS`, URL query
   `?datingGovernanceRoots=`/`?datingGovernanceRoot=`, or built-in default root
   (`67ff3cd8d652017df6f8806657ccb4ea83f1c7edc2967958a35459f9528ff884`, the repository
   developer identity). Deployments should configure their own root(s) out-of-band; the
   default is a convenience trust anchor, not an immutable protocol rule.
-- Governance payload lists moderators with `addedAt`/`removedAt`; reducer validates
-  signer is a root, sequence/updatedAt timestamps, pubkey formats and add/remove order.
-  Latest valid governance (highest sequence, then updatedAt, then event time) wins.
+- **Bootstrap:** with roots configured, only root-signed governance is valid; with zero
+  appointed moderators setup mode allows a root to appoint the first moderator. When
+  roots are explicitly empty, the first authenticated identity may publish a signed
+  sequence-1 `bootstrap:true` self-appointment with all scopes; concurrent attempts
+  resolve deterministically to one winner, subsequent updates require an active
+  `governance`-scope moderator from the prior snapshot, and bootstrap closes as soon as
+  an active moderator exists. Rootless sequences use per-sequence
+  `d = "dating-governance:<sequence>"` tags so relays retain the validating chain; if
+  history is lost clients fail closed. The ROOTLESS OPEN bootstrap is
+  first-claimant trust-on-first-use; production deployments should configure roots.
+- Governance validation checks signer authority, sequence/updatedAt ordering, pubkey
+  formats, add/remove/suspension windows. Latest valid governance wins by highest
+  sequence, then updatedAt, then signed event time.
 - Active moderator at timestamp `t`: configured roots (always) + governance entries with
-  `addedAt <= t` and (`removedAt === null` or `t < removedAt`). All actions are authorized
-  against governance at the action's `createdAt`; protected local API calls re-check the
-  **current** active set immediately on every call. Removing a moderator takes effect
-  immediately for new actions and UI access/decryption; their past actions remain valid
-  audit history only if signed while they were active. A removed moderator cannot decrypt
-  new reports (not a recipient) and loses dashboard/evidence access.
-- Root can add/remove moderators from Governance sub-tab (or API); roots cannot remove
-  themselves from the list. Non-root moderators can view governance read-only.
+  `addedAt <= t`, (`removedAt === null` or `t < removedAt`) and not inside a suspension
+  window. Every protected service/API call re-checks the **current** active set and
+  required scope immediately; the reducer also checks eligibility at the signed action
+  timestamp. Removing, suspending or revoking a moderator takes effect immediately for
+  new actions, dashboard access and decryption of reports sealed after the change.
+  Their past actions remain valid audit history only if signed while they were active.
+- **Ordinary Dating moderation is 1-of-N:** any one active moderator with the `dating`
+  scope finalizes a Dating decision. **Escrow/dispute decisions are separate:** they use
+  `ceil(N/2)` approvals from currently eligible moderators with the `escrow`/`disputes`
+  scope, with duplicate/conflict rejection and pending-approval recalculation when
+  eligibility changes. A `dating` moderator cannot approve escrow/dispute quorum and a
+  Dating action never grants platform-wide profile enforcement.
 
 ### Moderator dashboard
-Protected tab visible only when active; direct API calls throw/deny otherwise. Contains:
+Protected view visible only when active; direct API calls throw/deny otherwise. The
+Dating panel includes:
 - **Reports**: filter by status, category, assignment (all/me/unassigned), open only.
   Case detail shows category/status/description/context, target card summary and current
   enforcement, selected messages, evidence files (decrypt/view only if active moderator
@@ -389,7 +412,8 @@ Protected tab visible only when active; direct API calls throw/deny otherwise. C
 - **Internal notes**: sealed `30097` messages to active mods/roots; never exposed to
   reporter/target; shown per case and appended to audit knowledge.
 - **Evidence viewer:** decrypts/views/downloads retained evidence image via AES key from
-  sealed envelope; checks retention.
+  sealed envelope; checks retention; evidence access is audited in the local
+  evidence-access log.
 - **Appeals**: list/claim/review. Claim records `appeal-claim` assigning reviewer, moving
   appeal `pending → under_review`. Decision is `upheld`, `overturned` or `modified`
   (modified updates expiry for suspension/restriction). Rules:
@@ -400,9 +424,12 @@ Protected tab visible only when active; direct API calls throw/deny otherwise. C
     overturn appends `overturnedBy`/appeal outcome, modified keeps original expiry plus
     `modifiedExpiresAt`; upheld leaves enforcement active;
   - each decision and claim is an immutable signed kind-1076 event.
-- **Governance** sub-tab: roots, active moderators, add/remove moderator (root only).
+- **Governance** sub-tab: roots, active moderators, add/remove moderator (root only);
+  unified `#/moderation` adds scopes, suspend/restore, bootstrap, store bans, unified
+  content/profile reports and the `ceil(N/2)` escrow/dispute quorum panel.
 - **Audit log** sub-tab: all signed action events newest first with actor, timestamp,
-  reason/policy, report/appeal/target, outcome/expiry.
+  reason/policy, report/appeal/target, outcome/expiry; unified audit adds governance
+  updates, bootstrap, quorum finalization and evidence access entries.
 
 ### Enforcement reducer (client-side, deterministic)
 - Enforcement state for a pubkey is derived only from valid signed action events authored
@@ -421,20 +448,30 @@ Protected tab visible only when active; direct API calls throw/deny otherwise. C
   - **overturned** decisions no longer enforce; upheld decisions stay; **modified**
     suspension/restriction uses new expiry. **Multiple decisions** combine: any active
     removal wins; suspension/restriction uses furthest active expiry; warnings count.
+- **Scope separation:** Dating actions (`targetType:'dating'`) only affect Dating.
+  Platform profile actions (`targetType:'profile'`, profiles scope) apply across social
+  posts, stores, product publishing and Dating, hiding/blocking the profile as described
+  in the unified moderation doc without deleting the Nostr identity.
 - "Removed user can still appeal": removed users can open Settings/Appeals
   and submit appeals (profile publishing/liking are blocked but appeal flow allowed).
 - Notifications to affected user: warning/suspend/remove/restrict and appeal decision
   create local Dating notifications if enabled.
 
-### Public audit reason caveat
-Moderation action events are public plaintext signed records so all clients can enforce
-and audit them without a server. They include the moderator pubkey, target pubkey,
-action, timestamps, expiry and written reason/policy. Moderators should write
-policy-focused reasons and avoid putting reporter identities or unnecessary sensitive
-details from sealed reports in public reason text. (Sealed report descriptions/evidence
-stay encrypted; only the public decision record fields are visible.)
-
----
+### Privacy and public audit reason caveat
+Moderators cannot decrypt private match messages, matches-only/private photos,
+preferences or private profile state; they see only sealed report payloads and
+explicitly submitted selected messages/evidence. Reporter identity is confidential from
+the target by default (sealed envelope, no target `p` tag), though relays still see
+reporter signature/timing and recipient keys; legacy NIP-56 reports remain public
+plaintext. Moderation action events are public plaintext signed records so all clients
+can enforce and audit them without a server: actor pubkey, target, action, timestamps,
+expiry and written reason/policy are visible on relays. Moderators should write
+policy-focused reasons and avoid reporter identities or unnecessary sensitive details
+from sealed reports. (Sealed report descriptions/evidence stay encrypted; only public
+decision record fields are visible.) Recipient rotation is not retroactive: moderators
+appointed later cannot decrypt older sealed reports, and removed moderators lose API
+access immediately though any old keys/ciphertext they already received cannot be
+erased.
 
 ## 10. UI overview & responsive behavior
 
@@ -605,8 +642,10 @@ Direct protocol helpers/templates are exported from `datingProtocol.ts`,
    persist. No remote wipe.
 7. **Governance root centralization risk.** Configured roots are a trust anchor;
    multiple roots can diverge and clients with different roots may disagree. Compromised
-   root can appoint malicious moderators. Addressable kind-30095 relays keep latest only,
-   so governance history may not be archived by all relays.
+   root can appoint malicious moderators. Root-mode kind-30095 replaces a single
+   addressable document, so relays keep only the latest snapshot; rootless mode uses
+   per-sequence `d` tags to retain the validating chain, but relays may still prune
+   history (clients then fail closed). Production deployments should configure roots.
 8. **Local key security.** Current auth is local nsec key; XSS/malicious extensions/
    device compromise can access keys and decrypted state; NIP-07/46/55 not implemented yet.
    LocalStorage cache stores encrypted private state envelope only, not raw plaintext, but
@@ -629,3 +668,14 @@ Direct protocol helpers/templates are exported from `datingProtocol.ts`,
     event time (within 5 minutes), but a malicious removed key holder could still forge a
     *backdated* signed action claiming it occurred while they were active. Fully preventing
     that needs trusted timestamping/an external transparency service not present here.
+
+13. **Unified platform moderation trust model.** Ordinary content/profile/Dating
+    moderation is 1-of-N and a `date`-scoped action stays Dating-only; platform profile
+    actions and store publishing bans are enforced by honest services/APIs and the
+    deterministic reducer, so modified clients can ignore them. Rootless open bootstrap
+    is first-claimant trust-on-first-use and closes after the first active moderator;
+    configure roots for production. Later-appointed moderators cannot decrypt old sealed
+    reports, removed moderators retain any old keys/ciphertext they already had, and
+    moderator evidence-access audit entries are local/service-scoped rather than portable
+    signed events. See [`docs/MODERATION_GOVERNANCE.md`](./MODERATION_GOVERNANCE.md) for
+    the complete unified protocol and limitations.

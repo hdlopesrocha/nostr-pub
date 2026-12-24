@@ -66,6 +66,7 @@ const toc = [
   { id: 'messenger-events', label: 'Your Mates & DMs · kind 3 / 4' },
   { id: 'live-location', label: 'Live location in chat' },
   { id: 'dating', label: 'Dating · ZK, E2E & moderation' },
+  { id: 'moderation', label: 'Platform moderation & governance' },
   { id: 'invites', label: 'Pub invites & Public Pubs' },
   { id: 'audio-conversations', label: 'Post audio & P2P relay tree' },
   { id: 'donations', label: 'Post donations · kind 30080' },
@@ -437,6 +438,42 @@ await nw.dating.moderation.moderate({ action: 'suspend', reportId, targetPubkey:
   reason: 'Policy violation', durationHours: 24 })
 await nw.dating.moderation.removeModerator(moderatorPubkey) // immediate demotion
 // Appeals: submitAppeal() -> moderator claimAppeal()/reviewAppeal(upheld|overturned|modified)
+`
+
+const quickModeration = `// Unified platform moderation & governance — ordinary decisions are 1-of-N,
+// escrow/dispute decisions use a ceil(N/2) approval quorum. No backend server.
+const nw = window.NostrPub
+
+// Trust anchor: configured roots sign governance (kind 30095). Explicitly empty roots enable
+// deterministic first-run open bootstrap, which closes once an active moderator exists.
+nw.moderation.configureGovernanceRoots([rootPubkey])
+// await nw.moderation.bootstrapFirstModerator(firstModeratorPubkey) // setup mode only
+await nw.moderation.addModerator(moderatorPubkey, ['posts', 'products'])
+console.log(nw.moderation.status()) // { setupMode, bootstrapAuthority, appointedModerators, myScopes, ... }
+
+// Confidential sealed report (kind 30094 envelope + optional encrypted evidence chunks 30098)
+const { reportId } = await nw.moderation.submitReport({
+  targetType: 'product', storeAddress, productId: 'prd-1', targetPubkey: sellerPubkey,
+  category: 'counterfeit', description: 'What happened', context: 'Where', evidenceFiles: [],
+})
+const cases = await nw.moderation.cases({ targetType: 'product', open: true }) // moderator-only
+
+// Ordinary 1-of-N moderation: one active moderator with matching scope finalizes (kind 1076)
+await nw.moderation.rejectProduct(storeAddress, 'prd-1', 'Policy reason')
+await nw.moderation.editProduct(storeAddress, 'prd-1', { name: 'Corrected name' }, 'Audited correction')
+await nw.moderation.rejectPost(postId, 'Policy reason')
+await nw.moderation.banStorePublisher(sellerPubkey, storeAddress, { reason: 'Repeated listing abuse', durationHours: 72 })
+console.log(nw.moderation.checkStorePublish(storeAddress, sellerPubkey)) // { allowed, storeBan, profileEnforcement }
+await nw.moderation.unbanStorePublisher(sellerPubkey, storeAddress, 'Lifted after review')
+
+// Platform profile action: hides posts/stores/Dating and blocks publishing without deleting identity
+await nw.moderation.moderate({ action: 'remove', targetType: 'profile', targetId: otherPubkey, reason: 'Policy reason' })
+// Dating-scope actions stay Dating-only; profile removal does NOT grant access to private match data.
+
+// Escrow/dispute governance quorum: required = ceil(N/2) active moderators with scope
+const q = nw.moderation.disputeQuorum(orderId, 'dispute') // eligibleModerators, requiredApprovals, counts, finalized
+await nw.moderation.approveDispute(orderId, 'release', 'Reason') // duplicate/conflict/removed approvals rejected or excluded
+console.log(nw.moderation.auditLog(), nw.moderation.governanceAuditLog())
 `
 
 const quickDonations = `// Post-linked Bitcoin donations (kind 30080): totals count only chain-verified confirmed payments
@@ -1371,7 +1408,7 @@ function onDocsClick(ev: MouseEvent): void {
               client-side. A real secp256k1 zero-knowledge 18+ range proof protects privacy but is honestly labelled
               self-attested unless trusted age issuers are configured; relays/moderators cannot decrypt match
               messages or sealed reports they were not recipients of. Full protocol and threat model:
-              <a class="text-link" href="https://github.com/hdlopesrocha/nostr-webrtc/blob/main/docs/DATING.md" target="_blank" rel="noopener">docs/DATING.md</a>.
+              <a class="text-link" href="https://github.com/hdlopesrocha/nostr-pub/blob/main/docs/DATING.md" target="_blank" rel="noopener">docs/DATING.md</a>.
             </div>
           </div>
         </section>
@@ -1599,8 +1636,27 @@ function onDocsClick(ev: MouseEvent): void {
                 <tr><td><code>dating.submitReport(input)</code> / <code>myReports()</code> / <code>submitAppeal(input)</code> / <code>myAppeals()</code> / <code>enforcement(pk)</code> / <code>myDecisions()</code></td><td>Sealed reports with optional selected messages and encrypted screenshot evidence, own status lists, sealed appeals, derived enforcement state and own moderation decisions.</td></tr>
                 <tr><td><code>dating.moderation.*</code></td><td><code>isModerator()</code>, <code>activeModerators()</code>, <code>auditLog()</code>, <code>cases(filter?)</code>, <code>appeals()</code>, <code>addNote(reportId,text)</code>, <code>moderate(input)</code> (assign/request-info/dismiss/warning/suspend/remove/restrict/reopen/appeal-claim/appeal-decision), <code>claimAppeal</code>, <code>reviewAppeal</code>, <code>evidence(reportId,fileId)</code>, <code>addModerator</code>, <code>removeModerator</code>. Protected calls re-check current governance role and throw when not an active moderator.</td></tr>
                 <tr><td><code>dating.configureGovernanceRoots(roots)</code> / <code>configureAgeIssuers(issuers)</code></td><td>Local deployment trust configuration for root-signed governance (kind 30095) and optional trusted age credential issuers.</td></tr>
+                <tr><td><code>disputes.quorum(orderId, type?)</code> / <code>approveQuorum(orderId, decision, reason?)</code></td><td>Escrow/dispute governance quorum status (<code>eligibleModerators</code>, <code>requiredApprovals = ceil(N/2)</code>, valid approvals/counts, finalized outcome) and moderator quorum approval.</td></tr>
               </tbody>
             </table>
+          <h3>Unified platform moderation API (<code>window.NostrPub.moderation</code>)</h3>
+          <p class="small muted">
+            Shared by the web and Android app. Protected methods re-check the current scoped governance state on every
+            call. Legacy <code>moderation.bannedWords/scanText/scanProduct/scanProducts</code> remain available.
+          </p>
+          <div class="table-wrap"><table>
+            <thead><tr><th>Method</th><th>Purpose</th></tr></thead>
+            <tbody>
+              <tr><td><code>status()</code> / <code>configureGovernanceRoots(roots)</code></td><td>Current setup/bootstrap status, active/appointed moderators, my scopes/enforcement/store bans, counting rule; configure deployment roots locally (synced with Dating).</td></tr>
+              <tr><td><code>bootstrapFirstModerator(pubkey?)</code> / <code>addModerator(pk, scopes?)</code> / <code>removeModerator(pk, reason?)</code> / <code>suspendModerator(pk, hoursOrUntil, reason?)</code> / <code>restoreModerator(pk, reason?)</code> / <code>moderatorScopes(pk?)</code> / <code>activeModerators(scopes?)</code> / <code>isModerator(pk?, scope?)</code></td><td>Root-mediated or rootless first-run bootstrap, scoped role management with immediate effect and suspension windows. Rootless bootstrap closes once an active moderator exists.</td></tr>
+              <tr><td><code>reportCategories()</code> / <code>prepareEvidenceUpload(file)</code> / <code>submitReport(input)</code> / <code>myReports()</code> / <code>myDecisions(pk?)</code></td><td>Submit sealed platform reports for post/product/store/profile (category, description, context, optional metadata-stripped encrypted evidence) and view own report/decision status.</td></tr>
+              <tr><td><code>cases(filter?)</code> / <code>casesForTarget(type, id)</code> / <code>refresh()</code> / <code>addNote(reportId, text)</code> / <code>evidence(reportId, fileId)</code> / <code>evidenceAccessLog(reportId?)</code></td><td>Moderator-only unified case dashboard (includes legacy kind-1984), filters, sealed notes, retention-checked evidence decryption with local access audit.</td></tr>
+              <tr><td><code>moderate(input)</code> / <code>approvePost</code>/<code>rejectPost</code>/<code>removePost</code>/<code>restorePost</code> / store &amp; product helpers / <code>editProduct(address, id, edits, reason)</code> / <code>banStorePublisher</code>/<code>unbanStorePublisher</code></td><td>Ordinary 1-of-N moderation actions (one active moderator with matching scope finalizes). Product edits overlay audited corrected metadata; store bans are scoped to one store address + user, permanent or expiring, and liftable.</td></tr>
+              <tr><td><code>storeBans(pk?)</code> / <code>profileEnforcement(pk?)</code> / <code>restrictions(pk?)</code> / <code>checkStorePublish(address, pk?)</code></td><td>Affected-user restriction status/explanation and store publish guard data (store ban, expiry, profile enforcement).</td></tr>
+              <tr><td><code>quorumThreshold(n)</code> / <code>disputeQuorum(orderId, type?)</code> / <code>approveDispute(orderId, decision, reason?)</code></td><td>Separate <code>ceil(N/2)</code> escrow/dispute quorum evaluation and moderator approval; duplicate/conflict/demoted approvals excluded, pending approvals recalculated.</td></tr>
+              <tr><td><code>auditLog(filter?)</code> / <code>governanceAuditLog()</code></td><td>Moderator-only append-only audit history including decisions, store bans, quorum finalization, governance updates/bootstrap and local evidence access entries.</td></tr>
+            </tbody>
+          </table></div>
           </div>
         </section>
 
@@ -1804,17 +1860,17 @@ function onDocsClick(ev: MouseEvent): void {
                 </tr>
                 <tr>
                   <td><code>30094</code> / <code>30099</code></td>
-                  <td><strong>Dating report / appeal</strong></td>
+                  <td><strong>Sealed platform / Dating report &amp; appeal</strong></td>
                   <td>Addressable (<code>d = id</code>).</td>
                   <td>Reporter / appellant</td>
-                  <td>Sealed envelope encrypted with a random AES-256-GCM key wrapped by NIP-44 to each active moderator + governance root at submission. Includes category/description/selected messages/evidence keys or appeal explanation. No target <code>p</code> tag.</td>
+                  <td>Sealed envelope encrypted with a random AES-256-GCM key wrapped by NIP-44 to active moderators/roots with the relevant scope (and configured roots) at submission. Payload is <code>platform-report</code> (post/product/store/profile category, description, context, evidence refs), <code>dating-report</code> (selected messages/evidence keys) or appeal explanation. No target <code>p</code> tag.</td>
                 </tr>
                 <tr>
                   <td><code>30095</code></td>
-                  <td><strong>Dating governance</strong></td>
-                  <td>Addressable (<code>d = "dating-governance"</code>), latest-wins.</td>
-                  <td>Configured governance root only</td>
-                  <td>Signed moderator registry: sequence, updatedAt, entries <code>{ pubkey, addedAt, removedAt }</code>. Clients validate root signature and derive active moderators at any timestamp; removal takes effect immediately.</td>
+                  <td><strong>Unified governance registry</strong></td>
+                  <td>Addressable (<code>d = "dating-governance"</code> root mode; per-sequence <code>d = "dating-governance:&lt;seq&gt;"</code> in rootless chain mode).</td>
+                  <td>Configured governance root; rootless active governance moderator or sequence-1 self-bootstrap when roots are explicitly empty</td>
+                  <td>Signed moderator registry: sequence, updatedAt, entries <code>{ pubkey, addedAt, removedAt, scopes?, suspendedAt?, suspendedUntil?, reason? }</code> and optional <code>bootstrap</code>. Legacy entries without scopes are Dating-only. Clients validate signer/sequence/suspension/root rules and derive active scoped moderators at any timestamp; removal/suspension takes effect immediately.</td>
                 </tr>
                 <tr>
                   <td><code>30097</code></td>
@@ -1832,10 +1888,10 @@ function onDocsClick(ev: MouseEvent): void {
                 </tr>
                 <tr>
                   <td><code>1076</code></td>
-                  <td><strong>Dating moderation action</strong></td>
+                  <td><strong>Moderation / audit action</strong></td>
                   <td>Regular, stored (immutable audit).</td>
-                  <td>Active moderator / governance root</td>
-                  <td>Signed action JSON: assign, request-info, dismiss, warning, suspend (with expiresAt), remove (permanent), restrict (repeat offender), reopen, appeal-claim, appeal-decision (upheld/overturned/modified). Original decisions are never edited; clients derive enforcement deterministically.</td>
+                  <td>Active scoped moderator / governance root</td>
+                  <td>Unified signed action JSON: Dating actions (assign, request-info, dismiss, warning, suspend with expiresAt, remove, restrict, reopen, appeal-claim/decision) plus platform 1-of-N <code>approve</code>/<code>reject</code>/<code>remove</code>/<code>restore</code>/<code>edit</code> content actions, store publishing <code>store-ban</code>/<code>store-unban</code>, governance <code>moderator-role-change</code>, and <code>quorum-approve</code> for escrow/dispute <code>ceil(N/2)</code> decisions. Original decisions are never edited; clients derive enforcement deterministically and audit includes eligible moderators/threshold for quorum.</td>
                 </tr>
               </tbody>
             </table>
@@ -3061,7 +3117,7 @@ function onDocsClick(ev: MouseEvent): void {
             dating platform using the same Nostr identity and relays as the rest of Nostr Pub. There is no separate
             account, backend, database or moderator master key. Full architecture, schemas, cryptography, threat
             model and limitations are in
-            <a class="text-link" href="https://github.com/hdlopesrocha/nostr-webrtc/blob/main/docs/DATING.md" target="_blank" rel="noopener">docs/DATING.md</a>.
+            <a class="text-link" href="https://github.com/hdlopesrocha/nostr-pub/blob/main/docs/DATING.md" target="_blank" rel="noopener">docs/DATING.md</a>.
           </p>
           <div class="principles">
             <div class="principle">
@@ -3130,6 +3186,102 @@ function onDocsClick(ev: MouseEvent): void {
               The ZK proof is self-attested unless a trusted issuer is configured, issuer credentials inherit issuer
               trust, and there is no server-side timer or remote wipe for already-downloaded data. Current auth uses
               the local nsec key (NIP-07/46/55 not implemented), and this custom protocol has not had an independent
+              security audit.
+            </span>
+          </div>
+        </section>
+
+        <!-- ======================= MODERATION & GOVERNANCE ======================= -->
+        <section id="moderation" class="doc-section">
+          <h2><ShieldCheck :size="20" /> Platform moderation &amp; governance — 1-of-N vs ceil(N/2)</h2>
+          <p>
+            The <strong>Moderation</strong> tab (<code class="inline-code">#/moderation</code>) is the unified
+            governance and reports surface for posts, stores, products, profiles, Dating and escrow/disputes. It
+            reuses the existing Nostr event kinds: <code class="inline-code">30095</code> governance registry,
+            <code class="inline-code">1076</code> immutable moderation/audit actions, <code class="inline-code">30094</code>
+            sealed reports/appeals, <code class="inline-code">30097</code> sealed notes and <code class="inline-code">30098</code>
+            encrypted evidence chunks. There is no moderation backend or central database; shared services/APIs and
+            deterministic client reducers enforce authorization and replay-resistant filtering. Full specification,
+            trust model and limitations:
+            <a class="text-link" href="https://github.com/hdlopesrocha/nostr-pub/blob/main/docs/MODERATION_GOVERNANCE.md" target="_blank" rel="noopener">docs/MODERATION_GOVERNANCE.md</a>.
+          </p>
+          <div class="principles">
+            <div class="principle">
+              <strong>Ordinary moderation is 1-of-N.</strong>
+              Any <em>one</em> active moderator with the matching scope finalizes posts, products, stores, profiles,
+              Dating reports and store publishing bans. No second approval is needed for content/account decisions.
+            </div>
+            <div class="principle">
+              <strong>Escrow &amp; disputes are separate: ceil(N/2).</strong>
+              Required approvals = <code class="inline-code">ceil(N/2)</code> where N is the number of currently eligible
+              active moderators with the <code class="inline-code">escrow</code> or <code class="inline-code">disputes</code>
+              scope. Duplicate approvals count once, conflicted moderators cannot approve, pending approvals are
+              recalculated when eligibility changes (demotion/suspension/scope loss), and finalized outcomes stay
+              final. The selected arbitrator still publishes the on-chain escrow action; 2-of-3 Bitcoin signing is
+              unchanged.
+            </div>
+            <div class="principle">
+              <strong>Scoped roles &amp; immediate revocation.</strong>
+              Scopes: <code class="inline-code">posts</code>, <code class="inline-code">products</code>,
+              <code class="inline-code">stores</code>, <code class="inline-code">profiles</code>,
+              <code class="inline-code">dating</code>, <code class="inline-code">escrow</code>,
+              <code class="inline-code">disputes</code>, <code class="inline-code">governance</code>. Configured roots
+              always have all scopes; legacy entries without scopes remain <code class="inline-code">dating</code>-only.
+              Every privileged API/service call re-checks the current governance state immediately; demotion, removal
+              or suspension takes effect at once and stale client claims are rejected.
+            </div>
+            <div class="principle">
+              <strong>Bootstrap.</strong>
+              With configured roots, setup mode requires a root-signed first appointment. When roots are explicitly
+              empty, a signed sequence-1 <code class="inline-code">bootstrap:true</code> self-appointment is allowed;
+              concurrent attempts resolve deterministically to one winner, bootstrap closes once active moderators
+              exist, and rootless sequences use per-sequence <code class="inline-code">d</code> tags to retain the
+              validating chain on relays (fail-closed if history is missing). Production deployments should configure
+              roots; open bootstrap is first-claimant trust-on-first-use.
+            </div>
+            <div class="principle">
+              <strong>Store-scoped publishing bans.</strong>
+              Keyed by <code class="inline-code">storeAddress:targetPubkey</code>, permanent or expiring via signed
+              <code class="inline-code">expiresAt</code> computed at read time, enforced by store save guards and public
+              API/UI filtering, liftable via <code class="inline-code">store-unban</code>, audited, and explained to
+              the user with reason, expiry and appeal path. Other stores and unrelated features stay unaffected.
+            </div>
+            <div class="principle">
+              <strong>Reports, evidence &amp; privacy.</strong>
+              Sealed <code class="inline-code">platform-report</code> envelopes support post/product/store/profile
+              targets with categories, description/context, optional encrypted screenshot evidence (180-day
+              retention), statuses, assignment, sealed notes, actions/history and audit exports. Legacy public NIP-56
+              kind-1984 reports stay indexed. Moderators never receive keys for private Dating match
+              messages/photos/preferences; only explicitly submitted selected messages/evidence are available.
+              Reporter identity stays confidential from the target by default (relays still see reporter
+              signature/timing and recipients).
+            </div>
+            <div class="principle">
+              <strong>Platform profile actions.</strong>
+              Profile-scope removal/suspension hides the member's posts, stores and Dating profile and blocks
+              publishing; restriction blocks publishing; the Nostr identity and unrelated data are not deleted.
+              Dating-scope enforcement remains Dating-only.
+            </div>
+            <div class="principle">
+              <strong>Audit &amp; API.</strong>
+              Every action, store ban/lift, governance role change, bootstrap, quorum finalization and local evidence
+              access is visible in the unified audit view. <code class="inline-code">window.NostrPub.moderation</code>
+              exposes governance, reports/cases/evidence/notes, typed moderation helpers, restrictions, quorum and
+              audit; <code class="inline-code">window.NostrPub.dating.moderation</code> remains compatible.
+            </div>
+          </div>
+          <CodeBlock :code="quickModeration" language="js" title="Unified moderation &amp; governance API — 1-of-N ordinary vs ceil(N/2) quorum" />
+          <div class="callout callout-warn">
+            <TriangleExclamationPoint :size="16" />
+            <span>
+              <strong>Serverless enforcement limits.</strong> Modified clients or relays can ignore hidden state or
+              withhold events; there is no backend to force compliance. Event/payload timestamps are self-asserted:
+              honest clients reject actions after removal and align payload/event time, but a removed key holder could
+              sign a backdated action within protocol bounds. Rootless bootstrap is trust-on-first-use and depends on
+              relays retaining every governance sequence; later-appointed moderators cannot decrypt older sealed
+              reports, removed moderators retain any keys/ciphertext they previously held, and evidence-access audit is
+              local/service-scoped. Public kind-1076 reasons and legacy kind-1984 reports are visible on relays; keep
+              reasons policy-focused and never include reporter identities. This protocol has not had an independent
               security audit.
             </span>
           </div>
@@ -3482,7 +3634,7 @@ function onDocsClick(ev: MouseEvent): void {
                 <tr><td><strong>Release workflow</strong></td><td><code class="inline-code">.github/workflows/release.yml</code> triggers on pushed <code class="inline-code">v*.*.*</code> tags or manual <code class="inline-code">workflow_dispatch</code> with an existing tag. It validates tag==package version with <code class="inline-code">scripts/release-check.mjs</code>, runs typecheck/unit tests/web build, verifies the signed APK (<code class="inline-code">apksigner</code>) and that its <code class="inline-code">versionName</code> matches the tag (or rebuilds it when signing secrets are configured), packages assets, publishes the GitHub Release (the APK download source) and then deploys the web-only <code class="inline-code">dist</code> to the <code class="inline-code">gh-pages</code> branch.</td></tr>
                 <tr><td><strong>Optional signing secrets</strong></td><td><code class="inline-code">ANDROID_KEYSTORE_BASE64</code>, <code class="inline-code">ANDROID_KEYSTORE_PASSWORD</code>, <code class="inline-code">ANDROID_KEY_ALIAS</code> (default <code class="inline-code">nostrhall</code>), <code class="inline-code">ANDROID_KEY_PASSWORD</code>. Without them the workflow releases the committed signed <code class="inline-code">release/NostrHall-android.apk</code> after verification. Secret keystore must be the same key as previous releases for update compatibility.</td></tr>
                 <tr><td><strong>Release assets</strong></td><td><code class="inline-code">NostrHall-android.apk</code>, <code class="inline-code">NostrHall-web-vX.Y.Z.zip</code> (production <code class="inline-code">dist/</code>, no APK inside) and <code class="inline-code">SHA256SUMS.txt</code> attached to GitHub Release <code class="inline-code">Nostr Pub vX.Y.Z</code> (notes from <code class="inline-code">docs/releases/vX.Y.Z.md</code> or auto-generated). <strong>APKs are downloaded only from these GitHub Release assets</strong> via the version-matched URL <code class="inline-code">https://github.com/hdlopesrocha/nostr-webrtc/releases/download/vX.Y.Z/NostrHall-android.apk</code>; GitHub Pages hosts only the web app and no APK file.</td></tr>
-                <tr><td><strong>Hotfix &amp; rollback</strong></td><td>Hotfix: bump <code class="inline-code">patch</code>, rebuild/verify APK, push higher tag. Never reuse tags/versionCode. Roll back Pages by running the Release workflow (<code class="inline-code">workflow_dispatch</code>) on the previous existing tag — tags stay immutable and newer Android versions remain newer. Full protocol: <a class="text-link" href="https://github.com/hdlopesrocha/nostr-webrtc/blob/main/docs/RELEASE_PROTOCOL.md" target="_blank" rel="noopener">docs/RELEASE_PROTOCOL.md</a>.</td></tr>
+                <tr><td><strong>Hotfix &amp; rollback</strong></td><td>Hotfix: bump <code class="inline-code">patch</code>, rebuild/verify APK, push higher tag. Never reuse tags/versionCode. Roll back Pages by running the Release workflow (<code class="inline-code">workflow_dispatch</code>) on the previous existing tag — tags stay immutable and newer Android versions remain newer. Full protocol: <a class="text-link" href="https://github.com/hdlopesrocha/nostr-pub/blob/main/docs/RELEASE_PROTOCOL.md" target="_blank" rel="noopener">docs/RELEASE_PROTOCOL.md</a>.</td></tr>
               </tbody>
             </table>
           </div>

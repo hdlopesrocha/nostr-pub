@@ -1414,11 +1414,11 @@ Messenger kind-4 transport; it adds no account, backend or moderator master key.
 | `30090` | `DATING_PROFILE` | Addressable (`d = pubkey`) | Owner | Directory-encrypted discoverable card or tombstone (only fields/photos allowed by visibility switches, ZK age proof, optional issuer credential) |
 | `30091` | `DATING_PRIVATE` | Addressable (`d = "private"`) | Owner | Self-addressed NIP-44 private state (DOB, profile, preferences/settings, likes/passes/blocks/matches/reports/appeals, schemaVersion 1) |
 | `30092` | `DATING_PHOTO_CHUNK` | Addressable (`d = blobId-pN`) | Owner | AES-256-GCM encrypted re-encoded photo blob chunks (preview + thumb inside ciphertext) |
-| `30094` / `30099` | `DATING_REPORT` / `DATING_APPEAL` | Addressable (`d = id`) | Reporter / appellant | Sealed AES-256-GCM envelope with key NIP-44-wrapped to active moderators + governance roots; selected messages/evidence refs |
-| `30095` | `DATING_GOVERNANCE` | Addressable (`d = dating-governance`) | Governance root | Signed moderator registry with add/remove timestamps and sequence |
+| `30094` / `30099` | `DATING_REPORT` / `DATING_APPEAL` | Addressable (`d = id`) | Reporter / appellant | Sealed AES-256-GCM envelope with key NIP-44-wrapped to active moderators/roots with relevant scope; `dating-report` (selected messages/evidence) or unified `platform-report` (post/product/store/profile) payloads; no target `p` tag |
+| `30095` | `DATING_GOVERNANCE` | Addressable (`d = dating-governance`; rootless chain uses per-sequence `d = dating-governance:<sequence>`) | Governance root; rootless active governance moderator / sequence-1 self-bootstrap when roots empty | Unified signed moderator registry with scoped entries, add/remove/suspend timestamps, sequence and optional `bootstrap` marker; legacy entries without scopes are Dating-only |
 | `30097` | `DATING_MODERATION_NOTE` | Addressable (`d = noteId`) | Moderator | Sealed internal note to active moderators/roots |
 | `30098` | `DATING_EVIDENCE_CHUNK` | Addressable (`d = blobId-pN`) | Reporter/appellant | AES-256-GCM encrypted evidence chunk, 180-day retention/expiration tag |
-| `1076` | `DATING_MODERATION_ACTION` | Regular immutable | Active moderator/root | Signed moderation/audit action: assign, request-info, dismiss, warning, suspend, remove, restrict, reopen, appeal-claim, appeal-decision |
+| `1076` | `DATING_MODERATION_ACTION` | Regular immutable | Active scoped moderator/root | Unified signed moderation/audit action: Dating actions plus 1-of-N post/product/store/profile/account decisions, audited product edits, store-scoped publishing bans, governance role changes and `ceil(N/2)` escrow/dispute quorum approvals |
 | `4` | Existing DM transport | Regular stored | Sender | Dating NIP-44 `dating-envelope` letters (like, match-profile, message, key-rotate, unmatch), routed out of normal Messenger threads |
 
 ### 24.2 Security summary
@@ -1443,19 +1443,78 @@ Messenger kind-4 transport; it adds no account, backend or moderator master key.
   duplicate checks; reporters never disclosed to targets via the report flow; no
   automatic removal. Relay metadata (reporter signature/timestamp, recipients,
   existence) remains observable.
-- Governance/moderation: root-signed kind-30095 active moderator set, re-checked on
-  every protected action and decryption attempt; immediate demotion; immutable signed
-  audit actions; client-side deterministic enforcement (warning count, signed
-  suspension expiry, permanent removal until appeal overturn, expiring/permanent
-  restriction); appeals max 3/decision, different reviewer required when another active
-  moderator exists; upheld/modified/overturned outcomes preserve original decisions.
-  Public action reasons are visible on relays — moderators should not put reporter
-  identity/sensitive report content there.
+- Governance/moderation: one scoped kind-30095 registry shared by Dating and the rest
+  of the platform, re-checked on every protected action, API guard and decryption
+  attempt; immediate demotion/removal/suspension; immutable signed audit actions;
+  client-side deterministic enforcement (warning count, signed suspension expiry,
+  permanent removal until appeal overturn, expiring/permanent restriction); appeals max
+  3/decision, different reviewer required when another active moderator exists;
+  upheld/modified/overturned outcomes preserve original decisions. **Ordinary
+  content/profile/Dating moderation is 1-of-N** (one active moderator with matching
+  scope decides), while **escrow/dispute decisions require `ceil(N/2)` approvals** from
+  currently eligible scoped moderators with conflict/duplicate/pending-approval
+  recalculation. Public action reasons are visible on relays — moderators should not
+  put reporter identity/sensitive report content there.
 
 Full schemas, crypto details, UI/API and threat model: [`docs/DATING.md`](./DATING.md).
 Source modules: `datingProtocol.ts`, `datingCrypto.ts`, `datingZk.ts`, `datingMedia.ts`,
 `datingGovernance.ts`, `datingService.ts`; UI in `DatingView.vue`,
 `DatingProfileEditor.vue`, `DatingModerationPanel.vue`, `DatingReportModal.vue`.
+
+### 24.3 Unified platform moderation & governance
+
+The `#/moderation` route and shared `platformModerationService` extend the same kind
+30095/1076/30094/30097/30098/30099 events to posts, stores, products, profiles and
+escrow/disputes:
+
+- **Scopes:** `posts`, `products`, `stores`, `profiles`, `dating`, `escrow`, `disputes`,
+  `governance`; roots always have all scopes; legacy entries without `scopes` remain
+  `dating` only. Eligibility checks run on every privileged service/API call and in the
+  reducer at signed action time; demotion/removal/suspension takes effect immediately.
+- **Bootstrap:** configured roots sign the first appointment in setup mode; when roots
+  are explicitly empty, a rootless sequence-1 signed `bootstrap:true` self-appointment
+  is valid, concurrent attempts resolve deterministically to one winner, bootstrap
+  closes once active moderators exist, and rootless sequences use per-sequence
+  `d = dating-governance:<sequence>` addressing so the validating chain is retained on
+  relays (clients fail closed if history is missing). Production deployments should
+  configure roots.
+- **1-of-N vs `ceil(N/2)`:** ordinary post/product/store/profile/Dating moderation and
+  store publishing bans finalize with **one** active moderator with the required scope.
+  Escrow/dispute decisions require **`ceil(N/2)`** approvals from currently eligible
+  moderators with `escrow`/`disputes` scope; duplicate approvals count once, conflicted
+  moderators cannot approve, pending approvals are recalculated when eligibility changes,
+  finalized outcomes stay final, and the existing escrow 2-of-3 Bitcoin signing and
+  release/refund safety remain unchanged. The legacy single-arbitrator decision path is
+  allowed only in setup mode with zero appointed moderators and zero quorum approvals.
+- **Store publishing bans:** keyed by `storeAddress:targetPubkey`; permanent or expiring
+  signed `expiresAt` computed at read time; enforced by store save guards and public
+  filtering for APIs/UI; liftable via `store-unban`; audited; user sees reason,
+  expiry/scope ("other stores are unaffected") and appeal instructions.
+- **Reports & evidence:** sealed kind-30094 `platform-report` for post/product/store/
+  profile with categories, description/context and optional encrypted screenshot
+  evidence chunks (kind 30098, 180-day retention); case statuses, assignment, sealed
+  notes, actions/history and audit log; legacy NIP-56 kind-1984 reports remain indexed.
+  Moderators cannot decrypt private Dating match messages/photos/preferences; only
+  explicitly submitted selected messages/evidence and reporter identity stays
+  confidential from the target.
+- **Enforcement & audit:** content reject/remove/restore and product edit overlays hide
+  or correct public listings across stale replay; platform profile removal/suspension
+  hides posts/stores/Dating and blocks publishing without deleting the Nostr identity;
+  restrictions block publishing; every decision, ban/lift, quorum finalization,
+  governance update, bootstrap and local evidence access appears in the audit surface.
+- **API/UI:** `window.NostrPub.moderation` and `window.NostrPub.dating.moderation`
+  expose governance, reports/cases/evidence/notes, moderation, store-ban/restriction
+  checks, quorum and audit; `#/moderation` provides setup, reports, content, store bans,
+  separate quorum panel, governance and audit; platform report modals are wired into
+  social posts/authors, stores, products and profiles; Stores/Disputes/Dating show
+  restriction and governance links.
+- **Limitations:** there is no backend; modified clients/relays can ignore enforcement,
+  timestamps are self-asserted (backdating remains possible for a removed key holder),
+  rootless bootstrap is trust-on-first-use, relays may prune rootless history, later
+  moderators cannot decrypt old reports, removed moderators retain old keys/ciphertext,
+  evidence-access audit is local/service-scoped, and public action reasons/legacy
+  reports are visible on relays. See
+  [`docs/MODERATION_GOVERNANCE.md`](./MODERATION_GOVERNANCE.md) for the full specification.
 
 ---
 
@@ -1467,6 +1526,7 @@ Source modules: `datingProtocol.ts`, `datingCrypto.ts`, `datingZk.ts`, `datingMe
 - Redesign/UI architecture: [`docs/REDESIGN.md`](./REDESIGN.md)
 - Marketplace/donations: [`docs/MARKETPLACE.md`](./MARKETPLACE.md)
 - Dating architecture/privacy/threat model: [`docs/DATING.md`](./DATING.md)
+- Unified platform moderation/governance (1-of-N vs `ceil(N/2)`, scopes, bootstrap, store bans, reports/audit): [`docs/MODERATION_GOVERNANCE.md`](./MODERATION_GOVERNANCE.md)
 - Release protocol: [`docs/RELEASE_PROTOCOL.md`](./RELEASE_PROTOCOL.md)
 - Source modules: `src/lib/audioProtocol.ts`, `audioRoomSession.ts`, `audioPackets.ts`,
   `audioTopology.ts`, `audioMedia.ts`, `audioActivity.ts`, `vad.ts`, `audioService.ts`,

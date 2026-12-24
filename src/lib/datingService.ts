@@ -16,7 +16,9 @@ import { pushNotification } from './notifications'
 import { TIMINGS } from './timings'
 import { describeError } from './ui'
 import { haversineKm } from './geo'
+import { platformModerationService } from './platformModerationService'
 import {
+  ALL_MODERATOR_SCOPES,
   DATING_LIMITS,
   DATING_REPORT_CATEGORY_LABELS,
   DATING_REPORT_STATUS_LABELS,
@@ -76,6 +78,8 @@ import {
   type DatingSealedEnvelope,
   type DatingSettings,
   type DatingVisibility,
+  type ModeratorScope,
+  type ModerationActionCategory,
 } from './datingProtocol'
 import {
   decryptDatingBlob,
@@ -101,12 +105,14 @@ import {
   createDatingModerationState,
   enforcementForPubkey,
   isDatingInteractionBlocked,
-  isModeratorAt,
-  moderationRecipients,
+  isModeratorForScopeAt,
+  moderationRecipientsForScopes,
   pickLatestGovernance,
   registerAppeal,
   registerReport,
   removeModeratorFromGovernance,
+  restoreModeratorInGovernance,
+  suspendModeratorInGovernance,
   validateGovernanceRecord,
   type DatingAppealState,
   type DatingEnforcementDecision,
@@ -144,8 +150,9 @@ function parseRootList(raw: unknown): string[] {
 function loadConfiguredRoots(): string[] {
   try {
     const stored = localStorage.getItem(ROOTS_STORAGE_KEY)
-    if (stored) {
+    if (stored !== null) {
       const parsed = JSON.parse(stored)
+      if (Array.isArray(parsed)) return parseRootList(parsed)
       const list = parseRootList(parsed)
       if (list.length) return list
     }
@@ -241,7 +248,7 @@ export interface DatingModerationActionView {
   createdAt: number
   reason: string
   policy: string
-  category?: DatingReportCategory
+  category?: ModerationActionCategory
   durationHours?: number
   expiresAt?: number
   decision?: string
@@ -365,8 +372,9 @@ export class DatingService {
   readonly settings = computed(() => this.privateState.value.settings)
   readonly isModerator = computed(() => {
     void this.clock.value
+    void this.moderationRevision.value
     const me = this.nostr.pubkey.value
-    return !!me && isModeratorAt(this.governance.value?.payload ?? null, this.trustedRoots.value, me, this.clock.value)
+    return !!me && isModeratorForScopeAt(this.governance.value?.payload ?? null, this.trustedRoots.value, me, 'dating', Date.now())
   })
   readonly reports = computed(() => this.privateState.value.reports)
 
@@ -378,6 +386,7 @@ export class DatingService {
   private stopIdentityWatch: (() => void) | null = null
   private unsubscribeLetters: (() => void) | null = null
   private clockTimer: ReturnType<typeof setInterval> | null = null
+  private rootsListener: ((ev: globalThis.Event) => void) | null = null
   private seenEvents = new Set<string>()
   private profileEventMs = new Map<string, number>()
   private governanceEvents = new Map<string, DatingGovernanceEventRecord>()
@@ -417,6 +426,14 @@ export class DatingService {
     this.clockTimer = setInterval(() => {
       this.clock.value = Date.now()
     }, 1000)
+    if (typeof window !== 'undefined') {
+      this.rootsListener = (ev: globalThis.Event) => {
+        const detail = (ev as CustomEvent).detail
+        const nextRoots = detail !== undefined ? parseRootList(detail) : loadConfiguredRoots()
+        this.applyGovernanceRoots(nextRoots)
+      }
+      window.addEventListener('nw:governance-roots-changed', this.rootsListener)
+    }
     this.stopWatch = watch(
       () => `${this.nostr.hashtag.value}|${this.nostr.relays.value.join(',')}`,
       () => {
@@ -450,6 +467,10 @@ export class DatingService {
     this.stopIdentityWatch = null
     if (this.clockTimer) clearInterval(this.clockTimer)
     this.clockTimer = null
+    if (this.rootsListener && typeof window !== 'undefined') {
+      window.removeEventListener('nw:governance-roots-changed', this.rootsListener)
+      this.rootsListener = null
+    }
   }
 
   private govReset(): void {
@@ -554,19 +575,31 @@ export class DatingService {
   }
 
   configureGovernanceRoots(roots: string[]): string[] {
-    const normalized = parseRootList(roots)
-    if (!normalized.length) throw new Error('Add at least one valid governance root public key')
-    this.trustedRoots.value = normalized
+    const raw = Array.isArray(roots) ? roots : [roots]
+    const normalized = parseRootList(raw)
+    if (raw.length > 0 && !normalized.length) throw new Error('Add at least one valid governance root public key')
+    this.applyGovernanceRoots(normalized)
     try {
       localStorage.setItem(ROOTS_STORAGE_KEY, JSON.stringify(normalized))
     } catch {
       /* ignore */
     }
+    if (typeof window !== 'undefined') {
+      try {
+        window.dispatchEvent(new CustomEvent('nw:governance-roots-changed', { detail: normalized }))
+      } catch {
+        /* ignore */
+      }
+    }
+    return normalized
+  }
+
+  private applyGovernanceRoots(normalized: string[]): void {
+    this.trustedRoots.value = normalized
     const latest = pickLatestGovernance([...this.governanceEvents.values()], normalized)
     this.governance.value = latest
     this.rebuildModerationState()
     void this.refreshModerationData().catch(() => undefined)
-    return normalized
   }
 
   configureAgeIssuers(issuers: string[]): string[] {
@@ -693,18 +726,25 @@ export class DatingService {
       eventCreatedAtSec: record.createdAtSec,
       payload: record.payload,
     }
-    const validation = validateGovernanceRecord(candidate, this.trustedRoots.value)
-    if (!validation.valid) {
-      this.nostr.log('warn', 'dating', `Ignored governance event: ${validation.error}`)
-      return
-    }
+    // Keep valid/invalid candidates indexed and let the deterministic chain picker validate
+    // them together: rootless governance sequences can arrive out of relay order.
     this.governanceEvents.set(candidate.eventId, candidate)
     const latest = pickLatestGovernance([...this.governanceEvents.values()], this.trustedRoots.value)
-    if (latest) {
-      this.governance.value = latest
-      this.rebuildModerationState()
-      await this.refreshModerationData().catch(() => undefined)
+    if (!latest) {
+      const prior = pickLatestGovernance(
+        [...this.governanceEvents.values()].filter((r) => r.eventId !== candidate.eventId),
+        this.trustedRoots.value,
+      )?.payload ?? null
+      const validation = validateGovernanceRecord(candidate, this.trustedRoots.value, prior)
+      if (!validation.valid) {
+        this.nostr.log('warn', 'dating', `Ignored governance event: ${validation.error}`)
+      }
+      return
     }
+    if (latest.eventId === this.governance.value?.eventId) return
+    this.governance.value = latest
+    this.rebuildModerationState()
+    await this.refreshModerationData().catch(() => undefined)
   }
 
   private async indexModerationActionEvent(event: Event): Promise<void> {
@@ -782,7 +822,7 @@ export class DatingService {
 
   private async openSealedEnvelope(envelope: DatingSealedEnvelope): Promise<{ keyB64: string; payload: unknown }> {
     const me = this.nostr.pubkey.value.toLowerCase()
-    if (!isModeratorAt(this.governance.value?.payload ?? null, this.trustedRoots.value, me, Date.now())) {
+    if (!isModeratorForScopeAt(this.governance.value?.payload ?? null, this.trustedRoots.value, me, 'dating', Date.now())) {
       throw new Error('Only active Dating moderators can decrypt moderation envelopes')
     }
     const recipient = envelope.recipients.find((r) => r.pubkey === me)
@@ -824,7 +864,7 @@ export class DatingService {
   async refreshModerationData(): Promise<void> {
     const me = this.nostr.pubkey.value.toLowerCase()
     if (!me) return
-    if (!isModeratorAt(this.governance.value?.payload ?? null, this.trustedRoots.value, me, Date.now())) {
+    if (!isModeratorForScopeAt(this.governance.value?.payload ?? null, this.trustedRoots.value, me, 'dating', Date.now())) {
       this.reportPayloadCache.clear()
       this.appealPayloadCache.clear()
       this.notePayloadCache.clear()
@@ -944,6 +984,7 @@ export class DatingService {
     const profileId = profile?.profileId ?? this.currentState().profileId
     const now = Date.now()
     if (profile && profile.visibility === 'discoverable') {
+      this.assertPlatformPublishingAllowed(me)
       const card = buildDiscoverableCard(profile, me, 'discoverable')
       const evidence = validateAgeEvidence(card.ageProof, card.ageCredential, {
         subjectPubkey: me,
@@ -990,6 +1031,17 @@ export class DatingService {
     }
   }
 
+  private isPlatformProfileHidden(pubkey: string, now = Date.now()): boolean {
+    return platformModerationService.isProfileContentHidden(pubkey, now)
+  }
+
+  private assertPlatformPublishingAllowed(pubkey: string, now = Date.now()): void {
+    const e = platformModerationService.profileEnforcement(pubkey, now)
+    if (e.removed || e.suspended || e.restricted) {
+      throw new Error(`${e.blockingReason}. Dating publishing is currently disabled; appeal to active moderators from the Moderation page.`)
+    }
+  }
+
   private assertCanParticipate(): void {
     const me = this.nostr.pubkey.value.toLowerCase()
     if (!me) throw new Error('No Nostr identity available')
@@ -998,6 +1050,7 @@ export class DatingService {
       const suffix = enforcement.removed || enforcement.suspended ? ' — you can appeal from Settings' : ''
       throw new Error(`${enforcement.blockingReason}${suffix}`)
     }
+    this.assertPlatformPublishingAllowed(me)
   }
 
   private async publishMatchesProfileToPeer(peerPubkey: string): Promise<void> {
@@ -1468,8 +1521,10 @@ export class DatingService {
       if (!me || card.pubkey === me) continue
       if (blocked.has(card.pubkey) || passed.has(card.pubkey)) continue
       if (!this.validatedCard(card)) continue
-      const enforcement = enforcementForPubkey(this.moderationState.value, card.pubkey, Date.now())
+      const nowTs = Date.now()
+      const enforcement = enforcementForPubkey(this.moderationState.value, card.pubkey, nowTs)
       if (isDatingInteractionBlocked(enforcement)) continue
+      if (this.isPlatformProfileHidden(card.pubkey, nowTs)) continue
       if (!candidateMatchesPreferences(card, { profile: state.profile, preferences: prefs }, opts.query ?? '')) continue
       const compatibility = computeDatingCompatibility({ profile: state.profile, preferences: prefs }, card)
       const distanceKm =
@@ -1493,7 +1548,9 @@ export class DatingService {
   }
 
   getCard(pubkey: string): DatingDiscoverableCard | null {
-    return this.cards.value[pubkey.toLowerCase()] ?? null
+    const pk = pubkey.toLowerCase()
+    if (this.isPlatformProfileHidden(pk)) return null
+    return this.cards.value[pk] ?? null
   }
 
   getTombstone(pubkey: string): DatingCardTombstone | null {
@@ -1509,6 +1566,7 @@ export class DatingService {
     )
     const latest = events.sort((a, b) => b.created_at - a.created_at || b.id.localeCompare(a.id))[0]
     if (latest && verifySignedEvent(latest)) await this.indexProfileEvent(latest)
+    if (this.isPlatformProfileHidden(pk)) return null
     return this.cards.value[pk] ?? null
   }
 
@@ -1553,6 +1611,7 @@ export class DatingService {
       if (like.dismissed) return false
       if (state.blocked.includes(like.fromPubkey) || state.passed.includes(like.fromPubkey)) return false
       if (state.matches.some((m) => m.peerPubkey === like.fromPubkey)) return false
+      if (this.isPlatformProfileHidden(like.fromPubkey, nowTs)) return false
       return !isDatingInteractionBlocked(enforcementForPubkey(this.moderationState.value, like.fromPubkey, nowTs))
     })
   }
@@ -1566,7 +1625,9 @@ export class DatingService {
     const state = this.currentState()
     if (state.blocked.includes(pubkey)) throw new Error('Unblock this participant before liking their profile')
     const enforcement = enforcementForPubkey(this.moderationState.value, pubkey, Date.now())
-    if (isDatingInteractionBlocked(enforcement)) throw new Error('This Dating profile is no longer available')
+    if (isDatingInteractionBlocked(enforcement) || this.isPlatformProfileHidden(pubkey)) {
+      throw new Error('This Dating profile is no longer available')
+    }
     const existingMatch = state.matches.find((m) => m.peerPubkey === pubkey)
     if (existingMatch) {
       return { matched: existingMatch.status === 'active', match: existingMatch }
@@ -1785,9 +1846,13 @@ export class DatingService {
     if (!match) throw new Error('This match is no longer active')
     if (this.currentState().blocked.includes(match.peerPubkey)) throw new Error('This participant is blocked')
     const peerEnforcement = enforcementForPubkey(this.moderationState.value, match.peerPubkey, Date.now())
-    if (isDatingInteractionBlocked(peerEnforcement)) throw new Error('This participant is currently unavailable due to moderation')
+    if (isDatingInteractionBlocked(peerEnforcement) || this.isPlatformProfileHidden(match.peerPubkey)) {
+      throw new Error('This participant is currently unavailable due to moderation')
+    }
     const myEnforcement = enforcementForPubkey(this.moderationState.value, me, Date.now())
-    if (isDatingInteractionBlocked(myEnforcement)) throw new Error('Dating interaction is restricted for your profile')
+    if (isDatingInteractionBlocked(myEnforcement) || this.isPlatformProfileHidden(me)) {
+      throw new Error('Dating interaction is restricted for your profile')
+    }
     const messageId = newDatingId('dmsg')
     const createdAt = Date.now()
     const payload = normalizeDatingMessagePayload({
@@ -1862,7 +1927,14 @@ export class DatingService {
         if (previous && previous.likeId === letter.likeId) return
         const myEnforcement = enforcementForPubkey(this.moderationState.value, me, Date.now())
         const peerEnforcement = enforcementForPubkey(this.moderationState.value, peer, Date.now())
-        if (isDatingInteractionBlocked(myEnforcement) || isDatingInteractionBlocked(peerEnforcement)) return
+        if (
+          isDatingInteractionBlocked(myEnforcement) ||
+          isDatingInteractionBlocked(peerEnforcement) ||
+          this.isPlatformProfileHidden(me, Date.now()) ||
+          this.isPlatformProfileHidden(peer, Date.now())
+        ) {
+          return
+        }
         const record: DatingIncomingLike = {
           likeId: letter.likeId,
           fromPubkey: peer,
@@ -1884,7 +1956,9 @@ export class DatingService {
         if (letter.matchId !== expectedMatch) return
         if (
           isDatingInteractionBlocked(enforcementForPubkey(this.moderationState.value, me, Date.now())) ||
-          isDatingInteractionBlocked(enforcementForPubkey(this.moderationState.value, peer, Date.now()))
+          isDatingInteractionBlocked(enforcementForPubkey(this.moderationState.value, peer, Date.now())) ||
+          this.isPlatformProfileHidden(me, Date.now()) ||
+          this.isPlatformProfileHidden(peer, Date.now())
         ) {
           return
         }
@@ -1911,7 +1985,14 @@ export class DatingService {
         if (this.currentState().blocked.includes(peer)) return
         const peerEnforcement = enforcementForPubkey(this.moderationState.value, peer, Date.now())
         const myEnforcement = enforcementForPubkey(this.moderationState.value, me, Date.now())
-        if (isDatingInteractionBlocked(peerEnforcement) || isDatingInteractionBlocked(myEnforcement)) return
+        if (
+          isDatingInteractionBlocked(peerEnforcement) ||
+          isDatingInteractionBlocked(myEnforcement) ||
+          this.isPlatformProfileHidden(me, Date.now()) ||
+          this.isPlatformProfileHidden(peer, Date.now())
+        ) {
+          return
+        }
         if (letter.keyEpoch < 1 || letter.keyEpoch > 1000) return
         if (this.messageMap.has(letter.messageId)) return
         const conversationKey = this.nostr.nip44ConversationKey(peer)
@@ -2160,7 +2241,7 @@ export class DatingService {
       createdAt: now,
       evidenceRetentionUntil: retentionUntil,
     })
-    const recipients = moderationRecipients(this.governance.value?.payload ?? null, this.trustedRoots.value)
+    const recipients = moderationRecipientsForScopes(this.governance.value?.payload ?? null, this.trustedRoots.value, ['dating'], now)
     const envelope = await this.sealEnvelope('report', reportId, me, payload, recipients, now)
     const template = buildDatingSealedTemplate({ kind: 'report', envelope }, { hashtag: this.hashtag, createdAt: Math.max(nowSec(), 1) })
     const event = this.nostr.sign(template)
@@ -2208,7 +2289,7 @@ export class DatingService {
       files,
       createdAt: now,
     })
-    const recipients = moderationRecipients(this.governance.value?.payload ?? null, this.trustedRoots.value)
+    const recipients = moderationRecipientsForScopes(this.governance.value?.payload ?? null, this.trustedRoots.value, ['dating'], now)
     const envelope = await this.sealEnvelope('appeal', appealId, me, payload, recipients, now)
     const template = buildDatingSealedTemplate({ kind: 'appeal', envelope }, { hashtag: this.hashtag })
     const event = this.nostr.sign(template)
@@ -2233,7 +2314,7 @@ export class DatingService {
   private assertModerator(): string {
     const me = this.nostr.pubkey.value.toLowerCase()
     if (!me) throw new Error('No Nostr identity available')
-    if (!isModeratorAt(this.governance.value?.payload ?? null, this.trustedRoots.value, me, Date.now())) {
+    if (!isModeratorForScopeAt(this.governance.value?.payload ?? null, this.trustedRoots.value, me, 'dating', Date.now())) {
       throw new Error('Only active Dating moderators can perform this action')
     }
     return me
@@ -2241,11 +2322,11 @@ export class DatingService {
 
   isModeratorNow(pubkey = this.nostr.pubkey.value): boolean {
     if (!pubkey) return false
-    return isModeratorAt(this.governance.value?.payload ?? null, this.trustedRoots.value, pubkey, Date.now())
+    return isModeratorForScopeAt(this.governance.value?.payload ?? null, this.trustedRoots.value, pubkey, 'dating', Date.now())
   }
 
   activeModerators(): string[] {
-    return moderationRecipients(this.governance.value?.payload ?? null, this.trustedRoots.value)
+    return moderationRecipientsForScopes(this.governance.value?.payload ?? null, this.trustedRoots.value, ['dating'], Date.now())
   }
 
   async publishGovernanceModerators(moderatorsInput: string[]): Promise<DatingGovernancePayload> {
@@ -2266,9 +2347,12 @@ export class DatingService {
         if (found.removedAt !== null) {
           found.addedAt = now
           found.removedAt = null
+          delete found.suspendedAt
+          delete found.suspendedUntil
         }
+        if (found.scopes === undefined) found.scopes = [...ALL_MODERATOR_SCOPES]
       } else if (!existing.has(pk)) {
-        entries.push({ pubkey: pk, addedAt: now, removedAt: null })
+        entries.push({ pubkey: pk, addedAt: now, removedAt: null, scopes: [...ALL_MODERATOR_SCOPES] })
       }
     }
     const payload: DatingGovernancePayload = {
@@ -2278,7 +2362,11 @@ export class DatingService {
       updatedAt: now,
       sequence: (current?.sequence ?? 0) + 1,
     }
-    const template = buildDatingGovernanceTemplate(payload, { hashtag: this.hashtag, createdAt: Math.max(nowSec(), 1) })
+    let maxStoredSec = 0
+    for (const rec of this.governanceEvents.values()) {
+      if (rec.signerPubkey === me) maxStoredSec = Math.max(maxStoredSec, rec.eventCreatedAtSec)
+    }
+    const template = buildDatingGovernanceTemplate(payload, { hashtag: this.hashtag, createdAt: Math.max(nowSec(), maxStoredSec + 1, 1) })
     const event = this.nostr.sign(template)
     this.seenEvents.add(event.id)
     const { ok } = await this.nostr.publishSigned(event, `dating governance seq ${payload.sequence}`)
@@ -2296,12 +2384,15 @@ export class DatingService {
     return payload
   }
 
-  async addModerator(pubkeyInput: string): Promise<DatingGovernancePayload> {
+  async addModerator(pubkeyInput: string, scopes?: ModeratorScope[]): Promise<DatingGovernancePayload> {
     const me = this.nostr.pubkey.value.toLowerCase()
     if (!this.trustedRoots.value.includes(me)) throw new Error('Only a configured governance root can add moderators')
     const pk = requirePubkey(pubkeyInput, 'moderator public key')
-    const next = addModeratorToGovernance(this.governance.value?.payload ?? null, this.trustedRoots.value, pk, Date.now())
-    return await this.publishGovernanceModerators(next.moderators.filter((e) => e.removedAt === null).map((e) => e.pubkey))
+    const current = this.governance.value?.payload ?? null
+    addModeratorToGovernance(current, this.trustedRoots.value, pk, Date.now(), scopes ? { scopes } : {})
+    const nextActive = new Set((current?.moderators ?? []).filter((e) => e.removedAt === null).map((e) => e.pubkey))
+    nextActive.add(pk)
+    return await this.publishGovernanceModerators([...nextActive])
   }
 
   async removeModerator(pubkeyInput: string): Promise<DatingGovernancePayload> {
@@ -2312,6 +2403,30 @@ export class DatingService {
     removeModeratorFromGovernance(current, this.trustedRoots.value, pk, Date.now())
     const nextActive = (current?.moderators ?? []).filter((e) => e.pubkey !== pk && e.removedAt === null).map((e) => e.pubkey)
     return await this.publishGovernanceModerators(nextActive)
+  }
+
+  async suspendModerator(pubkeyInput: string, durationHours: number, reason = ''): Promise<DatingGovernancePayload> {
+    const me = this.nostr.pubkey.value.toLowerCase()
+    if (!this.trustedRoots.value.includes(me)) throw new Error('Only a configured governance root can suspend moderators')
+    const pk = requirePubkey(pubkeyInput, 'moderator public key')
+    const now = Date.now()
+    const next = suspendModeratorInGovernance(
+      this.governance.value?.payload ?? null,
+      this.trustedRoots.value,
+      pk,
+      now + Math.max(1, Math.floor(durationHours)) * 3_600_000,
+      now,
+      reason,
+    )
+    return await this.publishGovernanceModerators(next.moderators.filter((e) => e.removedAt === null).map((e) => e.pubkey))
+  }
+
+  async restoreModerator(pubkeyInput: string, reason = ''): Promise<DatingGovernancePayload> {
+    const me = this.nostr.pubkey.value.toLowerCase()
+    if (!this.trustedRoots.value.includes(me)) throw new Error('Only a configured governance root can restore moderators')
+    const pk = requirePubkey(pubkeyInput, 'moderator public key')
+    const next = restoreModeratorInGovernance(this.governance.value?.payload ?? null, this.trustedRoots.value, pk, Date.now(), reason)
+    return await this.publishGovernanceModerators(next.moderators.filter((e) => e.removedAt === null).map((e) => e.pubkey))
   }
 
   async moderationCases(filter: {
@@ -2469,7 +2584,7 @@ export class DatingService {
       text: clean,
       createdAt: now,
     })
-    const recipients = moderationRecipients(this.governance.value?.payload ?? null, this.trustedRoots.value)
+    const recipients = moderationRecipientsForScopes(this.governance.value?.payload ?? null, this.trustedRoots.value, ['dating'], now)
     const envelope = await this.sealEnvelope('note', noteId, me, payload, recipients, now)
     const template = buildDatingSealedTemplate({ kind: 'note', envelope }, { hashtag: this.hashtag })
     const event = this.nostr.sign(template)

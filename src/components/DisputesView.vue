@@ -25,6 +25,7 @@ import { formatMinor } from '../lib/fx'
 import { nostr } from '../lib/nostr'
 import { shortNpub } from '../lib/protocol'
 import { describeError, toast } from '../lib/ui'
+import { platformModerationService } from '../lib/platformModerationService'
 
 const me = computed(() => nostr.pubkey.value)
 const disputes = computed(() => disputeService.records.value)
@@ -65,6 +66,37 @@ const attachments = ref<EvidenceAttachmentInput[]>([])
 const fileError = ref('')
 
 const decisionReason = ref('')
+const quorumReason = ref('')
+const selectedQuorum = computed(() => {
+  void platformModerationService.clock.value
+  void platformModerationService.moderationRevision.value
+  const record = selectedDispute.value
+  if (!record) return null
+  return platformModerationService.disputeQuorum('dispute', record.orderId)
+})
+const canApproveQuorum = computed(() => {
+  return !!me.value && platformModerationService.canModerateTarget('dispute', me.value)
+})
+
+async function approveQuorumDecision(decision: 'release' | 'refund'): Promise<void> {
+  const record = selectedDispute.value
+  if (!record) return
+  await run(
+    `quorum-${decision}`,
+    async () => {
+      const contract = selectedEscrow.value?.contract
+      const conflictPubkeys = contract
+        ? [record.buyerPubkey, record.sellerPubkey, ...(contract.arbitratorPubkey ? [contract.arbitratorPubkey] : [])]
+        : [record.buyerPubkey, record.sellerPubkey, record.arbitratorPubkey]
+      await platformModerationService.approveDisputeDecision(record.orderId, decision, quorumReason.value.trim() || 'Moderator quorum approval', {
+        targetType: 'dispute',
+        conflictPubkeys,
+      })
+      quorumReason.value = ''
+    },
+    'Moderator quorum approval recorded',
+  )
+}
 const reviewRating = ref(5)
 const reviewComment = ref('')
 
@@ -425,6 +457,41 @@ onMounted(() => {
             </button>
           </div>
 
+          <div v-if="selectedQuorum" class="dd-section quorum-gov-panel" data-testid="dispute-quorum-panel">
+            <h3><Scale :size="15" /> Moderator governance quorum — ceil(N/2)</h3>
+            <p class="muted small">
+              Escrow and dispute decisions require <strong>ceil(N/2)</strong> approvals from currently eligible active
+              moderators with the disputes scope (separate from 1-of-N ordinary content moderation). N =
+              {{ selectedQuorum.eligibleModerators.length }} currently eligible; required =
+              {{ selectedQuorum.requiredApprovals }}. Demoted/suspended moderators are excluded and duplicate approvals
+              count once. The selected arbitrator still publishes the matching escrow action after the quorum finalizes;
+              2-of-3 Bitcoin release/refund signing is unchanged.
+            </p>
+            <div class="quorum-summary-line">
+              <span class="badge" :class="selectedQuorum.finalized ? 'badge-green' : 'badge-amber'">
+                {{ selectedQuorum.finalized ? `Quorum finalized: ${selectedQuorum.finalizedDecision}` : `Pending — ${selectedQuorum.counts.release} release / ${selectedQuorum.counts.refund} refund of ${selectedQuorum.requiredApprovals} required` }}
+              </span>
+              <span class="small muted">Eligible: {{ selectedQuorum.eligibleModerators.map((p) => shortNpub(p, 10, 4)).join(', ') || '—' }}</span>
+            </div>
+            <div v-if="selectedQuorum.approvals.length" class="quorum-approvals-list">
+              <div v-for="a in selectedQuorum.approvals" :key="a.eventId" class="quorum-approval-line">
+                <span class="badge badge-violet">{{ a.decision }}</span>
+                <span class="small">{{ shortNpub(a.actorPubkey, 12, 4) }} · {{ a.reason }}</span>
+              </div>
+            </div>
+            <template v-if="canApproveQuorum && !selectedQuorum.finalized && selectedDispute.status !== 'resolved'">
+              <textarea v-model="quorumReason" class="textarea" rows="2" maxlength="1000" placeholder="Reason for your quorum approval (audited)"></textarea>
+              <div class="decision-actions">
+                <button type="button" class="btn btn-soft btn-sm" :disabled="busy === 'quorum-release'" data-testid="dispute-quorum-release-btn" @click="approveQuorumDecision('release')">
+                  Approve release quorum
+                </button>
+                <button type="button" class="btn btn-outline btn-sm" :disabled="busy === 'quorum-refund'" data-testid="dispute-quorum-refund-btn" @click="approveQuorumDecision('refund')">
+                  Approve refund quorum
+                </button>
+              </div>
+            </template>
+          </div>
+
           <div v-if="isArbitratorFor(selectedDispute)" class="dd-section arbitrator-controls" data-testid="arbitrator-controls">
             <h3><Scale :size="15" /> Arbitrator decision</h3>
             <p class="muted small">
@@ -635,4 +702,8 @@ onMounted(() => {
   .disputes-layout { grid-template-columns: 1fr; }
   .dd-grid, .directory-list, .form-grid { grid-template-columns: 1fr; }
 }
+.quorum-gov-panel { display: flex; flex-direction: column; gap: 8px; }
+.quorum-summary-line { display: flex; flex-direction: column; gap: 4px; }
+.quorum-approvals-list { display: flex; flex-direction: column; gap: 5px; }
+.quorum-approval-line { display: flex; gap: 7px; align-items: center; flex-wrap: wrap; padding: 6px 8px; border-radius: 8px; border: 1px solid var(--border); background: rgba(255,255,255,0.02); }
 </style>

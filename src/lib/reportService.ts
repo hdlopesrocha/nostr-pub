@@ -23,6 +23,8 @@ import {
 } from './reportProtocol'
 import type { StoreProduct } from './storeProtocol'
 import type { StoreSummary } from './storeService'
+import { platformModerationService } from './platformModerationService'
+import { platformProductTargetId } from './platformModerationProtocol'
 import { TIMINGS } from './timings'
 import { describeError } from './ui'
 
@@ -172,6 +174,11 @@ export class ReportService {
   }
 
   isStoreHidden(store: StoreSummary): boolean {
+    if (platformModerationService.isContentHidden('store', store.address)) return true
+    if (platformModerationService.isProfileContentHidden(store.pubkey)) return true
+    // Store publishing ban hides a restricted store from other users; the owner still sees the
+    // store with an explicit restriction explanation banner instead of a silent disappearance.
+    if (platformModerationService.storeBanFor(store.address, store.pubkey) && !store.isMine) return true
     const reports = this.reportsForStore(store.address)
     if (!reports.length) return false
     return this.hideRule(reports, this.isStoreStale(store))
@@ -179,6 +186,7 @@ export class ReportService {
 
   isProductHidden(store: StoreSummary, productId: string): boolean {
     if (this.isStoreHidden(store)) return true
+    if (platformModerationService.isContentHidden('product', platformProductTargetId(store.address, productId))) return true
     const reports = this.reportsForProduct(store.address, productId)
     if (!reports.length) return false
     return this.hideRule(reports, this.isStoreStale(store))

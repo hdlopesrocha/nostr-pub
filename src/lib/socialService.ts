@@ -7,6 +7,7 @@ import type { Event } from 'nostr-tools'
 import { nostr as defaultNostr, type NostrService } from './nostr'
 import { KINDS, hasHashtag, normalizeHashtag, verifySignedEvent } from './protocol'
 import { describeError } from './ui'
+import { platformModerationService } from './platformModerationService'
 import {
   SOCIAL_MARKERS,
   buildDiscussionAnnouncementTemplate,
@@ -68,6 +69,7 @@ export class SocialService {
   private seenEvents = new Set<string>()
   private unsub: (() => void) | null = null
   private stopWatch: (() => void) | null = null
+  private stopModerationWatch: (() => void) | null = null
   private started = false
   private hashtag = ''
 
@@ -87,6 +89,10 @@ export class SocialService {
         this.resubscribe()
       },
     )
+    this.stopModerationWatch = watch(
+      () => platformModerationService.moderationRevision.value,
+      () => this.publishPosts(),
+    )
   }
 
   stop(): void {
@@ -95,6 +101,8 @@ export class SocialService {
     this.unsub?.()
     this.unsub = null
     this.stopWatch?.()
+    this.stopModerationWatch?.()
+    this.stopModerationWatch = null
   }
 
   refresh(): void {
@@ -183,9 +191,13 @@ export class SocialService {
   }
 
   private publishPosts(): void {
-    this.posts.value = [...this.postMap.values()].sort(
-      (a, b) => b.payload.createdAt - a.payload.createdAt || a.eventId.localeCompare(b.eventId),
-    )
+    this.posts.value = [...this.postMap.values()]
+      .filter((post) => {
+        if (platformModerationService.isContentHidden('post', post.eventId)) return false
+        if (platformModerationService.isProfileContentHidden(post.payload.authorPubkey)) return false
+        return true
+      })
+      .sort((a, b) => b.payload.createdAt - a.payload.createdAt || a.eventId.localeCompare(b.eventId))
   }
 
   private publishAnnouncements(): void {
@@ -197,6 +209,13 @@ export class SocialService {
 
   getPost(eventId: string): SocialPostRecord | undefined {
     return this.postMap.get(eventId)
+  }
+
+  /** All indexed posts including moderated-hidden ones (used only by the moderator dashboard). */
+  allPosts(): SocialPostRecord[] {
+    return [...this.postMap.values()].sort(
+      (a, b) => b.payload.createdAt - a.payload.createdAt || a.eventId.localeCompare(b.eventId),
+    )
   }
 
   rootIdFor(record: SocialPostRecord): string {
@@ -333,6 +352,7 @@ export class SocialService {
   async publishPost(input: PublishPostInput): Promise<SocialPostRecord> {
     const me = this.nostr.pubkey.value
     if (!me) throw new Error('No Nostr identity available')
+    platformModerationService.assertCanPublishContent(me, 'post')
     const images = (input.images ?? []).slice(0, 6)
     const media: SocialMediaRef[] = []
     for (const image of images) {
@@ -368,6 +388,7 @@ export class SocialService {
   async publishReply(parent: SocialPostRecord, input: { body: string; images?: SocialMediaUploadInput[]; music?: SocialMediaUploadInput; musicTitle?: string; musicArtist?: string }): Promise<SocialPostRecord> {
     const me = this.nostr.pubkey.value
     if (!me) throw new Error('No Nostr identity available')
+    platformModerationService.assertCanPublishContent(me, 'post')
     const media: SocialMediaRef[] = []
     for (const image of (input.images ?? []).slice(0, 6)) media.push(await this.uploadMedia({ ...image, type: 'image' }))
     let music: { title: string; artist?: string; mediaId: string } | undefined

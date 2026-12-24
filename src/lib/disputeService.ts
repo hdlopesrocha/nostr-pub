@@ -29,6 +29,7 @@ import {
 } from './disputeProtocol'
 import { buildDmTemplate, dmPeerForEvent, normalizePubkeyInput } from './messengerProtocol'
 import type { OrderRecordV2 } from './orderProtocol'
+import { platformModerationService } from './platformModerationService'
 
 export function disputeStorageKey(pubkey: string): string {
   return `nw.v1.disputes.v2.${pubkey || 'guest'}`
@@ -496,6 +497,7 @@ export class DisputeService {
     if (!record) throw new Error('No dispute found for this order')
     const me = this.nostr.pubkey.value
     if (me !== record.arbitratorPubkey) throw new Error('Only the selected arbitrator can decide this dispute')
+    platformModerationService.assertDisputeDecisionAllowed(orderId, decision, 'dispute')
     await escrowService.decideArbitration(orderId, decision, reason.slice(0, 300))
     record.status = 'resolved'
     record.decision = decision

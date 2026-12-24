@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
-import { Antenna, Beer, Bell, BookOpen, Code, Download, Heart, House, MessagesSquare, Newspaper, Package, Radio, Scale, Settings, ShoppingCart, Store } from '@lucide/vue'
+import { Antenna, Beer, Bell, BookOpen, Code, Download, Heart, House, MessagesSquare, Newspaper, Package, Radio, Scale, Settings, ShieldCheck, ShoppingCart, Store } from '@lucide/vue'
 import ApiDocsView from './components/ApiDocsView.vue'
 import DevelopersView from './components/DevelopersView.vue'
 import DatingView from './components/DatingView.vue'
@@ -15,6 +15,7 @@ import HomeView from './components/HomeView.vue'
 import HostRoomView from './components/HostRoomView.vue'
 import JoinModal from './components/JoinModal.vue'
 import MessengerView from './components/MessengerView.vue'
+import ModerationView from './components/ModerationView.vue'
 import NotificationsModal from './components/NotificationsModal.vue'
 import OffersView from './components/OffersView.vue'
 import OrdersView from './components/OrdersView.vue'
@@ -40,12 +41,13 @@ import type { OfferSummary, RoomGroup } from './lib/types'
 
 app.init()
 
-type Route = 'home' | 'p2p' | 'stores' | 'products' | 'messenger' | 'cart' | 'checkout' | 'orders' | 'disputes' | 'social' | 'dating' | 'api' | 'developers' | 'donate'
+type Route = 'home' | 'p2p' | 'stores' | 'products' | 'messenger' | 'cart' | 'checkout' | 'orders' | 'disputes' | 'social' | 'dating' | 'moderation' | 'api' | 'developers' | 'donate'
 
 function routeFromHash(): Route {
   const hash = location.hash
   if (hash.startsWith('#/donate')) return 'donate'
   if (hash.startsWith('#/dating')) return 'dating'
+  if (hash.startsWith('#/moderation')) return 'moderation'
   if (hash.startsWith('#/developers')) return 'developers'
   if (hash.startsWith('#/api')) return 'api'
   if (hash.startsWith('#/social')) return 'social'
@@ -194,6 +196,9 @@ function openJoin(room: RoomGroup): void {
           <a class="nav-tab" :class="{ active: route === 'disputes' }" href="#/disputes">
             <Scale :size="15" /> Disputes
           </a>
+          <a class="nav-tab" :class="{ active: route === 'moderation' }" href="#/moderation" data-testid="nav-moderation">
+            <ShieldCheck :size="15" /> Moderation
+          </a>
           <a class="nav-tab" :class="{ active: route === 'developers' }" href="#/developers" data-testid="nav-developers">
             <Code :size="15" /> Developers
           </a>
@@ -247,6 +252,7 @@ function openJoin(room: RoomGroup): void {
       <CallView v-if="call" :call="call" />
       <DonationView v-else-if="route === 'donate'" />
       <DatingView v-else-if="route === 'dating'" />
+      <ModerationView v-else-if="route === 'moderation'" />
       <DevelopersView v-else-if="route === 'developers'" />
       <ApiDocsView v-else-if="route === 'api'" />
       <StoresView v-else-if="route === 'stores'" />
@@ -284,6 +290,7 @@ function openJoin(room: RoomGroup): void {
           <a href="#/p2p">P2P</a>
           <a href="#/social">Social</a>
           <a href="#/dating">Dating</a>
+          <a href="#/moderation">Moderation</a>
           <a href="#/stores">Stores</a>
           <a href="#/products">Products</a>
           <a href="#/messenger">Messenger</a>

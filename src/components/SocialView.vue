@@ -6,6 +6,7 @@ import {
   CircleCheck,
   CircleX,
   Copy,
+  Flag,
   Heart,
   Image as ImageIcon,
   LoaderCircle,
@@ -23,6 +24,7 @@ import {
 import AudioConversationPanel from './AudioConversationPanel.vue'
 import ProfileAvatar from './ProfileAvatar.vue'
 import SocialMediaAttachment from './SocialMediaAttachment.vue'
+import PlatformReportModal from './PlatformReportModal.vue'
 import { app } from '../lib/app'
 import { audioService } from '../lib/audioService'
 import { donationService, type DonationRecord } from '../lib/donationService'
@@ -66,6 +68,31 @@ const radioBusy = ref(false)
 const activeRadio = ref<SocialRadioInfo | null>(null)
 const joiningRoomKey = ref('')
 const expandedAudioPostId = ref('')
+const platformReportTarget = ref<{
+  targetType: 'post' | 'profile'
+  targetId: string
+  targetPubkey?: string
+  targetLabel: string
+} | null>(null)
+
+function openPlatformReport(post: SocialPostRecord): void {
+  platformReportTarget.value = {
+    targetType: 'post',
+    targetId: post.eventId,
+    targetPubkey: post.payload.authorPubkey,
+    targetLabel: post.payload.title || post.payload.body.slice(0, 60) || 'post',
+  }
+}
+
+function openPlatformProfileReport(post: SocialPostRecord): void {
+  const pk = post.payload.authorPubkey
+  platformReportTarget.value = {
+    targetType: 'profile',
+    targetId: pk,
+    targetPubkey: pk,
+    targetLabel: `profile ${displayName(pk)}`,
+  }
+}
 
 const donationFormPostId = ref('')
 const donationAmount = ref('1000')
@@ -747,6 +774,24 @@ onMounted(() => {
                 >
                   <Bitcoin :size="13" /> {{ donationOnlyFilter[post.eventId] ? 'Show all discussion' : 'Donations only' }}
                 </button>
+                <button
+                  v-if="post.payload.authorPubkey !== me"
+                  type="button"
+                  class="btn btn-ghost btn-sm"
+                  data-testid="social-report-post-btn"
+                  @click="openPlatformReport(post)"
+                >
+                  <Flag :size="13" /> Report post
+                </button>
+                <button
+                  v-if="post.payload.authorPubkey !== me"
+                  type="button"
+                  class="btn btn-ghost btn-sm"
+                  data-testid="social-report-profile-btn"
+                  @click="openPlatformProfileReport(post)"
+                >
+                  <Flag :size="13" /> Report author
+                </button>
               </div>
 
               <!-- Integrated audio conversation -->
@@ -959,6 +1004,16 @@ onMounted(() => {
         </aside>
       </div>
     </section>
+
+    <PlatformReportModal
+      v-if="platformReportTarget"
+      :target-type="platformReportTarget.targetType"
+      :target-id="platformReportTarget.targetId"
+      :target-pubkey="platformReportTarget.targetPubkey"
+      :target-label="platformReportTarget.targetLabel"
+      @close="platformReportTarget = null"
+      @submitted="platformReportTarget = null"
+    />
   </div>
 </template>
 

@@ -67,6 +67,7 @@ import {
   type EscrowState,
 } from './escrowProtocol'
 import { productCategoryIds } from './storeProtocol'
+import { platformModerationService } from './platformModerationService'
 
 export interface EscrowActionRecord extends EscrowActionRecordLike {
   event: Event
@@ -1157,6 +1158,7 @@ export class EscrowService {
     if (!record.state.disputed) throw new Error('No dispute is open for this escrow')
     if (record.state.arbitrationDecision) throw new Error('Arbitrator decision already recorded')
     if (decision !== 'release' && decision !== 'refund') throw new Error('Invalid arbitration decision')
+    platformModerationService.assertDisputeDecisionAllowed(orderId, decision, 'dispute')
     return this.publishAction(contract, 'arbitration-decision', {
       decision,
       ...(reason ? { reason } : {}),

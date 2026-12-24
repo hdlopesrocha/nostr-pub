@@ -32,6 +32,7 @@ import BaseModal from './BaseModal.vue'
 import JoinModal from './JoinModal.vue'
 import OsmMap from './OsmMap.vue'
 import ReportModal from './ReportModal.vue'
+import PlatformReportModal from './PlatformReportModal.vue'
 import EscrowPanel from './EscrowPanel.vue'
 import StoreEditorModal from './StoreEditorModal.vue'
 import { app } from '../lib/app'
@@ -62,6 +63,7 @@ import { shortNpub } from '../lib/protocol'
 import { nostr, LS_KEYS, loadStoredName } from '../lib/nostr'
 import { messengerService } from '../lib/messengerService'
 import { reportService } from '../lib/reportService'
+import { platformModerationService } from '../lib/platformModerationService'
 import { describeError, toast } from '../lib/ui'
 
 const stores = computed(() => storeService.stores.value)
@@ -109,6 +111,48 @@ const unlocking = ref(false)
 const storeError = ref('')
 const lockingProductId = ref('')
 const reportTarget = ref<{ store: StoreSummary; product: StoreProduct | null } | null>(null)
+const platformReportTarget = ref<{
+  targetType: 'store' | 'product' | 'profile'
+  targetId: string
+  targetPubkey?: string
+  storeAddress?: string
+  productId?: string
+  targetLabel: string
+} | null>(null)
+const myRestrictions = computed(() => {
+  void platformModerationService.clock.value
+  void platformModerationService.moderationRevision.value
+  return nostr.pubkey.value ? platformModerationService.restrictionsFor(nostr.pubkey.value) : null
+})
+
+function openPlatformProfileReport(pubkey: string, label: string): void {
+  platformReportTarget.value = {
+    targetType: 'profile',
+    targetId: pubkey,
+    targetPubkey: pubkey,
+    targetLabel: label,
+  }
+}
+
+function openPlatformReport(store: StoreSummary, product: StoreProduct | null): void {
+  if (store.isMine) return
+  platformReportTarget.value = product
+    ? {
+        targetType: 'product',
+        targetId: `${store.address.toLowerCase()}#${product.id}`,
+        targetPubkey: store.pubkey,
+        storeAddress: store.address,
+        productId: product.id,
+        targetLabel: `${product.name} in ${store.name}`,
+      }
+    : {
+        targetType: 'store',
+        targetId: store.address,
+        targetPubkey: store.pubkey,
+        storeAddress: store.address,
+        targetLabel: store.name,
+      }
+}
 
 function openReport(store: StoreSummary, product: StoreProduct | null): void {
   if (store.isMine) return
@@ -598,6 +642,22 @@ onBeforeUnmount(() => {
             >
               <Flag :size="14" /> Report store
             </button>
+            <button
+              type="button"
+              class="btn btn-ghost btn-sm"
+              data-testid="platform-report-store-btn"
+              @click="openPlatformReport(selectedStore, null)"
+            >
+              <Flag :size="14" /> Report to moderators
+            </button>
+            <button
+              type="button"
+              class="btn btn-ghost btn-sm"
+              data-testid="platform-report-store-owner-btn"
+              @click="openPlatformProfileReport(selectedStore.pubkey, `store owner ${selectedStore.npub}`)"
+            >
+              <Flag :size="14" /> Report owner
+            </button>
           </div>
           <div v-if="selectedStore.isMine" class="detail-actions">
             <button
@@ -976,6 +1036,15 @@ onBeforeUnmount(() => {
                   >
                     <Flag :size="14" /> Report
                   </button>
+                  <button
+                    v-if="!selectedStore.isMine"
+                    type="button"
+                    class="btn btn-ghost btn-sm"
+                    :data-testid="`platform-report-product-card-${card.product.id}`"
+                    @click="openPlatformReport(selectedStore, card.product)"
+                  >
+                    <Flag :size="14" /> Report to moderators
+                  </button>
                 </div>
               </div>
             </article>
@@ -1023,6 +1092,20 @@ onBeforeUnmount(() => {
           <div class="feature-row"><Image :size="15" /><span>Product photos published as kind 30071 events</span></div>
           <div class="feature-row"><ShoppingCart :size="15" /><span>Persistent cart → multi-seller checkout → 2-of-3 Bitcoin escrow</span></div>
           <div class="feature-row"><MessageSquare :size="15" /><span>Encrypted NIP-04 DMs + Private Pub invites</span></div>
+        </div>
+      </section>
+
+      <section v-if="myRestrictions && (myRestrictions.storeBans.length || myRestrictions.profile.removed || myRestrictions.profile.suspended || myRestrictions.profile.restricted)" class="container">
+        <div class="banner banner-warn" data-testid="stores-moderation-restriction">
+          <ShieldCheck :size="16" />
+          <span>
+            <template v-if="myRestrictions.profile.removed || myRestrictions.profile.suspended || myRestrictions.profile.restricted">
+              {{ myRestrictions.profile.blockingReason }}. Publishing products is disabled; appeal with active moderators from the Moderation page.
+            </template>
+            <template v-if="myRestrictions.storeBans.length">
+              Store-scoped publishing restriction: {{ myRestrictions.storeBans.map((b) => `${b.storeAddress} — ${b.reason}${b.expiresAt ? ` (expires ${new Date(b.expiresAt).toLocaleString()})` : ' (permanent)'}` ).join('; ') }}. Other stores are unaffected; appeal with active moderators.
+            </template>
+          </span>
         </div>
       </section>
 
@@ -1155,6 +1238,18 @@ onBeforeUnmount(() => {
       :product="reportTarget.product"
       @close="closeReport"
       @reported="closeReport"
+    />
+
+    <PlatformReportModal
+      v-if="platformReportTarget"
+      :target-type="platformReportTarget.targetType"
+      :target-id="platformReportTarget.targetId"
+      :target-pubkey="platformReportTarget.targetPubkey"
+      :store-address="platformReportTarget.storeAddress"
+      :product-id="platformReportTarget.productId"
+      :target-label="platformReportTarget.targetLabel"
+      @close="platformReportTarget = null"
+      @submitted="platformReportTarget = null"
     />
 
     <JoinModal v-if="joinTarget" :room="joinTarget" @close="onJoinModalClose" />

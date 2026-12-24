@@ -21,6 +21,7 @@ import {
 } from '@lucide/vue'
 import BaseModal from './BaseModal.vue'
 import ReportModal from './ReportModal.vue'
+import PlatformReportModal from './PlatformReportModal.vue'
 import { storeService, type StoreSummary } from '../lib/storeService'
 import { reportService } from '../lib/reportService'
 import { catalogCategories, catalogCategoryFacets, type CatalogProduct } from '../lib/catalog'
@@ -110,6 +111,14 @@ const lockedStores = computed(
   () => visibleStores.value.filter((store) => store.isPrivate && !storeService.payloadFor(store)).length,
 )
 const reportTarget = ref<{ store: StoreSummary; product: StoreProduct | null } | null>(null)
+const platformReportTarget = ref<{
+  targetType: 'product'
+  targetId: string
+  targetPubkey?: string
+  storeAddress?: string
+  productId?: string
+  targetLabel: string
+} | null>(null)
 
 const detailKey = ref('')
 const detailEntry = computed<CatalogProduct | null>(() => {
@@ -272,6 +281,20 @@ function reportFromDetails(): void {
   if (!entry) return
   closeDetails()
   openReport(entry)
+}
+
+function platformReportFromDetails(): void {
+  const entry = detailEntry.value
+  if (!entry || entry.isMine) return
+  platformReportTarget.value = {
+    targetType: 'product',
+    targetId: `${entry.storeAddress.toLowerCase()}#${entry.product.id}`,
+    targetPubkey: entry.storePubkey,
+    storeAddress: entry.storeAddress,
+    productId: entry.product.id,
+    targetLabel: `${entry.product.name} in ${entry.storeName}`,
+  }
+  closeDetails()
 }
 
 watch(
@@ -837,6 +860,15 @@ onBeforeUnmount(() => {
         >
           <Flag :size="14" /> Report
         </button>
+        <button
+          v-if="!detailEntry.isMine"
+          type="button"
+          class="btn btn-ghost"
+          data-testid="platform-report-product-btn"
+          @click="platformReportFromDetails"
+        >
+          <Flag :size="14" /> Report to moderators
+        </button>
         <button type="button" class="btn btn-ghost" @click="closeDetails">Close</button>
         <template v-if="detailEntry.isMine">
           <button type="button" class="btn btn-primary" @click="openStoreFromDetails">
@@ -871,6 +903,17 @@ onBeforeUnmount(() => {
       :product="reportTarget.product"
       @close="reportTarget = null"
       @reported="reportTarget = null"
+    />
+    <PlatformReportModal
+      v-if="platformReportTarget"
+      :target-type="platformReportTarget.targetType"
+      :target-id="platformReportTarget.targetId"
+      :target-pubkey="platformReportTarget.targetPubkey"
+      :store-address="platformReportTarget.storeAddress"
+      :product-id="platformReportTarget.productId"
+      :target-label="platformReportTarget.targetLabel"
+      @close="platformReportTarget = null"
+      @submitted="platformReportTarget = null"
     />
   </div>
 </template>

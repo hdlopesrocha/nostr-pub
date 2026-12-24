@@ -1775,6 +1775,22 @@ watch(isModerator, (value) => {
 
       <!-- Moderation -->
       <section v-if="activeTab === 'moderation'" class="dating-section" data-testid="dating-moderation">
+        <div class="unified-moderation-note panel" data-testid="dating-unified-moderation-note">
+          <ShieldCheck :size="17" />
+          <div>
+            <strong>Unified platform moderation &amp; governance</strong>
+            <p class="muted small">
+              Dating moderation shares the single signed governance registry and audit trail with posts, stores,
+              products and profiles. Ordinary Dating decisions remain <strong>1-of-N</strong> (one active Dating
+              moderator with the dating scope finalizes a decision); escrow and dispute decisions require a separate
+              <strong>ceil(N/2)</strong> quorum. Manage roots, scoped roles, demotions and audit history from the
+              unified Moderation page.
+            </p>
+            <a class="btn btn-outline btn-sm" href="#/moderation" data-testid="dating-open-unified-moderation">
+              <ShieldCheck :size="14" /> Open unified Moderation &amp; Governance
+            </a>
+          </div>
+        </div>
         <DatingModerationPanel />
       </section>
     </div>
@@ -3135,5 +3151,25 @@ watch(isModerator, (value) => {
   .card-actions .btn {
     flex: 1;
   }
+}
+.unified-moderation-note {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  padding: 13px 15px;
+  border-radius: 13px;
+  border: 1px solid var(--border);
+  background: var(--panel);
+  margin-bottom: 12px;
+}
+.unified-moderation-note > div {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  align-items: flex-start;
+}
+.unified-moderation-note p {
+  margin: 0;
+  line-height: 1.5;
 }
 </style>

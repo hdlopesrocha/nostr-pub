@@ -312,10 +312,12 @@ onMounted(() => {
 })
 onBeforeUnmount(() => observer?.disconnect())
 
-const markdownUrl = `${GITHUB_REPO_URL}/blob/main/docs/DEVELOPER_PROTOCOL_MANUAL.md`
-const audioDocUrl = `${GITHUB_REPO_URL}/blob/main/docs/AUDIO_NETWORK.md`
-const marketplaceDocUrl = `${GITHUB_REPO_URL}/blob/main/docs/MARKETPLACE.md`
-const datingDocUrl = `${GITHUB_REPO_URL}/blob/main/docs/DATING.md`
+const DOCS_REPO_URL = 'https://github.com/hdlopesrocha/nostr-pub'
+const markdownUrl = `${DOCS_REPO_URL}/blob/main/docs/DEVELOPER_PROTOCOL_MANUAL.md`
+const audioDocUrl = `${DOCS_REPO_URL}/blob/main/docs/AUDIO_NETWORK.md`
+const marketplaceDocUrl = `${DOCS_REPO_URL}/blob/main/docs/MARKETPLACE.md`
+const datingDocUrl = `${DOCS_REPO_URL}/blob/main/docs/DATING.md`
+const moderationDocUrl = `${DOCS_REPO_URL}/blob/main/docs/MODERATION_GOVERNANCE.md`
 const apkUrl = `${GITHUB_REPO_URL}/releases/latest/download/NostrHall-latest.apk`
 
 // ---------------------------------------------------------------------------
@@ -1385,6 +1387,11 @@ const futureList = [
               <strong><Heart :size="15" /> Dating protocol &amp; privacy</strong>
               <span>Decentralized Dating profiles, ZK age proof/issuer trust, E2E match chat, sealed reports and signed moderation governance.</span>
               <em>docs/DATING.md <ExternalLink :size="12" /></em>
+            </a>
+            <a class="related-card" :href="moderationDocUrl" target="_blank" rel="noopener">
+              <strong><ShieldCheck :size="15" /> Moderation &amp; governance</strong>
+              <span>Unified 1-of-N content/profile/store bans vs ceil(N/2) escrow/dispute quorum, scoped roles, bootstrap trust model, sealed reports/evidence and limitations.</span>
+              <em>docs/MODERATION_GOVERNANCE.md <ExternalLink :size="12" /></em>
             </a>
             <a class="related-card" :href="apkUrl" target="_blank" rel="noopener">
               <strong><Download :size="15" /> Android APK (latest release)</strong>

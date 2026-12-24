@@ -24,7 +24,9 @@ security limitations are in [`docs/MARKETPLACE.md`](docs/MARKETPLACE.md); the au
 proposed behavior) is [`docs/DEVELOPER_PROTOCOL_MANUAL.md`](docs/DEVELOPER_PROTOCOL_MANUAL.md), and redesign/architecture
 notes in [`docs/REDESIGN.md`](docs/REDESIGN.md). The decentralized Dating platform's protocol,
 privacy, age-verification trust model and moderation/governance design are documented in
-[`docs/DATING.md`](docs/DATING.md).
+[`docs/DATING.md`](docs/DATING.md); unified platform moderation, scopes, bootstrap and the
+1-of-N vs `ceil(N/2)` quorum rules are specified in
+[`docs/MODERATION_GOVERNANCE.md`](docs/MODERATION_GOVERNANCE.md).
 Nostr Pub was previously named Nostr WebRTC and Nostr Hall: the main page (`#/`) links every tab, the old Offers tab
 is now **P2P**, and `window.NostrPub` is the canonical API with `window.NostrHall` and `window.NostrWebRTC` kept as
 backwards-compatible aliases pointing to the exact same object.
@@ -100,6 +102,25 @@ responsive/mobile layout.
   moderators takes effect immediately. Notifications, inbox privacy, deletion/tombstone best effort (tombstone + NIP-09 photo chunk deletion request), API
   (`window.NostrPub.dating`) and detailed security/trust limitations are documented in [`docs/DATING.md`](docs/DATING.md);
   its real ZK/age-issuer trust model is honest about what a self-attested proof can and cannot prove.
+- **Unified platform moderation & governance (`#/moderation`)** — one signed governance registry (kind `30095`) and
+  immutable audit action stream (kind `1076`) cover posts, stores, products, profiles, Dating and escrow/disputes.
+  Ordinary moderation is **1-of-N** (any one active moderator with the matching scope decides), while escrow and
+  dispute decisions require **`ceil(N/2)`** approvals from currently eligible active moderators with conflict,
+  duplicate and pending-approval recalculation handling. Scoped roles (`posts`, `products`, `stores`, `profiles`,
+  `dating`, `escrow`, `disputes`, `governance`) are re-checked on every privileged action, so demotion, removal or
+  suspension takes effect immediately and stale client claims are rejected; legacy moderator entries without scopes
+  remain Dating-only. First-moderator bootstrap works with zero moderators via configured-root signed setup or an
+  explicitly-rootless deterministic, non-forgeable, concurrency-safe open bootstrap that closes once moderators exist.
+  Unified reports reuse sealed kind-`30094` envelopes for posts/products/stores/profiles with categories,
+  description/context, optional encrypted screenshot evidence (kind `30098`, 180-day retention), assignment,
+  sealed notes, statuses, history and audit log; legacy NIP-56 reports stay indexed. Store-specific publishing bans
+  are scoped to one `store address + user`, permanent or expiring, enforced by services/APIs and replay-resistant
+  filtering, liftable, audited, and show the affected user the reason, expiry and appeal path. Dating privacy is
+  preserved: moderators cannot decrypt private match messages/photos/preferences, only explicitly submitted selected
+  messages/evidence are available, and reporter identity stays confidential from targets by default. The dashboard,
+  report modals, product/store/profile reporting, store-ban banners, escrow quorum panel and API
+  (`window.NostrPub.moderation`) share the same web/Android build. Full rules, trust assumptions and limitations:
+  [`docs/MODERATION_GOVERNANCE.md`](docs/MODERATION_GOVERNANCE.md).
 - **Integrated post discussions & Bitcoin donations** — every post has an inline discussion timeline combining kind-1
   replies and distinct Bitcoin donation system events. Authors enable donations with an embedded or signed kind-30080
   config; donors create signed donation requests (kind 30080) with a unique id, amount in integer sats, address and
@@ -215,8 +236,9 @@ responsive/mobile layout.
   `?staleDays=`) is hidden by one `seller_inactive` report. Hidden stores/products disappear from the Stores
   directory/detail, Products catalog, recent products, counts and APIs, with moderation counts shown in the UI.
   Owners cannot report their own listings and only authors can delete their own Nostr events (NIP-09); reports are
-  client-side hides by all Nostr Pub clients. API: `reports.list / categories / config / submit / isStoreHidden /
-  isProductHidden / hiddenStores / reportCount`.
+  client-side hides by all Nostr Pub clients. These legacy public reports remain supported and are aggregated in the
+  unified Moderation dashboard alongside sealed platform reports. API: `reports.list / categories / config / submit /
+  isStoreHidden / isProductHidden / hiddenStores / reportCount`.
 - **Owner store & product editing** — a store can contain multiple products. The creator identity sees
   **Edit my store / Edit store**, per-product **Edit product** and **Add product** controls; the editor preloads
   store details, all products and their relayed images, lets the owner change names/categories/prices/descriptions/
@@ -395,6 +417,12 @@ work on `http://localhost` / `https://` (WebCrypto and media devices require a s
 | `1` | Social note | Regular, stored | Any author | NIP-01 posts/replies/discussion/radio announcements; plaintext body compatible with other clients, metadata in tags (`title`, `media`, `music`, `room`, NIP-10 `e`/`p`) |
 | `5` | Delete | NIP-09 deletion request | Author | Also used to request deletion of superseded store versions/images when products are removed, deprecated or replaced |
 | `1984` | Report | Regular, stored (immutable, NIP-56) | Any non-owner reporter | Marketplace moderation report: `t hashtag` + `t nostr-hall-report`, `p seller`, `e storeEventId`, `a 30070:<seller>:<storeId>`, `report spam\|other`, `category spam\|unavailable\|seller_inactive\|other`, optional `product <productId>` and ≤500-char note. Clients aggregate unique reporters and hide reported stores/products; only the author can delete an event from relays |
+| `30094` | Sealed platform/Dating report envelope | Parameterized replaceable (addressable), `d = reportId` | Reporter | AES-256-GCM envelope with key NIP-44-wrapped to active moderators/roots with relevant scope (and configured roots); payload is `platform-report` (post/product/store/profile with category, description, context, optional encrypted evidence refs) or `dating-report` (Dating target, selected messages, evidence refs). No target `p` tag; reporter/evidence content hidden from target |
+| `30095` | Unified governance registry | Addressable (`d = dating-governance` in root mode; per-sequence `d = dating-governance:<sequence>` in rootless chain mode) | Configured governance root, or active governance-scope moderator in rootless mode; sequence-1 `bootstrap:true` self-appointment when roots are empty | Signed moderator registry with scoped entries (`posts/products/stores/profiles/dating/escrow/disputes/governance`), add/remove/suspend timestamps, sequence and optional `bootstrap` marker; legacy entries without scopes are Dating-only |
+| `30097` | Sealed moderator note | Addressable (`d = noteId`) | Moderator | Sealed internal case note to active moderators/roots; never shown to reporter/target |
+| `30098` | Encrypted evidence chunk | Addressable (`d = blobId-pN`) | Reporter/appellant | AES-256-GCM encrypted evidence blob chunk with 180-day NIP-40 `expiration` retention tag |
+| `30099` | Sealed appeal envelope | Addressable (`d = appealId`) | Appellant | Sealed appeal payload with explanation/evidence refs; formal platform profile decisions and Dating appeals |
+| `1076` | Moderation action | Regular, stored (immutable) | Active scoped moderator/root | Signed audit/enforcement action: ordinary 1-of-N post/product/store/profile/Dating decisions, store-scoped publishing bans, assignments/notes status changes, governance role changes, and `ceil(N/2)` escrow/dispute quorum approvals (eligible set/threshold recalculated on eligibility changes) |
 
 Every event carries `["t", "<hashtag>"]` and a marker tag (`webrtc-offer`, `webrtc-answer`, `webrtc-signal`,
 `nostr-store`, `nostr-store-image`, `nostr-store-order`, `nostr-dm`; private variants add `webrtc-private` /
@@ -524,6 +552,23 @@ await NostrPub.reports.submit(saved.address, { productId: 'prd-1', category: 'un
 await NostrPub.reports.submit(saved.address, { category: 'seller_inactive', note: 'Seller never updates' })
 console.log(NostrPub.reports.config())               // { reportThreshold: 2, staleDays: 30 }
 console.log(NostrPub.reports.isStoreHidden(saved.address), NostrPub.reports.hiddenStores())
+
+// Unified moderation & governance (1-of-N ordinary; ceil(N/2) escrow/dispute quorum)
+NostrPub.moderation.configureGovernanceRoots([rootPubkey])
+// await NostrPub.moderation.bootstrapFirstModerator()                    // root setup or explicit rootless
+// await NostrPub.moderation.addModerator(moderatorPubkey, ['posts', 'products'])
+const modStatus = NostrPub.moderation.status()                          // { setupMode, bootstrapAuthority, myScopes, ... }
+await NostrPub.moderation.submitReport({
+  targetType: 'profile', targetId: otherPubkey, category: 'harassment',
+  description: 'Confidential report', evidenceFiles: [],
+})
+const caseList = await NostrPub.moderation.cases({ open: true })       // moderator-only
+await NostrPub.moderation.rejectPost(post.eventId, 'policy reason')    // any one posts-scoped moderator
+await NostrPub.moderation.editProduct(saved.address, 'prd-1', { name: 'Corrected name' }, 'audited correction')
+await NostrPub.moderation.banStorePublisher(otherPubkey, saved.address, { reason: 'prohibited listings', durationHours: 72 })
+console.log(NostrPub.moderation.disputeQuorum(orderId).requiredApprovals) // ceil(N/2)
+await NostrPub.moderation.approveDispute(orderId, 'release', 'reason')   // eligible disputes moderator
+
 const order = await NostrPub.stores.lock(saved.address, 'prd-1', 'Bob')  // status 'locked'
 await NostrPub.stores.setOrderStatus(order.orderId, 'paid')              // buyer marks paid after sending BTC
 NostrPub.stores.cart()                                                   // locked + paid items with payment details
@@ -604,7 +649,16 @@ enableCamera() / disableCamera() / enableScreenShare() / disableScreenShare()`
 (the audio snapshot includes `recording` active announced state, `canRecord`, `cameraEnabled`/`cameraError`,
 `screenSharing`/`screenError`, and participant `levelDb`/`micEnabled`/`transmitting`/`cameraEnabled`/`screenSharing`/
 `connection`; recording starts/stops through the optional `ConversationRecorder` UI capability),
-`moderation.bannedWords() / bannedWordsByLanguage() / scanText() / scanProduct() / scanProducts()`,
+`moderation.bannedWords() / bannedWordsByLanguage() / scanText() / scanProduct() / scanProducts()` (kept compatible),
+`moderation.status() / configureGovernanceRoots(roots) / bootstrapFirstModerator(pubkey?) / activeModerators(scopes?) /
+moderatorScopes(pubkey?) / isModerator(pubkey?, scope?) / addModerator(pk, scopes?) / removeModerator(pk, reason?) /
+suspendModerator(pk, hoursOrUntil, reason?) / restoreModerator(pk, reason?) / reportCategories() / prepareEvidenceUpload(file) /
+submitReport(input) / myReports() / submitAppeal(input) / myDecisions(pubkey?) / cases(filter?) / casesForTarget(type, id) / addNote(reportId, text) /
+evidence(reportId, fileId) / evidenceAccessLog(reportId?) / moderate(input) / approvePost / rejectPost / removePost / restorePost /
+approveStore / rejectStore / removeStore / restoreStore / approveProduct / rejectProduct / removeProduct / restoreProduct /
+editProduct / banStorePublisher / unbanStorePublisher / storeBans(pubkey?) / profileEnforcement(pubkey?) / restrictions(pubkey?) /
+checkStorePublish(address, pubkey?) / quorumThreshold(n) / disputeQuorum(orderId, type?) / approveDispute(orderId, decision, reason?) /
+auditLog(filter?) / governanceAuditLog()`, and `disputes.quorum(orderId, type?) / approveQuorum(orderId, decision, reason?)`,
 `messenger.contacts() / addContact() / removeContact() / conversations() / messages() / sendMessage() / sendInvite() /
 inviteToRoom() / acceptInvite() / generatePassword() / sendLocation() / stopLocation()`,
 `location.start(peer, options?) / stop(peer) / sharing()`, `reports.list() / categories() / config() /
@@ -795,6 +849,11 @@ The Android project lives in [`android/`](android/) (pure Android framework Java
   match-key isolation/rotation/blob integrity, image magic-byte validation/coarse geo, governance root validation/
   moderator timestamps/demotion and the moderation reducer (warnings, suspension expiry, restrictions, permanent
   removal, appeals reviewer/upheld/modified/overturned rules, append-only audit).
+  Platform moderation suite (`platform-moderation.test.ts`) covers scopes/legacy Dating-only safety, immediate
+  revocation/suspension, deterministic rootless bootstrap/closure, 1-of-N content/product/store/profile actions,
+  store-scoped bans/expiry/lift, scope isolation, `ceil(N/2)` quorum thresholds for N=1..6, duplicate/conflict/demotion
+  recalculation, escrow scope isolation, platform report payload validation/privacy, action category propagation and
+  per-sequence rootless governance addressing.
   Donation/profile/notification suites (`donation.test.ts`, `notifications-profile.test.ts`) cover kind-30080 validation,
   chain-verified pending/detected/confirming/confirmed/failed/expired states, confirmed-only post totals, tampered-event
   rejection, kind-0 profile sanitization and local notification deduplication/read state.
@@ -854,6 +913,12 @@ The Android project lives in [`android/`](android/) (pure Android framework Java
     clean leave/end; automatic relay-parent failover with resumed encrypted audio forwarding; live participant view
     role/mic/connection/active-speaker states; recording consent/indicator, real MP4 preview/download/share/delete,
     local history and `ffprobe` container/codec/resolution/fps/duration/sync verification.
+  - `moderation.spec.ts` — unified platform moderation/governance: root-mediated and rootless bootstrap (including
+    concurrent convergence), scoped 1-of-N post/product/store moderation, audited product edits, store publishing bans
+    with scope/expiry/lift, sealed profile/post reports via modal + evidence files + sealed notes, reporter/evidence
+    confidentiality, evidence access audit, immediate demotion rejection, cross-platform profile removal hiding
+    posts/stores/Dating and blocking publishing, unified dashboard tabs/audit/UI, and separate `ceil(N/2)` quorum
+    approval/duplicate/demotion recalculation flows.
   - `dating.spec.ts` — Dating UI profile creation + photo upload, encrypted relay payload checks, discovery/search card
     detail modal, likes from Likes tab, mutual match with deterministic match ID and matches-only encrypted photo
     decrypt, UI text message + image attachment, key rotation, non-participant denial, unmatch, block, mobile
@@ -894,7 +959,7 @@ local `npm run dev` server on `5173` or silently reuses another app on the same 
 ```
 src/
   App.vue                    shell: top bar, hash routing (#/, #/p2p, #/stores, #/products, #/messenger, #/cart,
-                             #/api), modals, footer; Nostr Pub branding
+                             #/social, #/dating, #/moderation, #/api), modals, footer; Nostr Pub branding
   components/
     HomeView.vue             main page: cards/links to every tab, live stats, recent products, live P2P rooms, stores
     DatingView.vue           Dating shell: Discover/Likes/Matches/Messages/My Profile/Settings/Moderation tabs, profile
@@ -904,6 +969,10 @@ src/
     DatingModerationPanel.vue protected moderator dashboard: case filters/detail, evidence viewer, sealed notes,
                              decisions (warning/suspend/remove/restrict), appeals claim/review, governance, audit log
     DatingReportModal.vue    report categories/description/selected messages/screenshot evidence/review/confirm
+    ModerationView.vue       unified Moderation & Governance shell: setup/bootstrap, sealed reports dashboard, direct
+                             content moderation, product edits, store publishing bans, ceil(N/2) escrow/dispute quorum,
+                             scoped roles/governance, audit history, affected-user restrictions/appeals
+    PlatformReportModal.vue  confidential platform report modal for posts/products/stores/profiles with evidence upload
     ReportModal.vue          report store/product modal: 4 categories, optional note, threshold/stale rules explanation
     ProductsView.vue         cross-store product catalog: search, category chips, recent/distance sort, reference
                              location + geolocation, product cards with distance/OSM location, View store / More
@@ -991,9 +1060,13 @@ src/
     datingCrypto.ts          AES-256-GCM JSON/blob/AAD helpers, directory/self NIP-44 envelopes, match id/key epochs/box
     datingZk.ts              real secp256k1 Pedersen+Chaum-Pedersen 18+ ZK range proof + optional issuer credentials
     datingMedia.ts           image magic-byte/type/size validation, canvas metadata-stripping re-encode, coarse geo
-    datingGovernance.ts      roots/moderator timestamps/role validation, report/appeal/action reducer and enforcement
+    datingGovernance.ts      unified roots/scoped-moderator/suspension validation, 1-of-N content/profile/store-ban
+                             and ceil(N/2) quorum reducer/calculations, report/appeal/action ingestion and enforcement
     datingService.ts         event subscriptions/self-state/profile/photo/discovery/likes/matches/messages/block/
                              report/evidence/appeals/moderation/governance/notifications service
+    platformModerationProtocol.ts  platform-report payload/category/target-id normalization (sealed kind 30094 reuse)
+    platformModerationService.ts   unified platform moderation service/API: governance bootstrap/roles, sealed reports,
+                             case workflow, evidence/notes/appeals, 1-of-N moderation, store bans, quorum, audit logs
     reportProtocol.ts        NIP-56 kind-1984 report templates/parsers, categories, hide rules, staleness helpers
     reportService.ts         report feed subscription/aggregation, report submission, per-store/product hidden rules
     crypto.ts                PBKDF2 + AES-256-GCM envelope helpers
@@ -1159,6 +1232,19 @@ tests/unit, tests/e2e        Vitest + Playwright suites
   effort and cannot erase copies already downloaded by relays/peers. Current auth uses the local nsec key (NIP-07/46/
   55 signing not implemented yet). The Dating protocol has not had an independent third-party security audit. See
   [`docs/DATING.md`](docs/DATING.md) for the full threat model and limitations.
+- **Unified moderation & governance limits:** there is no moderation backend; honest clients/services/APIs enforce
+  scoped authorization and replay-resistant filtering from signed events, while modified clients or relays can ignore
+  hidden state or withhold events. Event/payload timestamps are self-asserted, so a removed moderator could attempt a
+  backdated signed action within protocol bounds (honest clients reject actions after removal/suspension and require
+  signed timestamps to align). Rootless bootstrap is first-claimant trust-on-first-use and relies on relays retaining
+  every per-sequence governance event (otherwise new clients fail closed); configure governance roots for production
+  and remember open bootstrap closes after the first active moderator exists. Sealed reports are encrypted to the
+  active moderator set at submission time (later moderators cannot decrypt old reports; removed moderators retain any
+  old keys/ciphertext they previously had). Moderator evidence-access audit entries are local/service-scoped, not a
+  portable signed event stream, and evidence retention/NIP-40 expiry is best effort. Public kind-1076 audit reasons
+  and legacy kind-1984 reports are visible on relays — avoid reporter identities/sensitive content; sealed report
+  descriptions/evidence stay encrypted and Dating private messages/photos/preferences are never exposed to
+  moderators. See [`docs/MODERATION_GOVERNANCE.md`](docs/MODERATION_GOVERNANCE.md).
 - **In-app notifications** are stored locally in the browser and surfaced through the bell panel; there is no push
   notification service or central account backend.
 - **Public seller Pubs:** the host must keep the hosting tab open. Store-linked public room offers carry the

@@ -86,6 +86,27 @@ export const DATING_REPORT_CATEGORIES = [
   'other',
 ] as const
 export type DatingReportCategory = (typeof DATING_REPORT_CATEGORIES)[number]
+/** Platform report categories accepted on immutable moderation action audit payloads. */
+export const PLATFORM_MODERATION_ACTION_CATEGORIES = [
+  'spam',
+  'scam',
+  'impersonation',
+  'harassment',
+  'threats',
+  'inappropriate_content',
+  'financial_solicitation',
+  'privacy_violation',
+  'underage',
+  'counterfeit',
+  'other',
+] as const
+export type ModerationActionCategory = DatingReportCategory | (typeof PLATFORM_MODERATION_ACTION_CATEGORIES)[number]
+export function isModerationActionCategory(v: unknown): v is ModerationActionCategory {
+  return (
+    isDatingReportCategory(v) ||
+    (typeof v === 'string' && (PLATFORM_MODERATION_ACTION_CATEGORIES as readonly string[]).includes(v))
+  )
+}
 export const DATING_REPORT_CATEGORY_LABELS: Record<DatingReportCategory, string> = {
   fake_impersonation: 'Fake or impersonation profile',
   harassment: 'Harassment or abusive behaviour',
@@ -119,6 +140,32 @@ export const DATING_REPORT_STATUS_LABELS: Record<DatingReportStatus, string> = {
   resolved_profile_removed: 'Resolved — profile removed',
 }
 
+export const MODERATOR_SCOPES = [
+  'posts',
+  'products',
+  'stores',
+  'profiles',
+  'dating',
+  'escrow',
+  'disputes',
+  'governance',
+] as const
+export type ModeratorScope = (typeof MODERATOR_SCOPES)[number]
+export const ALL_MODERATOR_SCOPES: readonly ModeratorScope[] = [...MODERATOR_SCOPES]
+
+export const MODERATION_TARGET_TYPES = [
+  'dating',
+  'post',
+  'product',
+  'store',
+  'profile',
+  'store-publish',
+  'dispute',
+  'escrow',
+  'moderator',
+] as const
+export type ModerationTargetType = (typeof MODERATION_TARGET_TYPES)[number]
+
 export const DATING_MODERATION_ACTIONS = [
   'assign',
   'request-info',
@@ -130,9 +177,25 @@ export const DATING_MODERATION_ACTIONS = [
   'reopen',
   'appeal-claim',
   'appeal-decision',
+  'approve',
+  'reject',
+  'edit',
+  'restore',
+  'store-ban',
+  'store-unban',
+  'quorum-approve',
+  'moderator-role-change',
 ] as const
 export type DatingModerationActionType = (typeof DATING_MODERATION_ACTIONS)[number]
 export type DatingModerationDecision = 'upheld' | 'overturned' | 'modified'
+
+export interface ProductModerationEdits {
+  name?: string
+  description?: string
+  category?: string
+  price?: number
+  currency?: string
+}
 
 export const DATING_INTEREST_MODES = ['any', 'all', 'atLeast'] as const
 export type DatingInterestMode = (typeof DATING_INTEREST_MODES)[number]
@@ -1289,6 +1352,11 @@ export interface DatingGovernanceEntry {
   pubkey: string
   addedAt: number
   removedAt: number | null
+  /** Optional explicit moderation scopes. Legacy entries without scopes keep Dating-only scope. */
+  scopes?: ModeratorScope[]
+  suspendedAt?: number | null
+  suspendedUntil?: number | null
+  reason?: string
 }
 
 export interface DatingGovernancePayload {
@@ -1297,6 +1365,8 @@ export interface DatingGovernancePayload {
   moderators: DatingGovernanceEntry[]
   updatedAt: number
   sequence: number
+  /** Explicit marker for the deterministic first-moderator bootstrap path when no roots are configured. */
+  bootstrap?: boolean
 }
 
 export function normalizeGovernancePayload(input: unknown): DatingGovernancePayload {
@@ -1313,12 +1383,39 @@ export function normalizeGovernancePayload(input: unknown): DatingGovernancePayl
       if (!pk) continue
       const addedAt = typeof m.addedAt === 'number' && Number.isFinite(m.addedAt) ? Math.floor(m.addedAt) : 0
       const removedAt = typeof m.removedAt === 'number' && Number.isFinite(m.removedAt) && m.removedAt >= addedAt ? Math.floor(m.removedAt) : null
+      let scopes: ModeratorScope[] | undefined
+      if (Array.isArray(m.scopes)) {
+        const list: ModeratorScope[] = []
+        for (const rawScope of m.scopes) {
+          if (typeof rawScope === 'string' && (MODERATOR_SCOPES as readonly string[]).includes(rawScope) && !list.includes(rawScope as ModeratorScope)) {
+            list.push(rawScope as ModeratorScope)
+          }
+        }
+        scopes = list
+      }
+      const suspendedAt =
+        typeof m.suspendedAt === 'number' && Number.isFinite(m.suspendedAt) && m.suspendedAt >= 0 ? Math.floor(m.suspendedAt) : null
+      let suspendedUntil: number | null = null
+      if (typeof m.suspendedUntil === 'number' && Number.isFinite(m.suspendedUntil)) {
+        const until = Math.floor(m.suspendedUntil)
+        if (suspendedAt !== null && until > suspendedAt) suspendedUntil = until
+      }
+      const reason = cleanLine(m.reason, 300)
+      const entry: DatingGovernanceEntry = {
+        pubkey: pk,
+        addedAt,
+        removedAt,
+        ...(scopes !== undefined ? { scopes } : {}),
+        ...(suspendedAt !== null ? { suspendedAt } : {}),
+        ...(suspendedUntil !== null ? { suspendedUntil } : {}),
+        ...(reason ? { reason } : {}),
+      }
       const existing = seen.get(pk)
       if (existing) {
         // Keep the most recent role entry for each pubkey (list is ordered oldest→newest).
-        if (addedAt >= existing.addedAt) seen.set(pk, { pubkey: pk, addedAt, removedAt })
+        if (addedAt >= existing.addedAt) seen.set(pk, entry)
       } else {
-        seen.set(pk, { pubkey: pk, addedAt, removedAt })
+        seen.set(pk, entry)
       }
     }
   }
@@ -1329,6 +1426,7 @@ export function normalizeGovernancePayload(input: unknown): DatingGovernancePayl
     moderators,
     updatedAt: typeof rec.updatedAt === 'number' && Number.isFinite(rec.updatedAt) ? Math.floor(rec.updatedAt) : Date.now(),
     sequence: typeof rec.sequence === 'number' && Number.isFinite(rec.sequence) ? Math.max(0, Math.floor(rec.sequence)) : 0,
+    ...(rec.bootstrap === true ? { bootstrap: true } : {}),
   }
 }
 
@@ -1342,13 +1440,25 @@ export interface DatingModerationActionPayload {
   appealId?: string
   targetPubkey?: string
   assignedModeratorPubkey?: string
-  category?: DatingReportCategory
+  category?: ModerationActionCategory
   reason: string
   policy: string
   durationHours?: number
   expiresAt?: number
-  decision?: DatingModerationDecision
+  decision?: DatingModerationDecision | 'release' | 'refund'
   targetDecisionEventId?: string
+  /** Generic platform moderation target fields (absent targetType = legacy Dating scope). */
+  targetType?: ModerationTargetType
+  targetId?: string
+  storeAddress?: string
+  productId?: string
+  previousState?: string
+  resultingState?: string
+  edits?: ProductModerationEdits
+  moderatorScopes?: ModeratorScope[]
+  suspendedUntil?: number | null
+  roleChange?: 'appoint' | 'remove' | 'suspend' | 'restore' | 'bootstrap'
+  conflictPubkeys?: string[]
 }
 
 export function normalizeModerationActionPayload(input: unknown): DatingModerationActionPayload {
@@ -1366,7 +1476,7 @@ export function normalizeModerationActionPayload(input: unknown): DatingModerati
   const appealId = typeof rec.appealId === 'string' && ID_RE.test(rec.appealId) ? rec.appealId : undefined
   const targetPubkey = maybePubkey(rec.targetPubkey)
   const assignedModeratorPubkey = maybePubkey(rec.assignedModeratorPubkey)
-  const category = isDatingReportCategory(rec.category) ? rec.category : undefined
+  const category = isModerationActionCategory(rec.category) ? rec.category : undefined
   const reason = cleanMultiline(rec.reason, DATING_LIMITS.reasons)
   const policy = cleanLine(rec.policy, 80) || 'dating-community-policy-v1'
   const durationHours =
@@ -1376,16 +1486,110 @@ export function normalizeModerationActionPayload(input: unknown): DatingModerati
   const expiresAtRaw = typeof rec.expiresAt === 'number' && Number.isFinite(rec.expiresAt) ? Math.floor(rec.expiresAt) : undefined
   const expiresAt = expiresAtRaw !== undefined ? expiresAtRaw : durationHours !== undefined ? createdAt + durationHours * 3_600_000 : undefined
   const decision =
-    rec.decision === 'upheld' || rec.decision === 'overturned' || rec.decision === 'modified' ? rec.decision : undefined
+    rec.decision === 'upheld' ||
+    rec.decision === 'overturned' ||
+    rec.decision === 'modified' ||
+    rec.decision === 'release' ||
+    rec.decision === 'refund'
+      ? rec.decision
+      : undefined
   const targetDecisionEventId =
     typeof rec.targetDecisionEventId === 'string' && HEX64_RE.test(rec.targetDecisionEventId.toLowerCase())
       ? rec.targetDecisionEventId.toLowerCase()
       : undefined
+  const targetType =
+    typeof rec.targetType === 'string' && (MODERATION_TARGET_TYPES as readonly string[]).includes(rec.targetType)
+      ? (rec.targetType as ModerationTargetType)
+      : undefined
+  const targetId =
+    typeof rec.targetId === 'string' && rec.targetId.trim().length >= 1 && rec.targetId.trim().length <= 240
+      ? rec.targetId.trim()
+      : undefined
+  const storeAddressRaw = typeof rec.storeAddress === 'string' ? rec.storeAddress.trim().toLowerCase() : ''
+  const storeAddress = /^30070:[0-9a-f]{64}:[A-Za-z0-9_-]{3,64}$/.test(storeAddressRaw) ? storeAddressRaw : undefined
+  const productIdRaw = typeof rec.productId === 'string' ? rec.productId.trim() : ''
+  const productId = ID_RE.test(productIdRaw) ? productIdRaw : undefined
+  const previousState = typeof rec.previousState === 'string' ? cleanLine(rec.previousState, 80) : undefined
+  const resultingState = typeof rec.resultingState === 'string' ? cleanLine(rec.resultingState, 80) : undefined
+  let edits: ProductModerationEdits | undefined
+  if (rec.edits && typeof rec.edits === 'object' && !Array.isArray(rec.edits)) {
+    const e = rec.edits as Record<string, unknown>
+    const out: ProductModerationEdits = {}
+    if (typeof e.name === 'string' && cleanLine(e.name, 120)) out.name = cleanLine(e.name, 120)
+    if (typeof e.description === 'string' && cleanMultiline(e.description, 2000)) out.description = cleanMultiline(e.description, 2000)
+    if (typeof e.category === 'string' && cleanLine(e.category, 80)) out.category = cleanLine(e.category, 80)
+    if (typeof e.price === 'number' && Number.isFinite(e.price) && e.price >= 0 && e.price <= 1_000_000_000) out.price = Math.round(e.price * 100) / 100
+    if (typeof e.currency === 'string' && ['EUR', 'USD', 'GBP', 'CHF'].includes(e.currency)) out.currency = e.currency
+    if (Object.keys(out).length) edits = out
+  }
+  let moderatorScopes: ModeratorScope[] | undefined
+  if (Array.isArray(rec.moderatorScopes)) {
+    const list: ModeratorScope[] = []
+    for (const s of rec.moderatorScopes) {
+      if (typeof s === 'string' && (MODERATOR_SCOPES as readonly string[]).includes(s) && !list.includes(s as ModeratorScope)) {
+        list.push(s as ModeratorScope)
+      }
+    }
+    moderatorScopes = list
+  }
+  const suspendedUntil =
+    typeof rec.suspendedUntil === 'number' && Number.isFinite(rec.suspendedUntil)
+      ? Math.floor(rec.suspendedUntil)
+      : rec.suspendedUntil === null
+        ? null
+        : undefined
+  const roleChange =
+    rec.roleChange === 'appoint' || rec.roleChange === 'remove' || rec.roleChange === 'suspend' || rec.roleChange === 'restore' || rec.roleChange === 'bootstrap'
+      ? rec.roleChange
+      : undefined
+  let conflictPubkeys: string[] | undefined
+  if (Array.isArray(rec.conflictPubkeys)) {
+    const list: string[] = []
+    for (const raw of rec.conflictPubkeys.slice(0, 16)) {
+      const pk = maybePubkey(raw)
+      if (pk && !list.includes(pk)) list.push(pk)
+    }
+    if (list.length) conflictPubkeys = list
+  }
 
-  const requiresReport = ['assign', 'request-info', 'dismiss', 'warning', 'suspend', 'remove', 'reopen'].includes(action)
+  const contentTarget = targetType === 'post' || targetType === 'product' || targetType === 'store'
+  const effectiveScope = rec.targetType ? targetType : 'dating'
+  const requiresReport =
+    ['assign', 'request-info', 'reopen'].includes(action) ||
+    (action === 'dismiss' && effectiveScope === 'dating') ||
+    (['warning', 'suspend', 'remove', 'restrict'].includes(action) && (!targetType || targetType === 'dating'))
   if (requiresReport && !reportId) throw new ProtocolError('Moderation action requires a report id')
-  if (['warning', 'suspend', 'remove', 'restrict'].includes(action) && !targetPubkey) throw new ProtocolError('Enforcement action requires a target pubkey')
-  if (['dismiss', 'warning', 'suspend', 'remove', 'restrict', 'reopen', 'appeal-decision'].includes(action) && !reason) {
+  if (['approve', 'reject', 'edit', 'restore'].includes(action) && !contentTarget) {
+    throw new ProtocolError('Content moderation action requires a post, product or store target')
+  }
+  if (['approve', 'reject', 'edit', 'restore'].includes(action) && !targetId) {
+    throw new ProtocolError('Content moderation action requires a target id')
+  }
+  if (action === 'edit' && (!edits || !Object.keys(edits).length)) throw new ProtocolError('Edit action requires moderation edits')
+  if (action === 'store-ban' || action === 'store-unban') {
+    if (!targetPubkey) throw new ProtocolError('Store publishing ban requires a target pubkey')
+    if (!storeAddress) throw new ProtocolError('Store publishing ban requires a valid store address')
+    if (action === 'store-ban' && expiresAt !== undefined && expiresAt <= createdAt) {
+      throw new ProtocolError('Store ban expiry must be in the future')
+    }
+  }
+  if (action === 'quorum-approve') {
+    if (targetType !== 'dispute' && targetType !== 'escrow') throw new ProtocolError('Quorum approval requires a dispute or escrow target')
+    if (!targetId) throw new ProtocolError('Quorum approval requires a target id')
+    if (rec.decision !== 'release' && rec.decision !== 'refund') throw new ProtocolError('Quorum approval requires a release or refund decision')
+  }
+  if (action === 'moderator-role-change') {
+    if (!targetPubkey) throw new ProtocolError('Moderator role change requires a target pubkey')
+    if (!roleChange) throw new ProtocolError('Moderator role change requires a role change kind')
+  }
+  if (['warning', 'suspend', 'remove', 'restrict'].includes(action) && !targetPubkey && !contentTarget && action !== 'remove') {
+    throw new ProtocolError('Enforcement action requires a target pubkey')
+  }
+  if (action === 'remove' && !targetPubkey && !contentTarget) throw new ProtocolError('Enforcement action requires a target pubkey')
+  if (
+    ['dismiss', 'warning', 'suspend', 'remove', 'restrict', 'reopen', 'appeal-decision', 'reject', 'edit', 'restore', 'store-ban', 'store-unban', 'quorum-approve', 'moderator-role-change'].includes(action) &&
+    !reason
+  ) {
     throw new ProtocolError('A moderation decision requires a written reason')
   }
   if (action === 'assign' && !assignedModeratorPubkey) throw new ProtocolError('Assignment requires a moderator pubkey')
@@ -1393,7 +1597,12 @@ export function normalizeModerationActionPayload(input: unknown): DatingModerati
   if (action === 'suspend' && expiresAt !== undefined && expiresAt <= createdAt) throw new ProtocolError('Suspension expiry must be in the future')
   if (action === 'restrict' && expiresAt !== undefined && expiresAt <= createdAt) throw new ProtocolError('Restriction expiry must be in the future')
   if ((action === 'appeal-claim' || action === 'appeal-decision') && !appealId) throw new ProtocolError('Appeal action requires an appeal id')
-  if (action === 'appeal-decision' && (!decision || !targetDecisionEventId || !targetPubkey)) {
+  if (
+    action === 'appeal-decision' &&
+    ((decision !== 'upheld' && decision !== 'overturned' && decision !== 'modified') ||
+      !targetDecisionEventId ||
+      !targetPubkey)
+  ) {
     throw new ProtocolError('Appeal decision requires outcome, target decision and target pubkey')
   }
   return {
@@ -1413,6 +1622,17 @@ export function normalizeModerationActionPayload(input: unknown): DatingModerati
     ...(expiresAt !== undefined ? { expiresAt } : {}),
     ...(decision ? { decision } : {}),
     ...(targetDecisionEventId ? { targetDecisionEventId } : {}),
+    ...(targetType ? { targetType } : {}),
+    ...(targetId ? { targetId } : {}),
+    ...(storeAddress ? { storeAddress } : {}),
+    ...(productId ? { productId } : {}),
+    ...(previousState ? { previousState } : {}),
+    ...(resultingState ? { resultingState } : {}),
+    ...(edits ? { edits } : {}),
+    ...(moderatorScopes ? { moderatorScopes } : {}),
+    ...(suspendedUntil !== undefined ? { suspendedUntil } : {}),
+    ...(roleChange ? { roleChange } : {}),
+    ...(conflictPubkeys ? { conflictPubkeys } : {}),
   }
 }
 
@@ -1577,12 +1797,15 @@ export function parseDatingSealedEvent(event: Event): { entity: 'report' | 'appe
   return { entity, eventId: event.id, authorPubkey: event.pubkey.toLowerCase(), eventCreatedAtSec: event.created_at, envelope }
 }
 
-export function buildDatingGovernanceTemplate(payload: DatingGovernancePayload, opts: { hashtag: string; createdAt?: number }): EventTemplate {
+export function buildDatingGovernanceTemplate(
+  payload: DatingGovernancePayload,
+  opts: { hashtag: string; createdAt?: number; dTag?: string },
+): EventTemplate {
   const normalized = normalizeGovernancePayload(payload)
   return {
     kind: KINDS.DATING_GOVERNANCE,
     created_at: opts.createdAt ?? nowSec(),
-    tags: [['d', 'dating-governance'], ['t', normalizeHashtag(opts.hashtag)], ['t', DATING_MARKERS.GOVERNANCE], ['client', CLIENT_TAG]],
+    tags: [['d', opts.dTag ?? 'dating-governance'], ['t', normalizeHashtag(opts.hashtag)], ['t', DATING_MARKERS.GOVERNANCE], ['client', CLIENT_TAG]],
     content: JSON.stringify(normalized),
   }
 }
@@ -1590,8 +1813,13 @@ export function buildDatingGovernanceTemplate(payload: DatingGovernancePayload, 
 export function parseDatingGovernanceEvent(event: Event): { id: string; pubkey: string; createdAtSec: number; payload: DatingGovernancePayload } {
   if (event.kind !== KINDS.DATING_GOVERNANCE) throw new ProtocolError('Not a governance event')
   if (!event.tags.some((t) => t[0] === 't' && t[1] === DATING_MARKERS.GOVERNANCE)) throw new ProtocolError('Missing governance marker')
-  if (event.tags.find((t) => t[0] === 'd')?.[1] !== 'dating-governance') throw new ProtocolError('Invalid governance d tag')
+  const dTag = event.tags.find((t) => t[0] === 'd')?.[1]
+  if (!dTag) throw new ProtocolError('Invalid governance d tag')
   const payload = normalizeGovernancePayload(JSON.parse(event.content))
+  if (dTag !== 'dating-governance') {
+    const match = /^dating-governance:(\d+)$/.exec(dTag)
+    if (!match || Number(match[1]) !== payload.sequence) throw new ProtocolError('Invalid governance d tag')
+  }
   return { id: event.id, pubkey: event.pubkey.toLowerCase(), createdAtSec: event.created_at, payload }
 }
 
@@ -1614,6 +1842,10 @@ export function buildDatingModerationActionTemplate(
     ...(payload.reportId ? [['report', payload.reportId]] : []),
     ...(payload.appealId ? [['appeal', payload.appealId]] : []),
     ...(payload.targetPubkey ? [['p', payload.targetPubkey]] : []),
+    ...(payload.targetType ? [['target-type', payload.targetType]] : []),
+    ...(payload.targetId ? [['target', payload.targetId]] : []),
+    ...(payload.storeAddress ? [['store', payload.storeAddress]] : []),
+    ...(payload.roleChange ? [['role-change', payload.roleChange]] : []),
     ['client', CLIENT_TAG],
   ]
   return { kind: KINDS.DATING_MODERATION_ACTION, created_at: opts.createdAt ?? nowSec(), tags, content: JSON.stringify(payload) }
@@ -1630,6 +1862,14 @@ export function parseDatingModerationActionEvent(event: Event): DatingModeration
   if (tagReport && payload.reportId !== tagReport) throw new ProtocolError('Moderation report tag mismatch')
   const tagTarget = event.tags.find((t) => t[0] === 'p')?.[1]
   if (tagTarget && payload.targetPubkey && tagTarget.toLowerCase() !== payload.targetPubkey) throw new ProtocolError('Moderation target tag mismatch')
+  const tagTargetType = event.tags.find((t) => t[0] === 'target-type')?.[1]
+  if (tagTargetType && payload.targetType !== tagTargetType) throw new ProtocolError('Moderation target type tag mismatch')
+  const tagTargetId = event.tags.find((t) => t[0] === 'target')?.[1]
+  if (tagTargetId && payload.targetId !== tagTargetId) throw new ProtocolError('Moderation target id tag mismatch')
+  const tagStore = event.tags.find((t) => t[0] === 'store')?.[1]
+  if (tagStore && payload.storeAddress !== tagStore.toLowerCase()) throw new ProtocolError('Moderation store tag mismatch')
+  const tagRoleChange = event.tags.find((t) => t[0] === 'role-change')?.[1]
+  if (tagRoleChange && payload.roleChange !== tagRoleChange) throw new ProtocolError('Moderation role change tag mismatch')
   return {
     eventId: event.id,
     eventCreatedAtSec: event.created_at,

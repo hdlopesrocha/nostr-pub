@@ -54,6 +54,9 @@ import { socialService } from './socialService'
 import { audioService } from './audioService'
 import { donationService } from './donationService'
 import { datingService } from './datingService'
+import { platformModerationService } from './platformModerationService'
+import { calculateQuorumThreshold } from './datingGovernance'
+import { PLATFORM_REPORT_CATEGORIES, PLATFORM_REPORT_CATEGORY_LABELS, type PlatformReportCategory } from './platformModerationProtocol'
 import type { DatingPrivateProfile, DatingPhotoEntry, DatingPreferences, DatingSettings, DatingVisibility } from './datingProtocol'
 import {
   normalizeOrderSnapshotMessage,
@@ -805,11 +808,22 @@ export const api = {
 
   /** Nostr marketplace: public or password-encrypted stores, product images, orders/locks. */
   stores: {
-    list: () => storeService.stores.value.map(summarizeStore),
+    list: () => storeService.stores.value
+      .filter((store) => {
+        if (platformModerationService.isContentHidden('store', store.address)) return false
+        if (platformModerationService.isProfileContentHidden(store.pubkey)) return false
+        if (platformModerationService.storeBanFor(store.address, store.pubkey) && !store.isMine) return false
+        return true
+      })
+      .map(summarizeStore),
     refresh: (): void => storeService.refresh(),
     get: (address: string) => {
       const store = storeService.storeByAddress(address)
-      return store ? summarizeStore(store) : null
+      if (!store) return null
+      if (platformModerationService.isContentHidden('store', store.address)) return null
+      if (platformModerationService.isProfileContentHidden(store.pubkey)) return null
+      if (platformModerationService.storeBanFor(store.address, store.pubkey) && !store.isMine) return null
+      return summarizeStore(store)
     },
     /** Cross-store product search/catalog with category filter, recent or distance sorting. */
     products: (
@@ -850,7 +864,11 @@ export const api = {
       ),
     payload: (address: string): StorePayload | null => {
       const store = storeService.storeByAddress(address)
-      return store ? storeService.payloadFor(store) : null
+      if (!store) return null
+      if (platformModerationService.isContentHidden('store', store.address)) return null
+      if (platformModerationService.isProfileContentHidden(store.pubkey)) return null
+      if (platformModerationService.storeBanFor(store.address, store.pubkey) && !store.isMine) return null
+      return storeService.payloadFor(store)
     },
     /** Decrypt a private store locally with its password; rejects on wrong password. */
     unlock: async (address: string, password: string): Promise<StorePayload> => {
@@ -1090,6 +1108,18 @@ export const api = {
     accept: async (orderId: string) => JSON.parse(JSON.stringify(await disputeService.acceptArbitration(orderId))),
     decide: async (orderId: string, decision: 'release' | 'refund', reason = '') =>
       JSON.parse(JSON.stringify(await disputeService.decideDispute(orderId, decision, reason))),
+    /** Ceil(N/2) moderator quorum status for a dispute/escrow decision (separate from 1-of-N content moderation). */
+    quorum: (orderId: string, targetType: 'dispute' | 'escrow' = 'dispute') =>
+      JSON.parse(JSON.stringify(platformModerationService.disputeQuorum(targetType, orderId))),
+    approveQuorum: async (orderId: string, decision: 'release' | 'refund', reason = '') => {
+      const contract = escrowService.recordFor(orderId)?.contract
+      const conflictPubkeys = contract
+        ? [contract.buyerPubkey, contract.sellerPubkey, ...(contract.arbitratorPubkey ? [contract.arbitratorPubkey] : [])]
+        : []
+      return JSON.parse(
+        JSON.stringify(await platformModerationService.approveDisputeDecision(orderId, decision, reason, { conflictPubkeys })),
+      )
+    },
   },
 
   /** Nostr social posts, replies, chunked media, discussion groups and radio/podcast. */
@@ -1248,13 +1278,158 @@ export const api = {
     refresh: () => audioService.refresh(),
   },
 
-  /** Product text moderation (multilingual banned-word scanner). */
+  /** Unified platform moderation, governance, reports and product text scanning. Ordinary moderation is 1-of-N; escrow/dispute quorum is ceil(N/2). */
   moderation: {
+    // Existing product text scanner (compatibility preserved).
     bannedWords: () => BANNED_WORDS.map((entry) => ({ ...entry })),
     bannedWordsByLanguage: () => bannedWordsByLanguage(),
     scanText: (text: string) => findBannedWords(text),
     scanProduct: (product: Parameters<typeof productBannedMatches>[0]) => productBannedMatches(product),
     scanProducts: (products: Parameters<typeof scanProductsForBannedWords>[0]) => scanProductsForBannedWords(products),
+
+    // --- Governance / authoritative moderator status ---
+    status: () => {
+      const g = platformModerationService.governanceStatus()
+      const me = nostr.pubkey.value?.toLowerCase() ?? ''
+      return {
+        ...JSON.parse(JSON.stringify(g)),
+        isModerator: platformModerationService.isModeratorNow(me),
+        myScopes: platformModerationService.moderatorScopesFor(me),
+        trustedRoots: [...platformModerationService.trustedRoots.value],
+        enforcement: JSON.parse(JSON.stringify(platformModerationService.profileEnforcement(me))),
+        storeBans: JSON.parse(JSON.stringify(platformModerationService.storeBansFor(me))),
+        countingRule: 'ordinary-content-moderation=1-of-N; escrow-dispute=ceil(N/2)',
+      }
+    },
+    configureGovernanceRoots: (roots: string[]) => {
+      const normalized = platformModerationService.configureGovernanceRoots(roots)
+      // Keep the Dating-specific governance view synchronized through the same shared config event.
+      datingService.configureGovernanceRoots(normalized)
+      return normalized
+    },
+    bootstrapFirstModerator: async (pubkey?: string) =>
+      JSON.parse(JSON.stringify(await platformModerationService.bootstrapFirstModerator(pubkey))),
+    activeModerators: (scopes?: import('./datingProtocol').ModeratorScope[]) =>
+      platformModerationService.activeModerators(scopes),
+    moderatorScopes: (pubkey?: string) => platformModerationService.moderatorScopesFor(pubkey),
+    isModerator: (pubkey?: string, scope?: import('./datingProtocol').ModeratorScope) =>
+      platformModerationService.isModeratorNow(pubkey ?? nostr.pubkey.value, scope),
+    addModerator: async (pubkey: string, scopes?: import('./datingProtocol').ModeratorScope[]) =>
+      JSON.parse(JSON.stringify(await platformModerationService.addModerator(pubkey, scopes))),
+    removeModerator: async (pubkey: string, reason?: string) =>
+      JSON.parse(JSON.stringify(await platformModerationService.removeModerator(pubkey, reason))),
+    suspendModerator: async (pubkey: string, durationHoursOrUntil: number, reason?: string) =>
+      JSON.parse(JSON.stringify(await platformModerationService.suspendModerator(pubkey, durationHoursOrUntil, reason))),
+    restoreModerator: async (pubkey: string, reason?: string) =>
+      JSON.parse(JSON.stringify(await platformModerationService.restoreModerator(pubkey, reason))),
+
+    // --- Reports / cases / evidence ---
+    reportCategories: (): Array<{ category: PlatformReportCategory; label: string }> =>
+      PLATFORM_REPORT_CATEGORIES.map((category) => ({ category, label: PLATFORM_REPORT_CATEGORY_LABELS[category] })),
+    prepareEvidenceUpload: (file: File) => platformModerationService.prepareEvidenceUpload(file),
+    submitReport: async (input: Parameters<typeof platformModerationService.submitReport>[0]) =>
+      await platformModerationService.submitReport(input),
+    myReports: () => JSON.parse(JSON.stringify(platformModerationService.myReports())),
+    submitAppeal: (input: Parameters<typeof platformModerationService.submitAppeal>[0]) =>
+      platformModerationService.submitAppeal(input),
+    myDecisions: (pubkey?: string) => JSON.parse(JSON.stringify(platformModerationService.myDecisions(pubkey))),
+    cases: (filter: Parameters<typeof platformModerationService.listCases>[0] = {}) =>
+      JSON.parse(JSON.stringify(platformModerationService.listCases(filter))),
+    refresh: () => platformModerationService.refreshCases(),
+    casesForTarget: (targetType: import('./platformModerationProtocol').PlatformReportTargetType | 'dating', targetId: string) =>
+      JSON.parse(JSON.stringify(platformModerationService.casesForTarget(targetType, targetId))),
+    addNote: (reportId: string, text: string) => platformModerationService.addModerationNote(reportId, text),
+    evidence: (reportId: string, fileId: string) => platformModerationService.getEvidenceDataUrl(reportId, fileId),
+    evidenceAccessLog: (reportId?: string) =>
+      JSON.parse(JSON.stringify(platformModerationService.evidenceAccessHistory(reportId))),
+
+    // --- Ordinary moderation (1-of-N) ---
+    moderate: async (input: Parameters<typeof platformModerationService.moderate>[0]) =>
+      JSON.parse(JSON.stringify(await platformModerationService.moderate(input))),
+    approvePost: async (eventId: string, reason = 'Approved by moderator') =>
+      JSON.parse(JSON.stringify(await platformModerationService.moderate({ action: 'approve', targetType: 'post', targetId: eventId, reason }))),
+    rejectPost: async (eventId: string, reason: string) =>
+      JSON.parse(JSON.stringify(await platformModerationService.moderate({ action: 'reject', targetType: 'post', targetId: eventId, reason }))),
+    removePost: async (eventId: string, reason: string) =>
+      JSON.parse(JSON.stringify(await platformModerationService.moderate({ action: 'remove', targetType: 'post', targetId: eventId, reason }))),
+    restorePost: async (eventId: string, reason: string) =>
+      JSON.parse(JSON.stringify(await platformModerationService.moderate({ action: 'restore', targetType: 'post', targetId: eventId, reason }))),
+    approveStore: async (storeAddress: string, reason = 'Approved by moderator') =>
+      JSON.parse(JSON.stringify(await platformModerationService.moderate({ action: 'approve', targetType: 'store', targetId: storeAddress, storeAddress, reason }))),
+    rejectStore: async (storeAddress: string, reason: string) =>
+      JSON.parse(JSON.stringify(await platformModerationService.moderate({ action: 'reject', targetType: 'store', targetId: storeAddress, storeAddress, reason }))),
+    removeStore: async (storeAddress: string, reason: string) =>
+      JSON.parse(JSON.stringify(await platformModerationService.moderate({ action: 'remove', targetType: 'store', targetId: storeAddress, storeAddress, reason }))),
+    restoreStore: async (storeAddress: string, reason: string) =>
+      JSON.parse(JSON.stringify(await platformModerationService.moderate({ action: 'restore', targetType: 'store', targetId: storeAddress, storeAddress, reason }))),
+    approveProduct: async (storeAddress: string, productId: string, reason = 'Approved by moderator') =>
+      JSON.parse(JSON.stringify(await platformModerationService.moderate({ action: 'approve', targetType: 'product', storeAddress, productId, reason }))),
+    rejectProduct: async (storeAddress: string, productId: string, reason: string) =>
+      JSON.parse(JSON.stringify(await platformModerationService.moderate({ action: 'reject', targetType: 'product', storeAddress, productId, reason }))),
+    removeProduct: async (storeAddress: string, productId: string, reason: string) =>
+      JSON.parse(JSON.stringify(await platformModerationService.moderate({ action: 'remove', targetType: 'product', storeAddress, productId, reason }))),
+    restoreProduct: async (storeAddress: string, productId: string, reason: string) =>
+      JSON.parse(JSON.stringify(await platformModerationService.moderate({ action: 'restore', targetType: 'product', storeAddress, productId, reason }))),
+    editProduct: async (
+      storeAddress: string,
+      productId: string,
+      edits: import('./datingProtocol').ProductModerationEdits,
+      reason: string,
+    ) => JSON.parse(JSON.stringify(await platformModerationService.moderate({ action: 'edit', targetType: 'product', storeAddress, productId, edits, reason }))),
+    banStorePublisher: async (
+      targetPubkey: string,
+      storeAddress: string,
+      options: { reason: string; durationHours?: number; expiresAt?: number },
+    ) =>
+      JSON.parse(JSON.stringify(await platformModerationService.moderate({
+        action: 'store-ban',
+        targetType: 'store-publish',
+        targetPubkey,
+        storeAddress,
+        reason: options.reason,
+        ...(options.durationHours !== undefined ? { durationHours: options.durationHours } : {}),
+        ...(options.expiresAt !== undefined ? { expiresAt: options.expiresAt } : {}),
+      }))),
+    unbanStorePublisher: async (targetPubkey: string, storeAddress: string, reason = 'Store publishing ban lifted') =>
+      JSON.parse(JSON.stringify(await platformModerationService.moderate({
+        action: 'store-unban',
+        targetType: 'store-publish',
+        targetPubkey,
+        storeAddress,
+        reason,
+      }))),
+    storeBans: (pubkey?: string) => JSON.parse(JSON.stringify(platformModerationService.storeBansFor(pubkey ?? nostr.pubkey.value))),
+    profileEnforcement: (pubkey?: string) => JSON.parse(JSON.stringify(platformModerationService.profileEnforcement(pubkey ?? nostr.pubkey.value))),
+    restrictions: (pubkey?: string) => JSON.parse(JSON.stringify(platformModerationService.restrictionsFor(pubkey))),
+    checkStorePublish: (storeAddress: string, pubkey?: string) => {
+      const pk = (pubkey ?? nostr.pubkey.value).toLowerCase()
+      const ban = platformModerationService.storeBanFor(storeAddress, pk)
+      const enforcement = platformModerationService.profileEnforcement(pk)
+      return {
+        allowed: !ban && !(enforcement.removed || enforcement.suspended || enforcement.restricted),
+        storeBan: ban ? JSON.parse(JSON.stringify(ban)) : null,
+        profileEnforcement: JSON.parse(JSON.stringify(enforcement)),
+      }
+    },
+
+    // --- Escrow / dispute quorum (ceil(N/2)) ---
+    quorumThreshold: (eligibleCount: number) => calculateQuorumThreshold(eligibleCount),
+    disputeQuorum: (orderId: string, targetType: 'dispute' | 'escrow' = 'dispute') =>
+      JSON.parse(JSON.stringify(platformModerationService.disputeQuorum(targetType, orderId))),
+    approveDispute: async (orderId: string, decision: 'release' | 'refund', reason = '') => {
+      const contract = escrowService.recordFor(orderId)?.contract
+      const conflictPubkeys = contract
+        ? [contract.buyerPubkey, contract.sellerPubkey, ...(contract.arbitratorPubkey ? [contract.arbitratorPubkey] : [])]
+        : []
+      return JSON.parse(
+        JSON.stringify(await platformModerationService.approveDisputeDecision(orderId, decision, reason, { conflictPubkeys })),
+      )
+    },
+
+    // --- Audit ---
+    auditLog: (filter?: { targetType?: string; targetId?: string; action?: string }) =>
+      JSON.parse(JSON.stringify(platformModerationService.auditLog(filter ?? {}))),
+    governanceAuditLog: () => JSON.parse(JSON.stringify(platformModerationService.governanceAuditEntries())),
   },
 
   /** NIP-04 encrypted direct messages, contacts and private WebRTC room invitations. */

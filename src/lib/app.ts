@@ -24,6 +24,7 @@ import { socialService } from './socialService'
 import { audioService } from './audioService'
 import { donationService } from './donationService'
 import { datingService } from './datingService'
+import { platformModerationService } from './platformModerationService'
 import { startNotificationWatchers } from './notificationWatchers'
 import {
   buildRoomInvite,
@@ -150,6 +151,7 @@ export class AppController extends Emitter<AppEvents> {
     localFs.init()
     if (typeof window !== 'undefined') startFx()
     this.feed.on('offers', (offers) => this.emit('offers', offers))
+    platformModerationService.start()
     this.feed.start()
     cartService.start()
     paymentTracker.start()

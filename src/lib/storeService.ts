@@ -48,6 +48,8 @@ import {
 } from './catalog'
 import type { GeoPoint } from './geo'
 import { scanProductsForBannedWords } from './moderation'
+import { platformModerationService } from './platformModerationService'
+import { platformProductTargetId } from './platformModerationProtocol'
 
 export interface StoreSummary {
   address: string
@@ -641,12 +643,25 @@ export class StoreService {
     return this.storeByAddress(storeAddress(order.storePubkey, order.storeId))
   }
 
-  /** Decrypted payload for a store (public payload or unlocked private payload). */
+  /** Decrypted payload for a store (public payload or unlocked private payload), with moderator product edits applied. */
   payloadFor(store: StoreSummary): StorePayload | null {
-    const unlocked = this.unlocked[store.address]
-    if (unlocked) return unlocked
-    if (store.isPrivate) return null
-    return this.publicPayloads.get(store.address) ?? null
+    const base = this.unlocked[store.address] ?? (store.isPrivate ? null : this.publicPayloads.get(store.address) ?? null)
+    if (!base) return null
+    let changed = false
+    const products = base.products.map((product) => {
+      const edits = platformModerationService.productEdits(store.address, product.id)
+      if (!Object.keys(edits).length) return product
+      changed = true
+      return {
+        ...product,
+        ...(edits.name !== undefined ? { name: edits.name } : {}),
+        ...(edits.description !== undefined ? { description: edits.description } : {}),
+        ...(edits.category !== undefined ? { category: edits.category } : {}),
+        ...(edits.price !== undefined ? { price: edits.price } : {}),
+        ...(edits.currency !== undefined ? { currency: edits.currency as FiatCurrency } : {}),
+      }
+    })
+    return changed ? { ...base, products } : base
   }
 
   ordersForStore(storePubkey: string, storeId: string): OrderRecord[] {
@@ -668,8 +683,21 @@ export class StoreService {
       (pubkey, imageId) => this.imageFor(pubkey, imageId),
       options.near ?? null,
     )
-    const filtered = filterCatalogProducts(base, { query: options.query, category: options.category })
+    const visibleBase = this.visibleCatalogEntries(base)
+    const filtered = filterCatalogProducts(visibleBase, { query: options.query, category: options.category })
     return sortCatalogProducts(filtered, options.sort ?? 'recent')
+  }
+
+  private visibleCatalogEntries(base: CatalogProduct[]): CatalogProduct[] {
+    return base.filter((entry) => {
+      const store = this.storeByAddress(entry.storeAddress)
+      if (!store) return true
+      if (platformModerationService.isContentHidden('store', store.address)) return false
+      if (platformModerationService.isProfileContentHidden(store.pubkey)) return false
+      if (platformModerationService.storeBanFor(store.address, store.pubkey) && !store.isMine) return false
+      if (platformModerationService.isContentHidden('product', platformProductTargetId(store.address, entry.product.id))) return false
+      return true
+    })
   }
 
   /** Category counts for the currently searchable catalog (optionally filtered by search query). */
@@ -680,7 +708,7 @@ export class StoreService {
       (pubkey, imageId) => this.imageFor(pubkey, imageId),
       null,
     )
-    return catalogCategories(filterCatalogProducts(base, { query }))
+    return catalogCategories(filterCatalogProducts(this.visibleCatalogEntries(base), { query }))
   }
 
   /** Deprecated products of a store (filtered out of catalog/listings). */
@@ -899,6 +927,8 @@ export class StoreService {
     if (!payload.products.length) throw new Error('Add at least one product before publishing')
 
     const address = storeAddress(me, payload.storeId)
+    // Server-side (shared client verification) guard for store-scoped publishing bans and profile restrictions.
+    platformModerationService.assertStorePublishAllowed(me, address)
     const draft = loadStoreDraft(me)
     const lastCreated = Math.max(
       existing?.event.created_at ?? 0,
