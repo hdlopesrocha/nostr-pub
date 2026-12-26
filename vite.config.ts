@@ -11,6 +11,9 @@ export default defineConfig(({ command }) => ({
   base: command === 'build' ? (process.env.VITE_BASE_PATH || '/nostr-webrtc/') : '/',
   define: { __APP_VERSION__: JSON.stringify(pkg.version || '0.0.0') },
   plugins: [vue()],
+  optimizeDeps: {
+    include: ['@noble/curves/ed25519.js', '@noble/hashes/hmac.js'],
+  },
   server: {
     host: '127.0.0.1',
     port: 5173,

@@ -233,6 +233,7 @@ export const DATING_LIMITS = {
   evidenceRetentionDays: 180,
   maxEvidenceFiles: 4,
   maxEvidenceMessages: 30,
+  maxLoves: 128,
 } as const
 
 export const DATING_DEFAULTS = {
@@ -246,19 +247,10 @@ export const DATING_DEFAULTS = {
   interestMode: 'any' as DatingInterestMode,
   minSharedInterests: 1,
   useGeo: false,
-  showIncomingLikes: 'visible' as DatingInboxVisibility,
   notifyMatches: true,
   notifyMessages: true,
   notifyModeration: true,
   notifyReports: true,
-}
-
-export type DatingInboxVisibility = 'visible' | 'count-only' | 'hidden'
-
-export const DATING_INBOX_LABELS: Record<DatingInboxVisibility, string> = {
-  visible: 'Show who liked me',
-  'count-only': 'Show only the number of likes',
-  hidden: 'Hide incoming likes',
 }
 
 const HEX64_RE = /^[0-9a-f]{64}$/
@@ -267,6 +259,15 @@ const BASE64_RE = /^[A-Za-z0-9+/]*={0,2}$/
 
 function asRecord(v: unknown): Record<string, unknown> | null {
   return v && typeof v === 'object' && !Array.isArray(v) ? (v as Record<string, unknown>) : null
+}
+
+function exactBase64(v: unknown, bytes: number): string | null {
+  if (typeof v !== 'string' || v.length > 512 || !BASE64_RE.test(v)) return null
+  try {
+    return b64ToBytes(v).length === bytes ? v : null
+  } catch {
+    return null
+  }
 }
 
 function cleanLine(v: unknown, max: number): string {
@@ -428,7 +429,6 @@ export interface DatingPreferences {
 }
 
 export interface DatingSettings {
-  showIncomingLikes: DatingInboxVisibility
   notifyMatches: boolean
   notifyMessages: boolean
   notifyModeration: boolean
@@ -458,11 +458,34 @@ export interface DatingOutgoingLikeRecord {
   unlikeId?: string
 }
 
-export interface DatingIncomingLikeTombstone {
-  likeId: string
+export interface DatingPendingPsiSession {
+  sessionId: string
   peerPubkey: string
-  withdrawnAt: number
-  unlikeId?: string
+  likeId: string
+  sessionPrivateKey: string
+  sessionPubkey: string
+  replyPubkey: string
+  blindB64: string
+  requestHash: string
+  createdAt: number
+  expiresAt: number
+}
+
+export interface DatingPendingMatchConfirmation {
+  peerPubkey: string
+  matchId: string
+  sessionId: string
+  tokenB64: string
+  createdAt: number
+  expiresAt: number
+  sentAt?: number
+}
+
+export interface DatingPendingPsiAck {
+  peerPubkey: string
+  matchId: string
+  sessionId: string
+  createdAt: number
 }
 
 export interface DatingReportSummaryLocal {
@@ -489,8 +512,14 @@ export interface DatingPrivateState {
   liked: string[]
   /** Durable outgoing Love records (likeId/status/timestamps). `liked` is kept as the active derived pubkey list for backward compatibility. */
   outgoingLikes: DatingOutgoingLikeRecord[]
-  /** Withdrawn incoming like ids stay tombstoned so delayed likes cannot restore a withdrawn Love. */
-  incomingLikeTombstones: DatingIncomingLikeTombstone[]
+  /** Opaque private matching sessions (RFC 9497 OPRF queries) awaiting anonymous responses. */
+  pendingPsiSessions: DatingPendingPsiSession[]
+  /** Match confirmations awaiting the peer's authenticated match acknowledgment. */
+  pendingMatchConfirmations: DatingPendingMatchConfirmation[]
+  /** Match acknowledgments awaiting relay delivery. */
+  pendingPsiAcks: DatingPendingPsiAck[]
+  /** Opaque anonymous request ids already answered (replay protection across reloads). */
+  processedPsiRequests: string[]
   passed: string[]
   blocked: string[]
   matches: DatingMatchRecord[]
@@ -524,7 +553,6 @@ export function defaultDatingPreferences(): DatingPreferences {
 
 export function defaultDatingSettings(): DatingSettings {
   return {
-    showIncomingLikes: DATING_DEFAULTS.showIncomingLikes,
     notifyMatches: DATING_DEFAULTS.notifyMatches,
     notifyMessages: DATING_DEFAULTS.notifyMessages,
     notifyModeration: DATING_DEFAULTS.notifyModeration,
@@ -571,11 +599,9 @@ export function normalizePreferences(input: unknown): DatingPreferences {
 
 export function normalizeSettings(input: unknown): DatingSettings {
   const rec = asRecord(input) ?? {}
-  const show = rec.showIncomingLikes === 'count-only' || rec.showIncomingLikes === 'hidden' || rec.showIncomingLikes === 'visible'
-    ? rec.showIncomingLikes
-    : 'visible'
+  // Legacy incoming-Love visibility settings are intentionally dropped: unilateral
+  // Loves are never disclosed to recipients, so there is no visibility mode.
   return {
-    showIncomingLikes: show,
     notifyMatches: rec.notifyMatches !== false,
     notifyMessages: rec.notifyMessages !== false,
     notifyModeration: rec.notifyModeration !== false,
@@ -667,22 +693,110 @@ export function normalizePrivateState(input: unknown): DatingPrivateState {
     }
   }
   const liked = [...new Set(outgoingLikes.filter((r) => r.status === 'active').map((r) => r.peerPubkey))]
-  const incomingLikeTombstones: DatingIncomingLikeTombstone[] = []
-  const seenTombstoneIds = new Set<string>()
-  if (Array.isArray(rec.incomingLikeTombstones)) {
-    for (const raw of rec.incomingLikeTombstones) {
+  const pendingPsiSessions: DatingPendingPsiSession[] = []
+  const seenPsiSessions = new Set<string>()
+  if (Array.isArray(rec.pendingPsiSessions)) {
+    for (const raw of rec.pendingPsiSessions) {
       const r = asRecord(raw)
       if (!r) continue
-      const likeId = typeof r.likeId === 'string' && ID_RE.test(r.likeId) ? r.likeId : null
+      const sessionId = typeof r.sessionId === 'string' && ID_RE.test(r.sessionId) ? r.sessionId : null
       const peerPubkey = maybePubkey(r.peerPubkey)
-      if (!likeId || !peerPubkey || seenTombstoneIds.has(likeId)) continue
-      seenTombstoneIds.add(likeId)
-      incomingLikeTombstones.push({
-        likeId,
+      const likeId = typeof r.likeId === 'string' && ID_RE.test(r.likeId) ? r.likeId : null
+      const sessionPrivateKey = typeof r.sessionPrivateKey === 'string' && HEX64_RE.test(r.sessionPrivateKey.toLowerCase())
+        ? r.sessionPrivateKey.toLowerCase()
+        : null
+      const sessionPubkey = maybePubkey(r.sessionPubkey)
+      const replyPubkey = maybePubkey(r.replyPubkey)
+      const blindB64 = exactBase64(r.blindB64, 32)
+      const requestHash = typeof r.requestHash === 'string' && HEX64_RE.test(r.requestHash.toLowerCase()) ? r.requestHash.toLowerCase() : null
+      const createdAt = typeof r.createdAt === 'number' && Number.isFinite(r.createdAt) ? Math.floor(r.createdAt) : null
+      const expiresAt = typeof r.expiresAt === 'number' && Number.isFinite(r.expiresAt) ? Math.floor(r.expiresAt) : null
+      if (
+        !sessionId ||
+        !peerPubkey ||
+        !likeId ||
+        !sessionPrivateKey ||
+        !sessionPubkey ||
+        !replyPubkey ||
+        !blindB64 ||
+        !requestHash ||
+        createdAt === null ||
+        expiresAt === null ||
+        expiresAt <= now ||
+        expiresAt <= createdAt ||
+        expiresAt - createdAt > 14 * 86_400_000 ||
+        seenPsiSessions.has(sessionId) ||
+        pendingPsiSessions.length >= 128
+      ) {
+        continue
+      }
+      seenPsiSessions.add(sessionId)
+      pendingPsiSessions.push({
+        sessionId,
         peerPubkey,
-        withdrawnAt: typeof r.withdrawnAt === 'number' && Number.isFinite(r.withdrawnAt) ? Math.floor(r.withdrawnAt) : now,
-        ...(typeof r.unlikeId === 'string' && ID_RE.test(r.unlikeId) ? { unlikeId: r.unlikeId } : {}),
+        likeId,
+        sessionPrivateKey,
+        sessionPubkey,
+        replyPubkey,
+        blindB64,
+        requestHash,
+        createdAt,
+        expiresAt,
       })
+    }
+  }
+  const pendingMatchConfirmations: DatingPendingMatchConfirmation[] = []
+  const seenConfirmations = new Set<string>()
+  if (Array.isArray(rec.pendingMatchConfirmations)) {
+    for (const raw of rec.pendingMatchConfirmations) {
+      const r = asRecord(raw)
+      if (!r) continue
+      const peerPubkey = maybePubkey(r.peerPubkey)
+      const matchId = typeof r.matchId === 'string' && ID_RE.test(r.matchId) ? r.matchId : null
+      const sessionId = typeof r.sessionId === 'string' && ID_RE.test(r.sessionId) ? r.sessionId : null
+      const tokenB64 = exactBase64(r.tokenB64, 64)
+      const createdAt = typeof r.createdAt === 'number' && Number.isFinite(r.createdAt) ? Math.floor(r.createdAt) : null
+      const expiresAt = typeof r.expiresAt === 'number' && Number.isFinite(r.expiresAt) ? Math.floor(r.expiresAt) : null
+      if (
+        !peerPubkey ||
+        !matchId ||
+        !sessionId ||
+        !tokenB64 ||
+        createdAt === null ||
+        expiresAt === null ||
+        expiresAt <= now ||
+        expiresAt <= createdAt ||
+        expiresAt - createdAt > 14 * 86_400_000 ||
+        seenConfirmations.has(`${matchId}|${sessionId}`) ||
+        pendingMatchConfirmations.length >= 128
+      ) {
+        continue
+      }
+      seenConfirmations.add(`${matchId}|${sessionId}`)
+      pendingMatchConfirmations.push({
+        peerPubkey,
+        matchId,
+        sessionId,
+        tokenB64,
+        createdAt,
+        expiresAt,
+        ...(typeof r.sentAt === 'number' && Number.isFinite(r.sentAt) ? { sentAt: Math.floor(r.sentAt) } : {}),
+      })
+    }
+  }
+  const pendingPsiAcks: DatingPendingPsiAck[] = []
+  const seenAcks = new Set<string>()
+  if (Array.isArray(rec.pendingPsiAcks)) {
+    for (const raw of rec.pendingPsiAcks) {
+      const r = asRecord(raw)
+      if (!r) continue
+      const peerPubkey = maybePubkey(r.peerPubkey)
+      const matchId = typeof r.matchId === 'string' && ID_RE.test(r.matchId) ? r.matchId : null
+      const sessionId = typeof r.sessionId === 'string' && ID_RE.test(r.sessionId) ? r.sessionId : null
+      const createdAt = typeof r.createdAt === 'number' && Number.isFinite(r.createdAt) ? Math.floor(r.createdAt) : now
+      if (!peerPubkey || !matchId || !sessionId || seenAcks.has(`${matchId}|${sessionId}`) || pendingPsiAcks.length >= 128) continue
+      seenAcks.add(`${matchId}|${sessionId}`)
+      pendingPsiAcks.push({ peerPubkey, matchId, sessionId, createdAt })
     }
   }
   const matches: DatingMatchRecord[] = []
@@ -708,6 +822,14 @@ export function normalizePrivateState(input: unknown): DatingPrivateState {
         ...(typeof m.lastReadAt === 'number' ? { lastReadAt: Math.floor(m.lastReadAt) } : {}),
         ...(typeof m.lastMessageAt === 'number' ? { lastMessageAt: Math.floor(m.lastMessageAt) } : {}),
       })
+    }
+  }
+  const processedPsiRequests: string[] = []
+  if (Array.isArray(rec.processedPsiRequests)) {
+    for (const raw of rec.processedPsiRequests) {
+      if (typeof raw !== 'string' || !ID_RE.test(raw) || processedPsiRequests.includes(raw)) continue
+      processedPsiRequests.push(raw)
+      if (processedPsiRequests.length >= 256) break
     }
   }
   const reports: DatingReportSummaryLocal[] = []
@@ -752,7 +874,10 @@ export function normalizePrivateState(input: unknown): DatingPrivateState {
     settings: normalizeSettings(rec.settings),
     liked,
     outgoingLikes,
-    incomingLikeTombstones,
+    pendingPsiSessions,
+    pendingMatchConfirmations,
+    pendingPsiAcks,
+    processedPsiRequests,
     passed: pubkeySet(rec.passed),
     blocked: pubkeySet(rec.blocked),
     matches,
@@ -1002,28 +1127,6 @@ export function buildDiscoverableCard(
 // Letters (NIP-44 encrypted over existing MessengerService kind-4 DMs)
 // ---------------------------------------------------------------------------
 
-export interface DatingLikeLetter {
-  v: 1
-  type: 'dating-envelope'
-  kind: 'like'
-  likeId: string
-  fromPubkey: string
-  toPubkey: string
-  createdAt: number
-  profileUpdatedAt: number
-}
-
-export interface DatingUnlikeLetter {
-  v: 1
-  type: 'dating-envelope'
-  kind: 'unlike'
-  unlikeId: string
-  likeId: string
-  fromPubkey: string
-  toPubkey: string
-  createdAt: number
-}
-
 export interface DatingMatchProfileLetter {
   v: 1
   type: 'dating-envelope'
@@ -1083,8 +1186,6 @@ export interface DatingUnmatchLetter {
 }
 
 export type DatingLetter =
-  | DatingLikeLetter
-  | DatingUnlikeLetter
   | DatingMatchProfileLetter
   | DatingMessageLetter
   | DatingKeyRotateLetter
@@ -1103,35 +1204,6 @@ function parseLetterBase(input: unknown): { rec: Record<string, unknown>; from: 
 export function normalizeDatingLetter(input: unknown): DatingLetter {
   const { rec, from, to, createdAt } = parseLetterBase(input)
   const kind = rec.kind
-  if (kind === 'like') {
-    const likeId = typeof rec.likeId === 'string' && ID_RE.test(rec.likeId) ? rec.likeId : null
-    if (!likeId) throw new ProtocolError('Invalid Dating like id')
-    return {
-      v: 1,
-      type: 'dating-envelope',
-      kind: 'like',
-      likeId,
-      fromPubkey: from,
-      toPubkey: to,
-      createdAt,
-      profileUpdatedAt: typeof rec.profileUpdatedAt === 'number' ? Math.floor(rec.profileUpdatedAt) : createdAt,
-    }
-  }
-  if (kind === 'unlike') {
-    const unlikeId = typeof rec.unlikeId === 'string' && ID_RE.test(rec.unlikeId) ? rec.unlikeId : null
-    const likeId = typeof rec.likeId === 'string' && ID_RE.test(rec.likeId) ? rec.likeId : null
-    if (!unlikeId || !likeId) throw new ProtocolError('Invalid Dating unlike letter ids')
-    return {
-      v: 1,
-      type: 'dating-envelope',
-      kind: 'unlike',
-      unlikeId,
-      likeId,
-      fromPubkey: from,
-      toPubkey: to,
-      createdAt,
-    }
-  }
   if (kind === 'match-profile') {
     const matchId = typeof rec.matchId === 'string' && ID_RE.test(rec.matchId) ? rec.matchId : null
     if (!matchId) throw new ProtocolError('Invalid match profile id')
