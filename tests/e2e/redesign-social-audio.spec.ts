@@ -1,7 +1,7 @@
 import { expect, test, type BrowserContext, type Page } from '@playwright/test'
 import * as btc from '@scure/btc-signer'
 import { bytesToHex } from '@noble/hashes/utils.js'
-import { FAST, newClient, relayEvents, resetRelay } from './helpers'
+import { FAST, newClient, relayEvents, resetRelay, showGlobalFeed } from './helpers'
 
 const MOCK_API = 'http://mock.btc/api'
 const BTC_QUERY = `${FAST}&btcApi=${encodeURIComponent(MOCK_API)}`
@@ -74,7 +74,9 @@ test.describe('Post discussions, Bitcoin donations and integrated audio conversa
     test.setTimeout(120_000)
     await resetRelay(request)
     const seller = await newClient(browser, BTC_QUERY, '#/social')
+    await showGlobalFeed(seller.page)
     const buyer = await newClient(browser, BTC_QUERY, '#/social')
+    await showGlobalFeed(buyer.page)
     const sellerChain = await installDonationChainMock(seller.context)
     const buyerChain = await installDonationChainMock(buyer.context)
     void sellerChain
@@ -160,8 +162,11 @@ test.describe('Post discussions, Bitcoin donations and integrated audio conversa
     test.setTimeout(180_000)
     await resetRelay(request)
     const host = await newClient(browser, AUDIO_QUERY, '#/social')
+    await showGlobalFeed(host.page)
     const buyer = await newClient(browser, AUDIO_QUERY, '#/social')
+    await showGlobalFeed(buyer.page)
     const carol = await newClient(browser, AUDIO_QUERY, '#/social')
+    await showGlobalFeed(carol.page)
 
     const hostPk = await host.page.evaluate(() => window.NostrWebRTC.identity.getPublicKey())
     const buyerPk = await buyer.page.evaluate(() => window.NostrWebRTC.identity.getPublicKey())
@@ -346,8 +351,11 @@ test.describe('Post discussions, Bitcoin donations and integrated audio conversa
     test.setTimeout(150_000)
     await resetRelay(request)
     const host = await newClient(browser, FAILOVER_QUERY, '#/social')
+    await showGlobalFeed(host.page)
     const buyer = await newClient(browser, FAILOVER_QUERY, '#/social')
+    await showGlobalFeed(buyer.page)
     const carol = await newClient(browser, FAILOVER_QUERY, '#/social')
+    await showGlobalFeed(carol.page)
     const hostPk = await host.page.evaluate(() => window.NostrWebRTC.identity.getPublicKey())
     const buyerPk = await buyer.page.evaluate(() => window.NostrWebRTC.identity.getPublicKey())
     const carolPk = await carol.page.evaluate(() => window.NostrWebRTC.identity.getPublicKey())

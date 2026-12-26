@@ -1,13 +1,18 @@
 /**
- * Nostr social service: posts, replies, chunked image/music uploads,
- * post-linked P2P discussion groups and radio/podcast announcements.
+ * Nostr social service.
+ *
+ * Standard kind-1 reading/pagination lives in FeedService (global + following,
+ * no hashtag requirement). This service keeps the Nostr Pub publishing/media/
+ * radio/discussion compatibility layer and delegates feed queries to
+ * FeedService so there is one social event cache.
  */
-import { reactive, ref, watch } from 'vue'
-import type { Event } from 'nostr-tools'
+import { computed, reactive, ref, watch, type Ref } from 'vue'
+import type { Event, EventTemplate } from 'nostr-tools'
 import { nostr as defaultNostr, type NostrService } from './nostr'
-import { KINDS, hasHashtag, normalizeHashtag, verifySignedEvent } from './protocol'
+import { KINDS, normalizeHashtag, verifySignedEvent } from './protocol'
 import { describeError } from './ui'
-import { platformModerationService } from './platformModerationService'
+import { FeedService } from './feedService'
+import { blossomService } from './blossomService'
 import {
   SOCIAL_MARKERS,
   buildDiscussionAnnouncementTemplate,
@@ -19,12 +24,12 @@ import {
   parseDiscussionAnnouncementEvent,
   parseRadioAnnouncementEvent,
   parseSocialMediaChunkEvent,
-  parseSocialPostEvent,
   type SocialAnnouncementRecord,
   type SocialDiscussionInfo,
   type SocialMediaRef,
   type SocialPostRecord,
   type SocialRadioInfo,
+  type StandardMediaAttachment,
 } from './socialProtocol'
 
 export interface SocialMediaUploadInput {
@@ -42,6 +47,9 @@ export interface PublishPostInput {
   body: string
   hashtags?: string[]
   images?: SocialMediaUploadInput[]
+  /** Cross-client media attachments (NIP-92 imeta). */
+  attachments?: StandardMediaAttachment[]
+  mentions?: string[]
   music?: SocialMediaUploadInput
   musicTitle?: string
   musicArtist?: string
@@ -54,120 +62,83 @@ export function socialMediaCacheKey(authorPubkey: string, mediaId: string): stri
 }
 
 export class SocialService {
-  readonly posts = ref<SocialPostRecord[]>([])
+  readonly feed: FeedService
   readonly announcements = ref<SocialAnnouncementRecord[]>([])
-  readonly loading = ref(true)
   readonly mediaCache = reactive<Record<string, string>>({})
   readonly mediaLoading = reactive<Record<string, boolean>>({})
   readonly mediaErrors = reactive<Record<string, string>>({})
+  readonly loaded = ref(true)
 
   private readonly nostr: NostrService
-  private postMap = new Map<string, SocialPostRecord>()
   private discussionMap = new Map<string, SocialAnnouncementRecord[]>()
   private radioMap = new Map<string, SocialAnnouncementRecord>()
   private announcementMap = new Map<string, SocialAnnouncementRecord>()
-  private seenEvents = new Set<string>()
-  private unsub: (() => void) | null = null
-  private stopWatch: (() => void) | null = null
+  private seenAnnouncementIds = new Set<string>()
   private stopModerationWatch: (() => void) | null = null
   private started = false
-  private hashtag = ''
 
   constructor(nostr: NostrService = defaultNostr) {
     this.nostr = nostr
+    this.feed = new FeedService(nostr)
+  }
+
+  get posts(): Ref<SocialPostRecord[]> {
+    return this.feed.posts as unknown as Ref<SocialPostRecord[]>
+  }
+
+  get loading(): Ref<boolean> {
+    return this.feed.loading as unknown as Ref<boolean>
+  }
+
+  get globalPosts(): Ref<SocialPostRecord[]> {
+    return this.feed.globalPosts as unknown as Ref<SocialPostRecord[]>
+  }
+
+  get followingPosts(): Ref<SocialPostRecord[]> {
+    return this.feed.followingPosts as unknown as Ref<SocialPostRecord[]>
+  }
+
+  get activeFeed() {
+    return this.feed.activeFeed
   }
 
   start(): void {
     if (this.started) return
     this.started = true
-    this.hashtag = this.nostr.hashtag.value
-    this.resubscribe()
-    this.stopWatch = watch(
-      () => `${this.nostr.hashtag.value}|${this.nostr.relays.value.join(',')}`,
-      () => {
-        this.hashtag = this.nostr.hashtag.value
-        this.resubscribe()
-      },
-    )
+    this.feed.setRawEventObserver((event) => this.indexRawNote(event))
+    this.feed.start()
     this.stopModerationWatch = watch(
-      () => platformModerationService.moderationRevision.value,
-      () => this.publishPosts(),
+      () => this.announcements.value.length,
+      () => this.publishAnnouncements(),
     )
   }
 
   stop(): void {
     if (!this.started) return
     this.started = false
-    this.unsub?.()
-    this.unsub = null
-    this.stopWatch?.()
+    this.feed.setRawEventObserver(null)
+    this.feed.stop()
     this.stopModerationWatch?.()
     this.stopModerationWatch = null
   }
 
   refresh(): void {
-    this.resubscribe()
+    this.feed.refresh()
   }
 
-  private resubscribe(): void {
-    this.unsub?.()
-    this.unsub = null
-    this.postMap.clear()
-    this.discussionMap.clear()
-    this.radioMap.clear()
-    this.announcementMap.clear()
-    this.seenEvents.clear()
-    this.posts.value = []
-    this.announcements.value = []
-    this.loading.value = true
-    if (!this.started) return
-    const hashtag = this.hashtag
-    this.unsub = this.nostr.subscribe(
-      [{ kinds: [KINDS.NOTE], '#t': [hashtag] }],
-      {
-        onevent: (event) => this.onEvent(event),
-        oneose: () => {
-          this.loading.value = false
-        },
-        onclose: () => {
-          this.loading.value = false
-        },
-      },
-    )
-  }
-
-  private onEvent(event: Event): void {
-    if (!hasHashtag(event, this.hashtag)) return
-    if (this.seenEvents.has(event.id)) return
-    // Never trust relay data blindly: verify the Nostr signature before indexing.
-    try {
-      if (!verifySignedEvent(event)) return
-    } catch {
-      return
-    }
-    this.seenEvents.add(event.id)
-    this.indexNote(event)
-  }
-
-  private indexNote(event: Event): void {
+  private indexRawNote(event: Event): void {
+    if (event.kind !== KINDS.NOTE) return
+    if (this.seenAnnouncementIds.has(event.id)) return
     const discussion = parseDiscussionAnnouncementEvent(event)
     if (discussion) {
+      this.seenAnnouncementIds.add(event.id)
       this.indexAnnouncement(discussion)
       return
     }
     const radio = parseRadioAnnouncementEvent(event)
     if (radio) {
+      this.seenAnnouncementIds.add(event.id)
       this.indexAnnouncement(radio)
-      return
-    }
-    try {
-      const payload = parseSocialPostEvent(event)
-      const record: SocialPostRecord = { id: event.id, eventId: event.id, event, payload }
-      this.postMap.set(event.id, record)
-      this.publishPosts()
-    } catch (err) {
-      // Non-social kind-1 notes (plain chat notes) are ignored only if empty/invalid.
-      void err
     }
   }
 
@@ -190,16 +161,6 @@ export class SocialService {
     this.publishAnnouncements()
   }
 
-  private publishPosts(): void {
-    this.posts.value = [...this.postMap.values()]
-      .filter((post) => {
-        if (platformModerationService.isContentHidden('post', post.eventId)) return false
-        if (platformModerationService.isProfileContentHidden(post.payload.authorPubkey)) return false
-        return true
-      })
-      .sort((a, b) => b.payload.createdAt - a.payload.createdAt || a.eventId.localeCompare(b.eventId))
-  }
-
   private publishAnnouncements(): void {
     const discussions = [...this.discussionMap.values()].flat()
     this.announcements.value = [...discussions, ...this.radioMap.values()].sort(
@@ -208,34 +169,29 @@ export class SocialService {
   }
 
   getPost(eventId: string): SocialPostRecord | undefined {
-    return this.postMap.get(eventId)
+    return this.feed.getPost(eventId)
   }
 
   /** All indexed posts including moderated-hidden ones (used only by the moderator dashboard). */
   allPosts(): SocialPostRecord[] {
-    return [...this.postMap.values()].sort(
-      (a, b) => b.payload.createdAt - a.payload.createdAt || a.eventId.localeCompare(b.eventId),
-    )
+    return this.feed.allPosts()
   }
 
   rootIdFor(record: SocialPostRecord): string {
-    return record.payload.replyTo?.rootId ?? record.payload.replyTo?.eventId ?? record.eventId
+    return this.feed.rootIdFor(record)
   }
 
   rootPosts(): SocialPostRecord[] {
-    return this.posts.value.filter((post) => !post.payload.replyTo)
+    return this.feed.rootPosts()
   }
 
   repliesFor(rootEventId: string): SocialPostRecord[] {
-    return this.posts.value
-      .filter((post) => post.payload.replyTo && this.rootIdFor(post) === rootEventId)
-      .sort((a, b) => a.payload.createdAt - b.payload.createdAt)
+    return this.feed.repliesFor(rootEventId)
   }
 
   discussionFor(postId: string): SocialDiscussionInfo | null {
-    // Depend on the reactive announcements list so Vue templates recompute when announcements arrive.
     const liveAnnouncements = this.announcements.value
-    const post = this.postMap.get(postId)
+    const post = this.feed.getPost(postId)
     if (post?.payload.discussion) return post.payload.discussion
     const fromAnnouncements = liveAnnouncements
       .filter((entry) => entry.kind === 'discussion' && entry.postId === postId)
@@ -247,7 +203,6 @@ export class SocialService {
   }
 
   radioStations(): SocialRadioInfo[] {
-    // Reading the reactive announcements list ensures Vue recomputes this computed when radio updates arrive.
     void this.announcements.value
     return [...this.radioMap.values()]
       .map((record) => record.info as SocialRadioInfo)
@@ -263,7 +218,7 @@ export class SocialService {
     return this.mediaCache[this.mediaKeyFor(post, ref)] ?? null
   }
 
-  /** Fetch, decrypt-free reconstruct and hash-verify chunked media from relays. */
+  /** Fetch, reconstruct and hash-verify legacy chunked media from relays. */
   async fetchMedia(post: SocialPostRecord, ref: SocialMediaRef): Promise<string> {
     const key = this.mediaKeyFor(post, ref)
     const cached = this.mediaCache[key]
@@ -293,7 +248,6 @@ export class SocialService {
           const chunk = parseSocialMediaChunkEvent(event)
           if (chunk.mediaId !== ref.id || chunk.total !== ref.chunks) continue
           if (chunk.sha256 !== ref.sha256 || chunk.index >= ref.chunks) continue
-          if (typeof parts[chunk.index] !== 'string') continue
           parts[chunk.index] = chunk.part
           found[chunk.index] = true
         } catch {
@@ -316,6 +270,11 @@ export class SocialService {
     }
   }
 
+  private async signEvent(template: EventTemplate): Promise<Event> {
+    if (typeof this.nostr.signTemplateAsync === 'function') return await this.nostr.signTemplateAsync(template)
+    return this.nostr.sign(template)
+  }
+
   private async uploadMedia(input: SocialMediaUploadInput): Promise<SocialMediaRef> {
     if (input.dataUrl.length > 5_800_000) throw new Error('Media upload is too large (max ~4 MB file)')
     const built = buildSocialMediaChunks({
@@ -330,7 +289,7 @@ export class SocialService {
     const hashtag = normalizeHashtag(this.nostr.hashtag.value)
     for (const chunk of built.chunks) {
       const template = buildSocialMediaChunkTemplate(chunk, { hashtag })
-      const event = this.nostr.sign(template)
+      const event = await this.signEvent(template)
       const res = await this.nostr.publishSigned(event, `social media ${built.mediaId} chunk ${chunk.index + 1}/${chunk.total}`)
       if (res.ok === 0) throw new Error('No relay accepted the media upload — try a smaller file or check Settings → Relays')
     }
@@ -338,13 +297,12 @@ export class SocialService {
     return built.ref
   }
 
-  private async publishPostTemplate(template: ReturnType<typeof buildSocialPostTemplate>, label: string): Promise<SocialPostRecord> {
-    const event = this.nostr.sign(template)
+  private async publishPostTemplate(template: EventTemplate, label: string): Promise<SocialPostRecord> {
+    const event = await this.signEvent(template)
     const res = await this.nostr.publishSigned(event, label)
     if (res.ok === 0) throw new Error('No relay accepted the post — check Settings → Relays')
-    this.seenEvents.add(event.id)
-    this.indexNote(event)
-    const record = this.postMap.get(event.id)
+    await this.feed.ingestEventAsync(event, true)
+    const record = this.feed.getPost(event.id)
     if (!record) throw new Error('Post was published but could not be indexed locally')
     return record
   }
@@ -352,10 +310,25 @@ export class SocialService {
   async publishPost(input: PublishPostInput): Promise<SocialPostRecord> {
     const me = this.nostr.pubkey.value
     if (!me) throw new Error('No Nostr identity available')
+    const { platformModerationService } = await import('./platformModerationService')
     platformModerationService.assertCanPublishContent(me, 'post')
     const images = (input.images ?? []).slice(0, 6)
     const media: SocialMediaRef[] = []
+    const attachments: StandardMediaAttachment[] = [...(input.attachments ?? [])]
     for (const image of images) {
+      if (blossomService.hasConfiguredServer()) {
+        try {
+          const uploaded = await blossomService.uploadDataUrl(image.dataUrl, {
+            name: image.name,
+            mime: image.mime,
+            ...(image.alt ? { alt: image.alt } : {}),
+          })
+          attachments.push(uploaded)
+          continue
+        } catch {
+          // Clear fallback: fall through to the existing chunked Nostr Pub media system.
+        }
+      }
       media.push(await this.uploadMedia({ ...image, type: 'image' }))
     }
     let music: { title: string; artist?: string; mediaId: string } | undefined
@@ -376,6 +349,8 @@ export class SocialService {
         body: input.body,
         hashtags: input.hashtags ?? [],
         media,
+        ...(attachments.length ? { attachments } : {}),
+        ...(input.mentions?.length ? { mentions: input.mentions } : {}),
         ...(music ? { music } : {}),
         ...(input.discussion ? { discussion: input.discussion } : {}),
         ...(input.donation ? { donation: input.donation } : {}),
@@ -385,9 +360,13 @@ export class SocialService {
     return this.publishPostTemplate(template, `social post ${(input.title ?? input.body).slice(0, 24)}`)
   }
 
-  async publishReply(parent: SocialPostRecord, input: { body: string; images?: SocialMediaUploadInput[]; music?: SocialMediaUploadInput; musicTitle?: string; musicArtist?: string }): Promise<SocialPostRecord> {
+  async publishReply(
+    parent: SocialPostRecord,
+    input: { body: string; images?: SocialMediaUploadInput[]; attachments?: StandardMediaAttachment[]; music?: SocialMediaUploadInput; musicTitle?: string; musicArtist?: string },
+  ): Promise<SocialPostRecord> {
     const me = this.nostr.pubkey.value
     if (!me) throw new Error('No Nostr identity available')
+    const { platformModerationService } = await import('./platformModerationService')
     platformModerationService.assertCanPublishContent(me, 'post')
     const media: SocialMediaRef[] = []
     for (const image of (input.images ?? []).slice(0, 6)) media.push(await this.uploadMedia({ ...image, type: 'image' }))
@@ -401,14 +380,22 @@ export class SocialService {
         mediaId: ref.id,
       }
     }
-    const rootId = this.rootIdFor(parent)
+    const rootId = this.feed.rootIdFor(parent)
     const template = buildSocialPostTemplate(
       {
         authorPubkey: me,
         body: input.body,
-        replyTo: { eventId: parent.eventId, authorPubkey: parent.payload.authorPubkey, rootId },
+        replyTo: {
+          eventId: parent.eventId,
+          authorPubkey: parent.payload.authorPubkey,
+          rootId,
+          ...(parent.payload.authorPubkey && parent.payload.replyTo?.rootAuthorPubkey
+            ? { rootAuthorPubkey: parent.payload.replyTo.rootAuthorPubkey }
+            : {}),
+        },
         parentAuthorPubkey: parent.payload.authorPubkey,
         media,
+        ...(input.attachments?.length ? { attachments: input.attachments } : {}),
         ...(music ? { music } : {}),
       },
       { hashtag: normalizeHashtag(this.nostr.hashtag.value) },
@@ -423,11 +410,10 @@ export class SocialService {
     const template = buildDiscussionAnnouncementTemplate(postId, info, {
       hashtag: normalizeHashtag(this.nostr.hashtag.value),
     })
-    const event = this.nostr.sign(template)
+    const event = await this.signEvent(template)
     const res = await this.nostr.publishSigned(event, `post discussion ${postId.slice(0, 10)}…`)
     if (res.ok === 0) throw new Error('No relay accepted the discussion announcement')
-    this.seenEvents.add(event.id)
-    this.indexNote(event)
+    this.indexRawNote(event)
     const record = this.announcementMap.get(event.id)
     if (!record) throw new Error('Discussion announcement could not be indexed')
     return record
@@ -441,11 +427,10 @@ export class SocialService {
       hashtag: normalizeHashtag(this.nostr.hashtag.value),
       ...(text ? { text } : {}),
     })
-    const event = this.nostr.sign(template)
+    const event = await this.signEvent(template)
     const res = await this.nostr.publishSigned(event, `radio ${info.title.slice(0, 24)}`)
     if (res.ok === 0) throw new Error('No relay accepted the radio announcement')
-    this.seenEvents.add(event.id)
-    this.indexNote(event)
+    this.indexRawNote(event)
     const record = this.announcementMap.get(event.id)
     if (!record) throw new Error('Radio announcement could not be indexed')
     return record
@@ -453,7 +438,6 @@ export class SocialService {
 
   async endRadio(info: SocialRadioInfo): Promise<void> {
     if (!info.isPrivate && info.password) {
-      // avoid publishing private password for public station
       delete info.password
     }
     await this.publishRadio({ ...info, live: false })
@@ -461,4 +445,3 @@ export class SocialService {
 }
 
 export const socialService = new SocialService(defaultNostr)
-void SOCIAL_MARKERS

@@ -38,8 +38,46 @@ export const KINDS = {
   /** Nostr marketplace (see storeProtocol.ts) */
   /** NIP-02 replaceable contact list (messenger contacts) */
   CONTACTS: 3,
-  /** NIP-04 encrypted direct message */
+  /** NIP-04 encrypted direct message (legacy compatibility) */
   DM: 4,
+  /** NIP-09 deletion request */
+  DELETE_REQUEST: 5,
+  /** NIP-18 repost of a kind-1 note */
+  REPOST: 6,
+  /** NIP-25 reaction */
+  REACTION:7,
+  /** NIP-59 seal */
+  SEAL: 13,
+  /** NIP-17 private direct message (inside gift wrap) */
+  PRIVATE_DM: 14,
+  /** NIP-17 private file message */
+  FILE_DM: 15,
+  /** NIP-18 generic repost */
+  GENERIC_REPOST: 16,
+  /** NIP-17/NIP-59 gift wrap */
+  GIFT_WRAP: 1059,
+  /** NIP-51 mute list */
+  MUTE_LIST: 10000,
+  /** NIP-51 pinned notes */
+  PINNED_NOTES: 10001,
+  /** NIP-65 relay list metadata */
+  RELAY_LIST: 10002,
+  /** NIP-51 bookmarks */
+  BOOKMARKS: 10003,
+  /** NIP-17 DM relay list */
+  DM_RELAYS: 10050,
+  /** NIP-51 custom lists */
+  CUSTOM_LIST: 30000,
+  /** NIP-23 long-form article */
+  ARTICLE: 30023,
+  /** NIP-42 relay authentication */
+  AUTH: 22242,
+  /** NIP-98 HTTP authentication */
+  HTTP_AUTH: 27235,
+  /** NIP-57 zap request */
+  ZAP_REQUEST: 9734,
+  /** NIP-57 zap receipt */
+  ZAP_RECEIPT: 9735,
   /** Social media chunks (images / music), parameterized replaceable d = mediaId-part-N */
   SOCIAL_MEDIA: 30077,
   /** Self-custodial 2-of-3 Bitcoin escrow (see escrowProtocol.ts; legacy 2-of-2 v1 also read) */
@@ -74,6 +112,16 @@ export const KINDS = {
   DATING_EVIDENCE_CHUNK: 30098,
   DATING_APPEAL: 30099,
   DATING_MODERATION_ACTION: 1076,
+  /** Anonymous moderator governance envelopes (encrypted, ephemeral-signed, no roster/target tags) */
+  ANONYMOUS_GOVERNANCE: 1077,
+  /** Nostr-native games platform (see gamesProtocol.ts): immutable signed game actions */
+  GAME_ACTION: 1080,
+  /** Private game invitation / response rumor (inside NIP-59 seal + kind-1059 gift wrap) */
+  GAME_INVITE_RUMOR: 1081,
+  /** Private game hidden information rumor (Sueca hands, inside NIP-59 seal + kind-1059 gift wrap) */
+  GAME_PRIVATE_RUMOR: 1082,
+  /** Addressable game lobby / ruleset metadata (d = gameId) */
+  GAME_LOBBY: 30100,
 } as const
 
 export const MARKERS = {

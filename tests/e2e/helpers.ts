@@ -24,6 +24,14 @@ export interface StoredEvent {
   content: string
 }
 
+/** The Social tab defaults to Subscriptions; tests that exercise public notes switch to Global explicitly. */
+export async function showGlobalFeed(page: Page): Promise<void> {
+  const tab = page.locator('[data-testid="social-feed-tab-global"]')
+  await expect(tab).toBeVisible()
+  await tab.click()
+  await expect(tab).toHaveClass(/active/)
+}
+
 export async function relayEvents(request: APIRequestContext, kind?: number): Promise<StoredEvent[]> {
   const res = await request.get(`${RELAY_HTTP}/events${kind !== undefined ? `?kind=${kind}` : ''}`)
   return (await res.json()) as StoredEvent[]

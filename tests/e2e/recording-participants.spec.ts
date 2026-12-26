@@ -2,7 +2,7 @@ import { expect, test, type Page } from '@playwright/test'
 import { execFileSync, spawnSync } from 'node:child_process'
 import { mkdirSync, statSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
-import { FAST, newClient, relayEvents, resetRelay } from './helpers'
+import { FAST, newClient, relayEvents, resetRelay, showGlobalFeed } from './helpers'
 
 const AUDIO_QUERY = `${FAST}&audioHeartbeatMs=1000&audioPresenceTtlMs=6000&audioMaintenanceMs=500&audioConnectTimeoutMs=5000`
 const TMP_DIR = '/tmp/opencode'
@@ -79,7 +79,9 @@ test.describe('Live participant view, active speakers, recording and real MP4 ex
     test.setTimeout(180_000)
     await resetRelay(request)
     const host = await newClient(browser, AUDIO_QUERY, '#/social')
+    await showGlobalFeed(host.page)
     const guest = await newClient(browser, AUDIO_QUERY, '#/social')
+    await showGlobalFeed(guest.page)
     const hostPk = (await host.page.evaluate(() => window.NostrPub.identity.getPublicKey())).toLowerCase()
     const guestPk = (await guest.page.evaluate(() => window.NostrPub.identity.getPublicKey())).toLowerCase()
     mkdirSync(TMP_DIR, { recursive: true })

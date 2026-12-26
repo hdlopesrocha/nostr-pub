@@ -1,49 +1,19 @@
 /** Watches app services and feeds unobtrusive in-app notifications. */
 import { watch } from 'vue'
 import { pushNotification } from './notifications'
-import { socialService } from './socialService'
 import { donationService } from './donationService'
 import { orderService } from './orderService'
 import { audioService } from './audioService'
 import { shortNpub } from './protocol'
-import { nostr } from './nostr'
 
 let started = false
 
 export function startNotificationWatchers(): void {
   if (started) return
   started = true
-  let postsBaseline = false
-  const seenPostIds = new Set<string>()
-  watch(
-    () => [socialService.loading.value, socialService.posts.value.map((p) => p.eventId).join(',')] as const,
-    () => {
-      const posts = socialService.posts.value
-      if (!postsBaseline) {
-        if (!socialService.loading.value) {
-          postsBaseline = true
-          for (const post of posts) seenPostIds.add(post.eventId)
-        }
-        return
-      }
-      for (const post of posts) {
-        if (seenPostIds.has(post.eventId)) continue
-        seenPostIds.add(post.eventId)
-        if (post.payload.authorPubkey === nostr.pubkey.value) continue
-        const isReply = !!post.payload.replyTo
-        pushNotification({
-          id: `social:${post.eventId}`,
-          kind: 'discussion',
-          title: isReply ? 'New reply' : 'New post in the Pub',
-          body: isReply
-            ? `${shortNpub(post.payload.authorPubkey, 12, 4)} replied: ${post.payload.body.slice(0, 140)}`
-            : `${post.payload.title || post.payload.body.slice(0, 100)}`,
-          href: '#/social',
-        })
-      }
-    },
-  )
-
+  // Social interactions/replies/mentions/reactions/followers/DMs/zaps are
+  // handled by SocialNotificationService so the global feed does not generate
+  // notifications for unrelated public notes.
   let donationBaseline = false
   const seenDonationIds = new Set<string>()
   watch(

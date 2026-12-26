@@ -1,5 +1,5 @@
 import { expect, test, type Page } from '@playwright/test'
-import { FAST, newClient, resetRelay } from './helpers'
+import { FAST, newClient, resetRelay, showGlobalFeed } from './helpers'
 
 const AUDIO_QUERY = `${FAST}&audioHeartbeatMs=1000&audioPresenceTtlMs=6000&audioMaintenanceMs=500&audioConnectTimeoutMs=5000`
 
@@ -16,7 +16,9 @@ test.describe('Post conversation camera & screen sharing', () => {
     test.setTimeout(180_000)
     await resetRelay(request)
     const host = await newClient(browser, AUDIO_QUERY, '#/social')
+    await showGlobalFeed(host.page)
     const guest = await newClient(browser, AUDIO_QUERY, '#/social')
+    await showGlobalFeed(guest.page)
     const hostPk = (await host.page.evaluate(() => window.NostrPub.identity.getPublicKey())).toLowerCase()
     const guestPk = (await guest.page.evaluate(() => window.NostrPub.identity.getPublicKey())).toLowerCase()
 

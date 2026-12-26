@@ -1,48 +1,307 @@
 <script setup lang="ts">
-import { computed, onMounted, reactive, ref, watch } from 'vue'
+import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
 import {
   Bitcoin,
+  Bookmark,
+  BookmarkCheck,
   Check,
   CircleCheck,
   CircleX,
   Copy,
+  FileText,
   Flag,
+  Globe,
   Heart,
+  Home,
   Image as ImageIcon,
   LoaderCircle,
   MessageSquare,
   Mic,
   Music,
+  Pin,
+  PinOff,
   Radio,
   RefreshCw,
+  Repeat2,
+  Search,
   Send,
   ShieldCheck,
+  SmilePlus,
+  UserMinus,
+  UserPlus,
   Users,
+  VolumeX,
   Wallet,
+  WifiOff,
   X,
+  Zap,
 } from '@lucide/vue'
 import AudioConversationPanel from './AudioConversationPanel.vue'
 import ProfileAvatar from './ProfileAvatar.vue'
+import ProfileUserIdentity from './ProfileUserIdentity.vue'
+import NostrText from './NostrText.vue'
 import SocialMediaAttachment from './SocialMediaAttachment.vue'
+import StandardMediaAttachment from './StandardMediaAttachment.vue'
+import ZapDialog from './ZapDialog.vue'
+import ArticleModal from './ArticleModal.vue'
 import PlatformReportModal from './PlatformReportModal.vue'
 import { app } from '../lib/app'
 import { audioService } from '../lib/audioService'
 import { donationService, type DonationRecord } from '../lib/donationService'
 import { formatDonationBtc, formatDonationSats, type DonationStatus } from '../lib/donationProtocol'
 import { profileService } from '../lib/profileService'
+import { nip05Service } from '../lib/nip05Service'
+import { socialGraphService } from '../lib/socialGraphService'
+import { socialInteractionService } from '../lib/socialInteractionService'
+import { listService } from '../lib/listService'
 import { socialService, type SocialMediaUploadInput } from '../lib/socialService'
 import type { SocialPostRecord, SocialRadioInfo } from '../lib/socialProtocol'
+import { articleService, type ArticleRecord } from '../lib/articleService'
+import { searchService } from '../lib/searchService'
+import { zapService } from '../lib/zapService'
+import { blossomService } from '../lib/blossomService'
 import { buildRoomInvite } from '../lib/messengerProtocol'
 import { nostr, LS_KEYS, loadStoredName } from '../lib/nostr'
 import { deriveIdentityEscrowWallet, isValidBitcoinAddress, type EscrowNetwork } from '../lib/escrowBitcoin'
 import { shortNpub } from '../lib/protocol'
+import { navigateToProfile, profileHref } from '../lib/profileNavigation'
 import { describeError, toast } from '../lib/ui'
 
 const me = computed(() => nostr.pubkey.value)
 const myNpub = computed(() => nostr.npub.value)
-const posts = computed(() => socialService.rootPosts())
+const feed = socialService.feed
+const activeFeed = computed(() => feed.activeFeed.value)
+const activeFeedLabel = computed(() => (activeFeed.value === 'following' ? 'subscriptions' : 'global'))
+const posts = computed(() => {
+  void feed.revision.value
+  return feed.globalPosts.value
+})
+const feedPosts = computed(() => {
+  void feed.revision.value
+  return activeFeed.value === 'following' ? feed.followingPosts.value : feed.globalPosts.value
+})
+const feedLoading = computed(() => {
+  void feed.revision.value
+  return activeFeed.value === 'following' ? feed.loadingFollowing.value : feed.loadingGlobal.value
+})
+const feedLoadingOlder = computed(() =>
+  activeFeed.value === 'following' ? feed.loadingOlderFollowing.value : feed.loadingOlderGlobal.value,
+)
+const feedHasMore = computed(() =>
+  activeFeed.value === 'following' ? feed.hasMoreFollowing.value : feed.hasMoreGlobal.value,
+)
+const feedError = computed(() => feed.feedError.value)
+const followingCount = computed(() => socialGraphService.followingPubkeys.value.length)
 const radioStations = computed(() => socialService.radioStations())
 const loading = computed(() => socialService.loading.value)
+
+const feedEl = ref<HTMLElement | null>(null)
+const feedScrollByFeed: Record<'global' | 'following', number> = { global: 0, following: 0 }
+const pullStartY = ref(0)
+const pullDistance = ref(0)
+const pullRefreshing = ref(false)
+
+function switchFeed(next: 'global' | 'following'): void {
+  if (activeFeed.value === next) return
+  if (feedEl.value) feedScrollByFeed[activeFeed.value] = feedEl.value.scrollTop
+  feed.setActiveFeed(next)
+  void nextTick(() => {
+    if (feedEl.value) feedEl.value.scrollTop = feedScrollByFeed[next] ?? 0
+  })
+}
+
+async function refreshActiveFeed(): Promise<void> {
+  if (pullRefreshing.value) return
+  pullRefreshing.value = true
+  try {
+    if (activeFeed.value === 'following') feed.refresh()
+    else await feed.refreshGlobal()
+  } finally {
+    pullRefreshing.value = false
+    pullDistance.value = 0
+  }
+}
+
+function onFeedTouchStart(event: TouchEvent): void {
+  if (feedEl.value && feedEl.value.scrollTop <= 0) pullStartY.value = event.touches[0]?.clientY ?? 0
+  else pullStartY.value = 0
+}
+
+function onFeedTouchMove(event: TouchEvent): void {
+  if (!pullStartY.value) return
+  const y = event.touches[0]?.clientY ?? pullStartY.value
+  pullDistance.value = Math.max(0, Math.min(90, y - pullStartY.value))
+}
+
+function onFeedTouchEnd(): void {
+  if (pullDistance.value > 55) void refreshActiveFeed()
+  else pullDistance.value = 0
+  pullStartY.value = 0
+}
+
+async function loadMoreFeed(): Promise<void> {
+  await feed.loadOlder(activeFeed.value)
+}
+
+// Search state
+const searchQuery = ref('')
+const searchBusy = ref(false)
+const searchResult = computed(() => searchService.results.value)
+const showSearch = ref(false)
+async function runSearch(): Promise<void> {
+  const q = searchQuery.value.trim()
+  if (!q) {
+    searchService.clear()
+    showSearch.value = false
+    return
+  }
+  showSearch.value = true
+  searchBusy.value = true
+  try {
+    await searchService.search(q, { limit: 30 })
+  } catch (err) {
+    toast(describeError(err), 'error')
+  } finally {
+    searchBusy.value = false
+  }
+}
+function closeSearch(): void {
+  showSearch.value = false
+  searchService.clear()
+  searchQuery.value = ''
+}
+function searchOpenProfile(pk: string): void {
+  closeSearch()
+  openProfile(pk)
+}
+async function searchOpenPost(eventId: string): Promise<void> {
+  closeSearch()
+  await openPost(eventId)
+}
+function searchOpenArticle(article: ArticleRecord): void {
+  closeSearch()
+  articleModal.value = { article }
+}
+
+// Profile navigation — shared public profile page
+function openProfile(pubkey: string): void {
+  if (!/^[0-9a-f]{64}$/i.test(pubkey)) return
+  navigateToProfile(pubkey)
+}
+
+// Focused post/thread helpers
+const openedThreads = ref<Record<string, boolean>>({})
+async function openPost(eventId: string): Promise<void> {
+  const id = eventId.toLowerCase()
+  if (!/^[0-9a-f]{64}$/.test(id)) return
+  try {
+    if (!socialService.getPost(id)) await feed.loadEvent(id)
+    openedThreads.value = { ...openedThreads.value, [id]: true }
+    await feed.loadThread(id)
+    feed.setActiveFeed('global')
+    await nextTick()
+    const el = document.querySelector(`[data-event-id="${id}"]`)
+    el?.scrollIntoView({ behavior: 'smooth', block: 'center' })
+  } catch (err) {
+    toast(describeError(err), 'warning')
+  }
+}
+async function toggleThread(post: SocialPostRecord): Promise<void> {
+  const open = !openedThreads.value[post.eventId]
+  openedThreads.value = { ...openedThreads.value, [post.eventId]: open }
+  if (open) await feed.loadThread(post.eventId)
+}
+function threadIsOpen(post: SocialPostRecord): boolean {
+  return !!openedThreads.value[post.eventId]
+}
+
+// Zap & article modals
+const zapTarget = ref<{ recipientPubkey: string; eventId?: string; recipientName?: string } | null>(null)
+function openZapForPost(post: SocialPostRecord): void {
+  zapTarget.value = {
+    recipientPubkey: post.payload.authorPubkey,
+    eventId: post.eventId,
+    recipientName: displayName(post.payload.authorPubkey),
+  }
+}
+function openZapForProfile(pubkey: string): void {
+  zapTarget.value = { recipientPubkey: pubkey, recipientName: displayName(pubkey) }
+}
+const articleModal = ref<{ article?: ArticleRecord | null; startEditing?: boolean } | null>(null)
+
+// Interaction actions
+async function toggleReaction(post: SocialPostRecord, content: string): Promise<void> {
+  try {
+    await socialInteractionService.react(post.eventId, content, {
+      targetAuthor: post.payload.authorPubkey,
+      targetKind: 1,
+    })
+  } catch (err) {
+    toast(describeError(err), 'error')
+  }
+}
+async function toggleRepost(post: SocialPostRecord): Promise<void> {
+  try {
+    const summary = socialInteractionService.repostSummaryFor(post.eventId)
+    if (summary.myRepostEventId) await socialInteractionService.unrepost(post.eventId)
+    else await socialInteractionService.repost({ eventId: post.eventId, authorPubkey: post.payload.authorPubkey, kind: 1 })
+  } catch (err) {
+    toast(describeError(err), 'error')
+  }
+}
+async function toggleBookmark(post: SocialPostRecord): Promise<void> {
+  try {
+    if (listService.isBookmarked(post.eventId)) await listService.unbookmarkEvent(post.eventId)
+    else await listService.bookmarkEvent(post.eventId)
+  } catch (err) {
+    toast(describeError(err), 'error')
+  }
+}
+async function togglePin(post: SocialPostRecord): Promise<void> {
+  try {
+    if (listService.isPinned(post.eventId)) await listService.unpinEvent(post.eventId)
+    else await listService.pinEvent(post.eventId, post.payload.authorPubkey)
+  } catch (err) {
+    toast(describeError(err), 'error')
+  }
+}
+async function toggleMuteAuthor(post: SocialPostRecord): Promise<void> {
+  try {
+    if (listService.isPubkeyMuted(post.payload.authorPubkey)) await listService.unmutePubkey(post.payload.authorPubkey)
+    else await listService.mutePubkey(post.payload.authorPubkey)
+  } catch (err) {
+    toast(describeError(err), 'error')
+  }
+}
+async function deleteOwnPost(post: SocialPostRecord): Promise<void> {
+  try {
+    await listService.deleteOwnEvent(post.eventId, post.payload.authorPubkey)
+    toast('Deletion request published (NIP-09)', 'success')
+  } catch (err) {
+    toast(describeError(err), 'error')
+  }
+}
+function openZapProfileFromPost(post: SocialPostRecord): void {
+  openZapForProfile(post.payload.authorPubkey)
+}
+async function sharePost(post: SocialPostRecord): Promise<void> {
+  const uri = `nostr:${post.eventId}`
+  try {
+    await navigator.clipboard.writeText(uri)
+    toast('Event id copied', 'success')
+  } catch {
+    toast(post.eventId, 'info')
+  }
+}
+function reactionSummaryFor(post: SocialPostRecord) {
+  return socialInteractionService.reactionSummaryFor(post.eventId)
+}
+function repostSummaryFor(post: SocialPostRecord) {
+  return socialInteractionService.repostSummaryFor(post.eventId)
+}
+function zapSummaryFor(post: SocialPostRecord) {
+  return zapService.summaryForEvent(post.eventId)
+}
 
 const activeReplyId = ref('')
 const replyText = ref('')
@@ -85,7 +344,10 @@ function openPlatformReport(post: SocialPostRecord): void {
 }
 
 function openPlatformProfileReport(post: SocialPostRecord): void {
-  const pk = post.payload.authorPubkey
+  reportProfileByPubkey(post.payload.authorPubkey)
+}
+
+function reportProfileByPubkey(pk: string): void {
   platformReportTarget.value = {
     targetType: 'profile',
     targetId: pk,
@@ -141,14 +403,18 @@ watch(
 watch(
   () => {
     const ids = [me.value]
-    for (const post of socialService.rootPosts()) {
+    for (const post of feedPosts.value.slice(0, 60)) {
       ids.push(post.payload.authorPubkey)
-      for (const reply of socialService.repliesFor(post.eventId)) ids.push(reply.payload.authorPubkey)
+      for (const mention of post.payload.mentions ?? []) ids.push(mention)
       for (const d of donationService.donationsFor(post.eventId)) ids.push(d.payload.donorPubkey)
     }
     return ids.filter(Boolean)
   },
-  (ids) => profileService.ensureProfiles(ids),
+  (ids) => {
+    profileService.ensureProfiles(ids)
+    const postIds = feedPosts.value.slice(0, 40).map((p) => p.eventId)
+    void socialInteractionService.ensureForEvents(postIds)
+  },
   { immediate: true },
 )
 
@@ -535,8 +801,39 @@ watch(
   },
 )
 
+function openFromLocation(): void {
+  try {
+    const hash = location.hash
+    const q = hash.indexOf('?')
+    if (q < 0) return
+    const params = new URLSearchParams(hash.slice(q + 1))
+    const profile = params.get('profile')
+    const post = params.get('post')
+    if (profile) {
+      if (profile === 'me') {
+        const me = nostr.pubkey.value
+        if (me) navigateToProfile(me)
+      } else {
+        location.hash = `#/profile/${encodeURIComponent(profile)}`
+      }
+    } else if (post) void openPost(post)
+  } catch {
+    /* ignore malformed hash */
+  }
+}
+
+function onHashChange(): void {
+  openFromLocation()
+}
+
 onMounted(() => {
   socialService.refresh()
+  openFromLocation()
+  window.addEventListener('hashchange', onHashChange)
+})
+
+onBeforeUnmount(() => {
+  window.removeEventListener('hashchange', onHashChange)
 })
 </script>
 
@@ -552,14 +849,87 @@ onMounted(() => {
             to every post. No central server, no accounts — just Nostr and encrypted P2P audio.
           </p>
         </div>
-        <button type="button" class="btn btn-outline" :disabled="loading" @click="socialService.refresh()">
-          <RefreshCw :size="15" :class="{ spin: loading }" /> Refresh feed
-        </button>
+        <div class="social-head-actions">
+          <form class="social-search-form" role="search" @submit.prevent="runSearch">
+            <Search :size="14" />
+            <input
+              v-model="searchQuery"
+              class="input social-search-input"
+              placeholder="Search posts, #tags, npub, NIP-05, articles…"
+              data-testid="social-search-input"
+              aria-label="Search Nostr"
+            />
+            <button type="submit" class="btn btn-soft btn-sm" :disabled="searchBusy" data-testid="social-search-btn">
+              <LoaderCircle v-if="searchBusy" :size="14" class="spin" /><Search v-else :size="14" /> Search
+            </button>
+          </form>
+          <button type="button" class="btn btn-outline" :disabled="loading || pullRefreshing" data-testid="social-refresh-btn" @click="refreshActiveFeed">
+            <RefreshCw :size="15" :class="{ spin: loading || pullRefreshing }" /> Refresh {{ activeFeedLabel }}
+          </button>
+        </div>
       </header>
 
       <div v-if="composerError" class="banner banner-error" data-testid="social-error">
         <CircleX :size="15" /><span>{{ composerError }}</span>
       </div>
+
+      <section v-if="showSearch" class="panel social-search-results" data-testid="social-search-results">
+        <div class="search-results-head">
+          <strong>Search results for “{{ searchResult.query }}”</strong>
+          <span class="muted small">
+            <template v-if="searchResult.sources.nip50">NIP-50 relay search</template>
+            <template v-if="searchResult.sources.nip50 && searchResult.sources.local"> · </template>
+            <template v-if="searchResult.sources.local">local cache</template>
+            <template v-if="searchResult.sources.entity"> · entity resolution</template>
+            <template v-if="searchResult.sources.nip05"> · NIP-05</template>
+          </span>
+          <button type="button" class="icon-btn" aria-label="Close search" @click="closeSearch"><X :size="15" /></button>
+        </div>
+        <div v-for="warning in searchResult.warnings" :key="warning" class="muted small">{{ warning }}</div>
+        <div v-if="searchResult.empty && !searchBusy" class="muted small">No matches found in the configured relays or local cache.</div>
+        <div v-if="searchResult.users.length" class="search-users">
+          <button
+            v-for="user in searchResult.users"
+            :key="user.pubkey"
+            type="button"
+            class="profile-user-row"
+            data-testid="social-search-user"
+            @click="searchOpenProfile(user.pubkey)"
+          >
+            <ProfileUserIdentity :pubkey="user.pubkey" :verified-nip05="user.verifiedNip05" />
+            <span v-if="socialGraphService.isFollowing(user.pubkey)" class="badge badge-green search-following-badge" data-testid="social-search-following-badge">Following</span>
+          </button>
+        </div>
+        <div v-if="searchResult.posts.length" class="search-posts">
+          <article
+            v-for="post in searchResult.posts"
+            :key="post.eventId"
+            class="profile-post"
+            data-testid="social-search-post"
+            @click="searchOpenPost(post.eventId)"
+          >
+            <div class="profile-post-head">
+              <a class="search-author-link" :href="profileHref(post.payload.authorPubkey)" @click.stop><strong>{{ displayName(post.payload.authorPubkey) }}</strong></a>
+              <span class="muted small">{{ formatWhen(post.payload.createdAt) }}</span>
+            </div>
+            <h4 v-if="post.payload.title">{{ post.payload.title }}</h4>
+            <p>{{ post.payload.body || '(media note)' }}</p>
+          </article>
+        </div>
+        <div v-if="searchResult.articles.length" class="search-articles">
+          <article
+            v-for="article in searchResult.articles"
+            :key="article.eventId"
+            class="profile-post"
+            data-testid="social-search-article"
+            @click="searchOpenArticle(article)"
+          >
+            <span class="badge">NIP-23 article</span>
+            <h4>{{ article.title }}</h4>
+            <p class="muted small">{{ article.summary || article.content.slice(0, 160) }}</p>
+          </article>
+        </div>
+      </section>
 
       <div class="social-layout">
         <div class="social-main">
@@ -632,38 +1002,99 @@ onMounted(() => {
               </template>
             </div>
 
-            <button type="button" class="btn btn-primary publish-post-btn" data-testid="social-publish-post-btn" :disabled="publishing" @click="publishPost">
-              <LoaderCircle v-if="publishing" :size="15" class="spin" />
-              <Send v-else :size="15" />
-              {{ publishing ? 'Publishing to relays…' : 'Publish post' }}
-            </button>
+            <div class="composer-bottom-actions">
+              <button type="button" class="btn btn-outline btn-sm" data-testid="social-write-article-btn" @click="articleModal = { article: null, startEditing: true }">
+                <FileText :size="14" /> Write long-form article
+              </button>
+              <button type="button" class="btn btn-primary publish-post-btn" data-testid="social-publish-post-btn" :disabled="publishing" @click="publishPost">
+                <LoaderCircle v-if="publishing" :size="15" class="spin" />
+                <Send v-else :size="15" />
+                {{ publishing ? 'Publishing to relays…' : 'Publish post' }}
+              </button>
+            </div>
           </section>
 
-          <!-- Feed -->
-          <div v-if="loading && !posts.length" class="panel feed-empty">Loading conversations from relays…</div>
-          <div v-else-if="!posts.length" class="panel feed-empty">
-            <MessageSquare :size="28" />
-            <h3>The Pub is quiet right now</h3>
-            <p class="muted">Start the first conversation — share a note, add music or invite people to a live audio chat.</p>
+          <!-- Feed tabs -->
+          <nav class="feed-tabs" aria-label="Social feeds" data-testid="social-feed-tabs">
+            <button
+              type="button"
+              class="feed-tab"
+              :class="{ active: activeFeed === 'following' }"
+              data-testid="social-feed-tab-following"
+              @click="switchFeed('following')"
+            >
+              <Users :size="15" /> Subscriptions <span class="count-pill">{{ followingCount }}</span>
+            </button>
+            <button
+              type="button"
+              class="feed-tab"
+              :class="{ active: activeFeed === 'global' }"
+              data-testid="social-feed-tab-global"
+              @click="switchFeed('global')"
+            >
+              <Globe :size="15" /> Global
+            </button>
+            <span class="feed-tab-note muted small">
+              {{
+                activeFeed === 'following'
+                  ? `Posts from ${followingCount} followed account${followingCount === 1 ? '' : 's'} (NIP-02 kind 3)`
+                  : 'Public kind-1 notes from configured read relays (no app hashtag required)'
+              }}
+            </span>
+          </nav>
+
+          <div v-if="pullDistance > 0 || pullRefreshing" class="pull-refresh" data-testid="social-pull-refresh">
+            <RefreshCw :size="14" :class="{ spin: pullRefreshing || pullDistance > 55 }" />
+            {{ pullRefreshing ? 'Refreshing…' : pullDistance > 55 ? 'Release to refresh' : 'Pull to refresh' }}
           </div>
 
-          <section v-else class="posts-feed" data-testid="social-feed">
+          <div v-if="feedError" class="banner banner-error" data-testid="social-feed-error">
+            <WifiOff :size="15" /> {{ feedError }}
+          </div>
+
+          <!-- Feed -->
+          <div
+            ref="feedEl"
+            class="feed-scroll"
+            @touchstart.passive="onFeedTouchStart"
+            @touchmove.passive="onFeedTouchMove"
+            @touchend="onFeedTouchEnd"
+          >
+            <div v-if="feedLoading && !feedPosts.length" class="panel feed-empty" data-testid="social-feed-loading">
+              <LoaderCircle :size="22" class="spin" /> Loading {{ activeFeedLabel }} notes from relays…
+            </div>
+            <div v-else-if="!feedPosts.length && activeFeed === 'following'" class="panel feed-empty" data-testid="social-following-empty">
+              <Users :size="28" />
+              <h3>Your Subscriptions feed is quiet</h3>
+              <p class="muted">Subscribe (follow) accounts using NIP-02 kind-3 contact lists to see their posts here. Open a profile or search for an npub, or switch to Global to discover public notes.</p>
+            </div>
+            <div v-else-if="!feedPosts.length" class="panel feed-empty" data-testid="social-global-empty">
+              <MessageSquare :size="28" />
+              <h3>No public notes loaded yet</h3>
+              <p class="muted">Configured read relays returned no kind-1 notes. Check Settings → Relays or refresh.</p>
+            </div>
+
+            <section v-else class="posts-feed" data-testid="social-feed" :data-active-feed="activeFeed">
             <article
-              v-for="post in posts"
+              v-for="post in feedPosts"
               :key="post.eventId"
               class="social-post panel"
+              :class="{ 'post-is-reply': !!post.payload.replyTo }"
               :data-event-id="post.eventId"
               :data-author="post.payload.authorPubkey"
             >
               <header class="post-head">
-                <div class="post-author">
-                  <ProfileAvatar :pubkey="post.payload.authorPubkey" :name="displayName(post.payload.authorPubkey)" />
+                <button type="button" class="post-author post-author-btn" @click="openProfile(post.payload.authorPubkey)">
+                  <ProfileAvatar :pubkey="post.payload.authorPubkey" :name="displayName(post.payload.authorPubkey)" :link="false" />
                   <div class="post-author-text">
                     <strong>{{ displayName(post.payload.authorPubkey) }}</strong>
                     <span class="muted small">{{ shortNpub(post.payload.authorPubkey, 14, 5) }} · {{ formatWhen(post.payload.createdAt) }}</span>
                   </div>
-                </div>
+                </button>
                 <div class="post-head-actions">
+                  <span v-if="post.payload.replyTo" class="badge">Reply</span>
+                  <span v-if="listService.isPinned(post.eventId)" class="badge badge-violet"><Pin :size="11" /> Pinned</span>
+                  <span v-if="post.payload.authorPubkey === me" class="badge badge-green">You</span>
                   <span v-if="hasAudioConversation(post)" class="badge badge-red"><span class="pulse-dot"></span> Live audio</span>
                   <a v-if="post.payload.authorPubkey !== me" class="btn btn-ghost btn-sm" :href="`#/messenger?peer=${post.payload.authorPubkey}`">
                     <MessageSquare :size="13" /> Message
@@ -672,14 +1103,23 @@ onMounted(() => {
               </header>
 
               <h3 v-if="post.payload.title" class="post-title">{{ post.payload.title }}</h3>
-              <p v-if="post.payload.body" class="post-body">{{ post.payload.body }}</p>
+              <p v-if="post.payload.body" class="post-body"><NostrText :text="post.payload.body" /></p>
 
               <div v-if="post.payload.media.length" class="post-media-list">
                 <SocialMediaAttachment v-for="media in post.payload.media" :key="media.id" :post="post" :media="media" />
               </div>
+              <div v-if="post.payload.attachments?.length" class="post-media-list" data-testid="post-standard-media">
+                <StandardMediaAttachment v-for="att in post.payload.attachments" :key="att.url" :attachment="att" />
+              </div>
 
               <div v-if="post.payload.hashtags.length" class="post-tags">
-                <span v-for="tag in post.payload.hashtags" :key="tag" class="badge">#{{ tag }}</span>
+                <button
+                  v-for="tag in post.payload.hashtags"
+                  :key="tag"
+                  type="button"
+                  class="badge tag-button"
+                  @click="searchQuery = `#${tag}`; runSearch()"
+                >#{{ tag }}</button>
               </div>
 
               <!-- Donation summary -->
@@ -751,10 +1191,80 @@ onMounted(() => {
                 </button>
               </div>
 
+              <!-- Post interactions -->
+              <div class="post-interactions" data-testid="post-interactions">
+                <button
+                  type="button"
+                  class="interaction-btn"
+                  :class="{ active: reactionSummaryFor(post).myReaction === '+' }"
+                  data-testid="social-like-btn"
+                  @click="toggleReaction(post, '+')"
+                >
+                  <Heart :size="14" /> {{ reactionSummaryFor(post).counts['+'] ?? 0 }}
+                </button>
+                <button
+                  type="button"
+                  class="interaction-btn"
+                  :class="{ active: reactionSummaryFor(post).myReaction === '🔥' }"
+                  data-testid="social-fire-btn"
+                  @click="toggleReaction(post, '🔥')"
+                >
+                  <SmilePlus :size="14" /> {{ reactionSummaryFor(post).counts['🔥'] ?? 0 }}
+                </button>
+                <button
+                  type="button"
+                  class="interaction-btn"
+                  :class="{ active: !!repostSummaryFor(post).myRepostEventId }"
+                  data-testid="social-repost-btn"
+                  @click="toggleRepost(post)"
+                >
+                  <Repeat2 :size="14" /> {{ repostSummaryFor(post).count }}
+                </button>
+                <button
+                  type="button"
+                  class="interaction-btn"
+                  :class="{ active: listService.isBookmarked(post.eventId) }"
+                  data-testid="social-bookmark-btn"
+                  :title="listService.isBookmarked(post.eventId) ? 'Remove bookmark' : 'Bookmark (NIP-51)'"
+                  @click="toggleBookmark(post)"
+                >
+                  <component :is="listService.isBookmarked(post.eventId) ? BookmarkCheck : Bookmark" :size="14" />
+                </button>
+                <button
+                  v-if="post.payload.authorPubkey === me"
+                  type="button"
+                  class="interaction-btn"
+                  :class="{ active: listService.isPinned(post.eventId) }"
+                  data-testid="social-pin-btn"
+                  :title="listService.isPinned(post.eventId) ? 'Unpin' : 'Pin to profile (NIP-51)'"
+                  @click="togglePin(post)"
+                >
+                  <component :is="listService.isPinned(post.eventId) ? PinOff : Pin" :size="14" />
+                </button>
+                <button type="button" class="interaction-btn" data-testid="social-zap-btn" @click="openZapForPost(post)">
+                  <Zap :size="14" />
+                  <span v-if="zapSummaryFor(post).totalSats > 0">{{ zapSummaryFor(post).totalSats.toLocaleString('en-US') }} sats</span>
+                  <span v-else>Zap</span>
+                </button>
+                <button
+                  v-if="post.payload.authorPubkey !== me"
+                  type="button"
+                  class="interaction-btn"
+                  data-testid="social-mute-author-btn"
+                  :title="listService.isPubkeyMuted(post.payload.authorPubkey) ? 'Unmute' : 'Mute author'"
+                  @click="toggleMuteAuthor(post)"
+                >
+                  <VolumeX :size="14" />
+                </button>
+              </div>
+
               <!-- Post actions -->
               <div class="post-actions">
                 <button type="button" class="btn btn-ghost btn-sm reply-toggle-btn" data-testid="social-reply-btn" @click="openReply(post)">
                   <MessageSquare :size="14" /> Reply{{ replyCounts.get(post.eventId) ? ` (${replyCounts.get(post.eventId)})` : '' }}
+                </button>
+                <button type="button" class="btn btn-ghost btn-sm" data-testid="social-thread-btn" @click="toggleThread(post)">
+                  <MessageSquare :size="13" /> {{ threadIsOpen(post) ? 'Hide thread' : 'Load thread' }}
                 </button>
                 <button
                   v-if="post.payload.authorPubkey === me || hasAudioConversation(post) || latestAudioEnded(post)"
@@ -792,6 +1302,24 @@ onMounted(() => {
                 >
                   <Flag :size="13" /> Report author
                 </button>
+                <button
+                  v-if="post.payload.authorPubkey === me"
+                  type="button"
+                  class="btn btn-ghost btn-sm"
+                  data-testid="social-delete-post-btn"
+                  @click="deleteOwnPost(post)"
+                >
+                  <X :size="13" /> Delete
+                </button>
+                <button
+                  v-if="post.payload.authorPubkey === me"
+                  type="button"
+                  class="btn btn-ghost btn-sm"
+                  data-testid="social-article-from-post"
+                  @click="articleModal = { article: null, startEditing: true }"
+                >
+                  <FileText :size="13" /> Article
+                </button>
               </div>
 
               <!-- Integrated audio conversation -->
@@ -801,7 +1329,7 @@ onMounted(() => {
               />
 
               <!-- Discussion timeline: replies + donation events -->
-              <div v-if="timelineFor(post).length || activeReplyId === post.eventId" class="discussion-thread" data-testid="post-discussion">
+              <div v-if="timelineFor(post).length || activeReplyId === post.eventId || threadIsOpen(post)" class="discussion-thread" data-testid="post-discussion">
                 <div class="discussion-title-row">
                   <strong>Discussion</strong>
                   <span class="muted small">{{ replyCounts.get(post.eventId) ?? 0 }} replies · {{ donationService.summaryFor(post.eventId).count }} confirmed donations</span>
@@ -815,18 +1343,18 @@ onMounted(() => {
                     :data-reply-id="item.reply.eventId"
                   >
                     <header class="post-head">
-                      <div class="post-author">
-                        <ProfileAvatar :pubkey="item.reply.payload.authorPubkey" :name="displayName(item.reply.payload.authorPubkey)" size="sm" />
-                        <div>
+                      <button type="button" class="post-author post-author-btn" @click="openProfile(item.reply.payload.authorPubkey)">
+                        <ProfileAvatar :pubkey="item.reply.payload.authorPubkey" :name="displayName(item.reply.payload.authorPubkey)" size="sm" :link="false" />
+                        <div class="post-author-text">
                           <strong>{{ displayName(item.reply.payload.authorPubkey) }}</strong>
                           <span class="muted small">
                             replying to {{ displayName(item.reply.payload.replyTo?.authorPubkey ?? post.payload.authorPubkey) }} ·
                             {{ formatWhen(item.reply.payload.createdAt) }}
                           </span>
                         </div>
-                      </div>
+                      </button>
                     </header>
-                    <p v-if="item.reply.payload.body" class="post-body">{{ item.reply.payload.body }}</p>
+                    <p v-if="item.reply.payload.body" class="post-body"><NostrText :text="item.reply.payload.body" /></p>
                     <div v-if="item.reply.payload.media.length" class="post-media-list">
                       <SocialMediaAttachment v-for="media in item.reply.payload.media" :key="media.id" :post="item.reply" :media="media" />
                     </div>
@@ -935,7 +1463,23 @@ onMounted(() => {
                 </div>
               </div>
             </article>
-          </section>
+            </section>
+            <div class="feed-footer" data-testid="social-feed-footer">
+              <button
+                v-if="feedPosts.length && feedHasMore"
+                type="button"
+                class="btn btn-outline btn-sm load-more-btn"
+                :disabled="feedLoadingOlder"
+                data-testid="social-load-more-btn"
+                @click="loadMoreFeed"
+              >
+                <LoaderCircle v-if="feedLoadingOlder" :size="14" class="spin" />
+                <RefreshCw v-else :size="14" />
+                {{ feedLoadingOlder ? 'Loading older posts…' : `Load older ${activeFeed === 'following' ? 'subscription' : 'global'} posts` }}
+              </button>
+              <span v-else-if="feedPosts.length" class="muted small">End of currently available cached/relay notes.</span>
+            </div>
+          </div>
         </div>
 
         <!-- Sidebar -->
@@ -1005,6 +1549,20 @@ onMounted(() => {
       </div>
     </section>
 
+    <ZapDialog
+      v-if="zapTarget"
+      :recipient-pubkey="zapTarget.recipientPubkey"
+      :event-id="zapTarget.eventId"
+      :recipient-name="zapTarget.recipientName"
+      @close="zapTarget = null"
+    />
+    <ArticleModal
+      v-if="articleModal"
+      :article="articleModal.article"
+      :start-editing="articleModal.startEditing"
+      @close="articleModal = null"
+      @saved="articleModal = null"
+    />
     <PlatformReportModal
       v-if="platformReportTarget"
       :target-type="platformReportTarget.targetType"
@@ -1044,7 +1602,9 @@ onMounted(() => {
 .checkbox-row { display: flex; align-items: center; gap: 8px; font-size: 12.5px; color: var(--text-soft); }
 .checkbox-row input { accent-color: var(--accent); }
 .checkbox-row span { display: inline-flex; align-items: center; gap: 5px; }
-.publish-post-btn { align-self: flex-end; }
+.publish-post-btn { align-self: flex-end; margin-left: auto; }
+.spin { animation: spin 1s linear infinite; }
+@keyframes spin { to { transform: rotate(360deg); } }
 .posts-feed { display: flex; flex-direction: column; gap: 14px; }
 .social-post { display: flex; flex-direction: column; gap: 10px; padding: 16px; }
 .post-head { display: flex; justify-content: space-between; gap: 8px; align-items: center; flex-wrap: wrap; }
@@ -1096,6 +1656,35 @@ onMounted(() => {
 .radio-card-top { display: flex; justify-content: space-between; gap: 6px; align-items: center; }
 .radio-card-top strong { display: inline-flex; align-items: center; gap: 5px; font-size: 12.5px; }
 .radio-listen-btn { align-self: flex-start; }
+.social-head-actions { display: flex; flex-direction: column; gap: 8px; align-items: flex-end; min-width: min(100%, 420px); }
+.social-search-form { display: flex; align-items: center; gap: 6px; width: 100%; padding: 4px 6px 4px 10px; border: 1px solid var(--border); border-radius: 12px; background: rgba(9, 9, 11, 0.55); }
+.social-search-form svg { color: var(--faint); flex: none; }
+.social-search-input { border: 0; background: transparent; padding-left: 2px; min-height: 34px; }
+.social-search-results { display: flex; flex-direction: column; gap: 9px; padding: 13px; }
+.search-results-head { display: flex; align-items: baseline; gap: 8px; flex-wrap: wrap; }
+.search-results-head .icon-btn { margin-left: auto; }
+.search-users, .search-posts, .search-articles { display: flex; flex-direction: column; gap: 7px; }
+.profile-user-row { display: flex; align-items: center; gap: 8px; background: transparent; border: 1px solid var(--border); border-radius: 10px; padding: 7px 9px; color: inherit; text-align: left; cursor: pointer; }
+.search-following-badge { flex: none; align-self: center; }
+.profile-post { padding: 10px; border: 1px solid var(--border); border-radius: 11px; background: rgba(255,255,255,0.025); cursor: pointer; display: flex; flex-direction: column; gap: 5px; }
+.profile-post h4 { font-size: 14px; font-weight: 700; }
+.profile-post p { color: var(--text-soft); font-size: 12.5px; white-space: pre-wrap; overflow-wrap: anywhere; }
+.profile-post-head { display: flex; justify-content: space-between; gap: 8px; font-size: 12px; }
+.composer-bottom-actions { display: flex; justify-content: space-between; gap: 8px; flex-wrap: wrap; align-items: center; }
+.feed-tabs { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; padding: 5px; border: 1px solid var(--border); border-radius: 14px; background: rgba(9, 9, 11, 0.45); }
+.feed-tab { display: inline-flex; align-items: center; gap: 6px; border: 1px solid transparent; background: transparent; color: var(--muted); border-radius: 10px; padding: 8px 14px; font-size: 13px; font-weight: 650; cursor: pointer; min-height: 40px; }
+.feed-tab.active { color: var(--text); background: rgba(255, 255, 255, 0.09); border-color: rgba(255, 255, 255, 0.24); }
+.feed-tab-note { margin-left: auto; padding-right: 8px; }
+.feed-scroll { display: flex; flex-direction: column; gap: 13px; min-height: 120px; }
+.pull-refresh { display: flex; align-items: center; justify-content: center; gap: 6px; color: var(--muted); font-size: 12px; padding: 6px; }
+.post-author-btn { border: 0; background: transparent; color: inherit; padding: 0; cursor: pointer; text-align: left; }
+.post-is-reply { border-left: 2px solid rgba(255, 255, 255, 0.18); }
+.tag-button { border: 1px solid var(--border); background: transparent; color: var(--muted); cursor: pointer; }
+.post-interactions { display: flex; align-items: center; gap: 4px; flex-wrap: wrap; }
+.interaction-btn { display: inline-flex; align-items: center; gap: 4px; border: 1px solid transparent; background: transparent; color: var(--muted); border-radius: 8px; padding: 6px 9px; font-size: 12px; cursor: pointer; min-height: 34px; }
+.interaction-btn:hover, .interaction-btn.active { color: var(--text); background: rgba(255, 255, 255, 0.07); border-color: var(--border); }
+.feed-footer { display: flex; align-items: center; justify-content: center; gap: 8px; padding: 8px 0 18px; }
+.load-more-btn { min-width: 190px; }
 .sidebar-note { padding: 15px; display: flex; flex-direction: column; gap: 8px; }
 .sidebar-note ul { margin: 0; padding-left: 18px; display: flex; flex-direction: column; gap: 5px; color: var(--muted); font-size: 12.5px; line-height: 1.5; }
 .muted { color: var(--faint); }
@@ -1111,5 +1700,12 @@ onMounted(() => {
   .social-post { padding: 13px; }
   .social-reply { margin-left: 0; }
   .btn { min-height: 40px; }
+  .social-head-actions { align-items: stretch; min-width: 100%; }
+  .feed-tab-note { display: none; }
+  .feed-tabs { justify-content: space-between; }
+  .feed-tab { flex: 1; justify-content: center; }
+  .interaction-btn { min-height: 40px; }
 }
+.search-author-link { color: inherit; text-decoration: none; }
+.search-author-link:hover { text-decoration: underline; }
 </style>

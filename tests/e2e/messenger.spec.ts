@@ -9,7 +9,7 @@ import {
 } from './helpers'
 
 test.describe('Messenger, private room invitations and seller public rooms', () => {
-  test('contacts, encrypted NIP-04 DMs both ways and private WebRTC room invitation with generated strong password', async ({
+  test('contacts, NIP-17 gift-wrapped DMs both ways, legacy NIP-04 compatibility and private WebRTC room invitation with generated strong password', async ({
     browser,
     request,
   }) => {
@@ -38,20 +38,23 @@ test.describe('Messenger, private room invitations and seller public rooms', () 
     expect(contactEvent.tags).toContainEqual(['p', buyerPk, '', 'Bob Buyer'])
     expect(contactEvent.tags).toContainEqual(['t', 'nostr-pub'])
 
-    // Seller sends a NIP-04 DM; relay only stores ciphertext.
+    // Seller sends a NIP-17 DM by default: recipient copy + sender copy as kind-1059 gift wraps.
     await seller.page.locator('.messenger-input').fill('Hi Bob — your order is ready for BTC payment.')
     await seller.page.locator('.send-message-btn').click()
     await expect(seller.page.locator('.msg-bubble', { hasText: 'ready for BTC payment' })).toBeVisible({
       timeout: 15_000,
     })
-    await expect.poll(async () => (await relayEvents(request, 4)).length).toBe(1)
-    const dm1 = (await relayEvents(request, 4))[0]
-    expect(dm1.pubkey).toBe(sellerPk)
-    expect(dm1.content).toContain('?iv=')
-    expect(dm1.content).not.toContain('ready for BTC payment')
-    expect(dm1.tags).toContainEqual(['p', buyerPk])
-    expect(dm1.tags).toContainEqual(['t', 'nostr-pub'])
-    expect(dm1.tags).toContainEqual(['t', 'nostr-dm'])
+    await expect.poll(async () => (await relayEvents(request, 1059)).length).toBe(2)
+    const wraps1 = await relayEvents(request, 1059)
+    expect(wraps1.some((wrap) => wrap.tags.some((tag) => tag[0] === 'p' && tag[1] === buyerPk))).toBe(true)
+    expect(wraps1.some((wrap) => wrap.tags.some((tag) => tag[0] === 'p' && tag[1] === sellerPk))).toBe(true)
+    for (const wrap of wraps1) {
+      expect(wrap.kind).toBe(1059)
+      expect(wrap.pubkey).not.toBe(sellerPk)
+      expect(wrap.content).not.toContain('ready for BTC payment')
+      expect(wrap.tags.some((tag) => tag[0] === 'p')).toBe(true)
+    }
+    expect(await relayEvents(request, 4)).toHaveLength(0)
 
     // Buyer (still on the Offers tab) sees an unread badge on the Messenger tab.
     await expect(buyer.page.locator('.nav-tab', { hasText: 'Messenger' }).locator('.nav-badge')).toHaveText('1', {
@@ -76,6 +79,7 @@ test.describe('Messenger, private room invitations and seller public rooms', () 
     await expect(seller.page.locator('.msg-bubble', { hasText: 'Sounds good — paying now.' })).toBeVisible({
       timeout: 20_000,
     })
+    await expect.poll(async () => (await relayEvents(request, 1059)).length).toBe(4)
 
     // Seller opens the invite modal: a strong password is generated automatically.
     await seller.page.locator('.invite-btn').click()
@@ -103,17 +107,21 @@ test.describe('Messenger, private room invitations and seller public rooms', () 
       expect(ev.content).not.toContain('Order handoff')
       expect(ev.tags).toContainEqual(['t', 'webrtc-private'])
     }
-    await expect.poll(async () => (await relayEvents(request, 4)).length).toBe(3)
+    await expect.poll(async () => (await relayEvents(request, 4)).length).toBe(1)
     // The private invite room must never appear in the public WebRTC rooms feed/API.
     await buyer.page.waitForTimeout(500)
     expect(await buyer.page.evaluate(() => window.NostrWebRTC.offers.list())).toEqual([])
     expect(await buyer.page.evaluate(() => window.NostrWebRTC.offers.rooms())).toEqual([])
-    const dms = await relayEvents(request, 4)
-    for (const ev of dms) {
-      expect(ev.content).not.toContain(invitePassword)
-      expect(ev.content).not.toContain('Order handoff')
-      expect(ev.content).not.toContain('ready for BTC payment')
-      expect(ev.content).not.toContain('Sounds good')
+    const inviteDm = (await relayEvents(request, 4))[0]
+    expect(inviteDm.content).toContain('?iv=')
+    expect(inviteDm.content).not.toContain(invitePassword)
+    expect(inviteDm.content).not.toContain('Order handoff')
+    const allWraps = await relayEvents(request, 1059)
+    for (const wrap of allWraps) {
+      expect(wrap.content).not.toContain(invitePassword)
+      expect(wrap.content).not.toContain('Order handoff')
+      expect(wrap.content).not.toContain('ready for BTC payment')
+      expect(wrap.content).not.toContain('Sounds good')
     }
 
     // Buyer receives the invite in the thread; password matches what the seller generated.
@@ -256,5 +264,60 @@ test.describe('Messenger, private room invitations and seller public rooms', () 
     await expect.poll(async () => (await relayEvents(request, 30069)).length, { timeout: 15_000 }).toBe(0)
     await seller.context.close()
     await buyer.context.close()
+  })
+
+  test('legacy NIP-04 kind-4 messages remain readable alongside NIP-17 default transport', async ({ browser, request }) => {
+    await resetRelay(request)
+    const alice = await newClient(browser, undefined, '#/p2p')
+    const bob = await newClient(browser, undefined, '#/p2p')
+    const alicePk = await alice.page.evaluate(() => window.NostrWebRTC.identity.getPublicKey())
+    const bobPk = await bob.page.evaluate(() => window.NostrWebRTC.identity.getPublicKey())
+    const bobNpub = await bob.page.evaluate(() => window.NostrWebRTC.identity.getNpub())
+
+    const sentLegacy = await alice.page.evaluate(async (npub) => {
+      const nw = window.NostrWebRTC
+      await nw.messenger.addContact(npub, 'Bob Legacy')
+      return await nw.messenger.sendMessage(npub, 'Legacy NIP-04 hello', { transport: 'nip4' })
+    }, bobNpub)
+    expect(sentLegacy).toMatchObject({ transport: 'nip4', kind: 'text', text: 'Legacy NIP-04 hello', fromMe: true })
+
+    await expect.poll(async () => (await relayEvents(request, 4)).length).toBe(1)
+    const legacyEvent = (await relayEvents(request, 4))[0]
+    expect(legacyEvent.pubkey).toBe(alicePk)
+    expect(legacyEvent.content).toContain('?iv=')
+    expect(legacyEvent.content).not.toContain('Legacy NIP-04 hello')
+    expect(legacyEvent.tags).toContainEqual(['p', bobPk])
+    expect(legacyEvent.tags).toContainEqual(['t', 'nostr-pub'])
+    expect(legacyEvent.tags).toContainEqual(['t', 'nostr-dm'])
+
+    await bob.page.locator('.nav-tab', { hasText: 'Messenger' }).click()
+    await expect(bob.page.locator('.conversation-item').first()).toBeVisible({ timeout: 20_000 })
+    await bob.page.locator('.conversation-item').first().click()
+    await expect(bob.page.locator('.msg-bubble', { hasText: 'Legacy NIP-04 hello' })).toBeVisible()
+    await expect(bob.page.locator('.msg-transport', { hasText: 'NIP4' })).toBeVisible()
+
+    // A reply defaults to NIP-17 gift wrapping and is delivered to the legacy sender.
+    const sentNip17 = await bob.page.evaluate(async (npub) => {
+      return await window.NostrWebRTC.messenger.sendMessage(npub, 'NIP-17 reply')
+    }, await alice.page.evaluate(() => window.NostrWebRTC.identity.getNpub()))
+    expect(sentNip17).toMatchObject({ transport: 'nip17', kind: 'text', text: 'NIP-17 reply' })
+    await expect.poll(async () => (await relayEvents(request, 1059)).length).toBe(2)
+    const receivedReply = await alice.page.evaluate(async (peer) => {
+      const deadline = Date.now() + 15_000
+      while (Date.now() < deadline) {
+        const match = window.NostrWebRTC.messenger.messages(peer).find((m) => m.text === 'NIP-17 reply')
+        if (match) return match
+        await new Promise((resolve) => setTimeout(resolve, 100))
+      }
+      return null
+    }, bobPk)
+    expect(receivedReply).toMatchObject({ fromMe: false, transport: 'nip17', status: 'sent' })
+    expect(await relayEvents(request, 4)).toHaveLength(1)
+    const relevantErrors = (errors: string[]) =>
+      errors.filter((error) => !/coingecko|ERR_FAILED|CORS|Access to fetch|Failed to load resource/i.test(error))
+    expect(relevantErrors(alice.errors)).toEqual([])
+    expect(relevantErrors(bob.errors)).toEqual([])
+    await alice.context.close()
+    await bob.context.close()
   })
 })

@@ -17,7 +17,10 @@ export interface NostrProfile {
   displayName: string
   about: string
   picture: string
+  banner: string
+  website: string
   nip05: string
+  lud16: string
   updatedAt: number
 }
 
@@ -26,10 +29,10 @@ function clean(v: unknown, max: number): string {
   return v.replace(/[\u0000-\u001f\u007f]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, max)
 }
 
-function cleanPicture(v: unknown): string {
+function cleanHttpUrl(v: unknown, max = 500): string {
   if (typeof v !== 'string') return ''
   const url = v.trim()
-  if (!url || url.length > 500) return ''
+  if (!url || url.length > max) return ''
   if (/^data:image\/(png|jpeg|webp|gif);base64,/i.test(url)) return url
   try {
     const parsed = new URL(url)
@@ -37,6 +40,19 @@ function cleanPicture(v: unknown): string {
   } catch {
     return ''
   }
+}
+
+function cleanPicture(v: unknown): string {
+  return cleanHttpUrl(v, 500)
+}
+
+function cleanWebsite(v: unknown): string {
+  return cleanHttpUrl(v, 300)
+}
+
+function cleanLud16(v: unknown): string {
+  const s = clean(v, 120).toLowerCase()
+  return /^[a-z0-9._+-]+@[a-z0-9.-]+\.[a-z]{2,}$/.test(s) ? s : ''
 }
 
 export function parseProfileMetadata(event: Event): NostrProfile | null {
@@ -62,7 +78,10 @@ export function parseProfileMetadata(event: Event): NostrProfile | null {
     displayName: displayName || name,
     about: clean(rec.about, 400),
     picture: cleanPicture(rec.picture),
+    banner: cleanHttpUrl(rec.banner, 500),
+    website: cleanWebsite(rec.website),
     nip05: clean(rec.nip05, 120),
+    lud16: cleanLud16(rec.lud16 ?? rec.lightning_address ?? rec.lightningAddress),
     updatedAt: event.created_at * 1000,
   }
 }
@@ -77,6 +96,26 @@ export class ProfileService {
 
   constructor(nostr: NostrService = defaultNostr) {
     this.nostr = nostr
+  }
+
+  /** Ingest a verified kind-0 event into the cache, ignoring stale versions. */
+  ingestEvent(event: Event): NostrProfile | null {
+    const profile = parseProfileMetadata(event)
+    if (!profile) return null
+    const existing = this.profiles[profile.pubkey]
+    if (!existing || profile.updatedAt > existing.updatedAt) {
+      this.profiles[profile.pubkey] = profile
+      this.requestedAt.set(profile.pubkey, Date.now())
+    }
+    return this.profiles[profile.pubkey] ?? profile
+  }
+
+  upsertProfile(profile: NostrProfile): void {
+    const existing = this.profiles[profile.pubkey]
+    if (!existing || profile.updatedAt >= existing.updatedAt) {
+      this.profiles[profile.pubkey] = profile
+      this.requestedAt.set(profile.pubkey, Date.now())
+    }
   }
 
   get(pubkey: string | null | undefined): NostrProfile | null {
@@ -141,13 +180,16 @@ export class ProfileService {
     this.ensureProfiles([key])
   }
 
-  /** Publish this identity's kind-0 profile metadata (name, display name, about, picture, nip05). */
+  /** Publish this identity's kind-0 profile metadata (name, display name, about, picture, nip05, website, lud16). */
   async publishProfile(input: {
     name?: string
     displayName?: string
     about?: string
     picture?: string
+    banner?: string
+    website?: string
     nip05?: string
+    lud16?: string
   }): Promise<NostrProfile> {
     const me = this.nostr.pubkey.value.toLowerCase()
     if (!me) throw new Error('No Nostr identity available')
@@ -155,22 +197,43 @@ export class ProfileService {
     const displayName = clean(input.displayName, 60) || name
     if (!name && !displayName) throw new Error('Enter a profile name')
     const picture = cleanPicture(input.picture)
+    const banner = cleanHttpUrl(input.banner, 500)
+    const website = cleanWebsite(input.website)
     const about = clean(input.about, 400)
     const nip05 = clean(input.nip05, 120)
+    const lud16 = cleanLud16(input.lud16)
+    // Preserve unknown kind-0 metadata fields from the current cached profile event.
+    const existing = this.get(me)
     const content = JSON.stringify({
+      ...(existing ? { ...(existing as unknown as Record<string, unknown>) } : {}),
       ...(name ? { name } : {}),
       ...(displayName ? { display_name: displayName } : {}),
       ...(about ? { about } : {}),
       ...(picture ? { picture } : {}),
+      ...(banner ? { banner } : {}),
+      ...(website ? { website } : {}),
       ...(nip05 ? { nip05 } : {}),
+      ...(lud16 ? { lud16 } : {}),
     })
+    // Avoid leaking cache-only helper fields into kind-0 content.
+    let payload: Record<string, unknown>
+    try {
+      payload = JSON.parse(content) as Record<string, unknown>
+    } catch {
+      payload = {}
+    }
+    delete payload.pubkey
+    delete payload.updatedAt
+    delete payload.displayName
     const template = {
       kind: 0,
       created_at: nowSec(),
       tags: [['client', CLIENT_TAG]],
-      content,
+      content: JSON.stringify(payload),
     }
-    const event = this.nostr.sign(template)
+    const event = typeof this.nostr.signTemplateAsync === 'function'
+      ? await this.nostr.signTemplateAsync(template)
+      : this.nostr.sign(template)
     const res = await this.nostr.publishSigned(event, `profile ${displayName.slice(0, 24)}`)
     if (res.ok === 0) throw new Error('No relay accepted the profile update — check Settings → Relays')
     const parsed = parseProfileMetadata(event)
@@ -178,6 +241,12 @@ export class ProfileService {
     this.profiles[me] = parsed
     this.requestedAt.set(me, Date.now())
     return parsed
+  }
+
+  /** Batch-ensure profiles with a cache TTL; requests are bounded per relay filter. */
+  ensureProfilesAsync(pubkeys: Array<string | null | undefined>): Promise<void> {
+    this.ensureProfiles(pubkeys)
+    return Promise.resolve()
   }
 }
 

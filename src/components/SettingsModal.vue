@@ -5,14 +5,22 @@ import {
   CircleCheck,
   CircleX,
   Copy,
+  Download,
   Eye,
   EyeOff,
+  Globe,
   Hash,
   Info,
   KeyRound,
+  Link2,
+  LoaderCircle,
   LockKeyhole,
+  Plug,
+  RefreshCw,
   Save,
   Server,
+  Trash2,
+  Upload,
   Wifi,
 } from '@lucide/vue'
 import BaseModal from './BaseModal.vue'
@@ -22,6 +30,8 @@ import { TIMINGS } from '../lib/timings'
 import { describeError, toast } from '../lib/ui'
 import { iceServersToLines, parseIceServerLines } from '../lib/webrtc'
 import { profileService } from '../lib/profileService'
+import { relayListService } from '../lib/relayListService'
+import { blossomService } from '../lib/blossomService'
 
 const emit = defineEmits<{ (e: 'close'): void }>()
 
@@ -57,6 +67,8 @@ const profileName = ref('')
 const profileDisplayName = ref('')
 const profileAbout = ref('')
 const profilePicture = ref('')
+const profileWebsite = ref('')
+const profileLud16 = ref('')
 const profileNip05 = ref('')
 const profileBusy = ref(false)
 const profileError = ref('')
@@ -70,6 +82,8 @@ function fillProfile(pubkey: string): void {
     profileDisplayName.value = profile.displayName
     profileAbout.value = profile.about
     profilePicture.value = profile.picture
+    profileWebsite.value = profile.website
+    profileLud16.value = profile.lud16
     profileNip05.value = profile.nip05
   }
 }
@@ -85,7 +99,10 @@ watch(
     if (profile && !profileDirty) fillProfile(pubkey.value)
   },
 )
-onMounted(() => profileService.ensureProfiles([pubkey.value]))
+onMounted(() => {
+  profileService.ensureProfiles([pubkey.value])
+  void loadDmRelaysUi()
+})
 function markProfileDirty(): void {
   profileDirty = true
   profileSaved.value = false
@@ -101,6 +118,8 @@ async function saveProfile(): Promise<void> {
       displayName: profileDisplayName.value,
       about: profileAbout.value,
       picture: profilePicture.value,
+      website: profileWebsite.value,
+      lud16: profileLud16.value,
       nip05: profileNip05.value,
     })
     profileDirty = false
@@ -134,6 +153,9 @@ function importKey(): void {
 // Relays
 const relaysText = ref(nostr.relays.value.join('\n'))
 const relaysError = ref('')
+function syncRelayText(): void {
+  relaysText.value = nostr.relays.value.join('\n')
+}
 function saveRelays(): void {
   relaysError.value = ''
   try {
@@ -143,6 +165,175 @@ function saveRelays(): void {
     toast(`Relays saved (${nostr.relays.value.length})`, 'success', 2500)
   } catch (err) {
     relaysError.value = describeError(err)
+  }
+}
+
+// Relay management interface
+const newRelayUrl = ref('')
+const relayActionError = ref('')
+const relayActionNotice = ref('')
+const relayTesting = ref('')
+const relayRows = computed(() =>
+  nostr.relayConfigs.value.map((cfg) => ({
+    ...cfg,
+    runtime: nostr.relayStates[cfg.url] ?? null,
+  })),
+)
+const relayOnlineCount = computed(() => relayRows.value.filter((r) => r.runtime?.connected).length)
+
+function addRelayUi(): void {
+  relayActionError.value = ''
+  relayActionNotice.value = ''
+  try {
+    nostr.addRelay(newRelayUrl.value)
+    newRelayUrl.value = ''
+    syncRelayText()
+    relayActionNotice.value = 'Relay added with read and write permissions.'
+  } catch (err) {
+    relayActionError.value = describeError(err)
+  }
+}
+function removeRelayUi(url: string): void {
+  relayActionError.value = ''
+  relayActionNotice.value = ''
+  try {
+    nostr.removeRelay(url)
+    syncRelayText()
+    relayActionNotice.value = 'Relay removed.'
+  } catch (err) {
+    relayActionError.value = describeError(err)
+  }
+}
+function updateRelayUi(url: string, patch: { read?: boolean; write?: boolean; enabled?: boolean }): void {
+  relayActionError.value = ''
+  try {
+    nostr.updateRelayConfig(url, patch)
+    syncRelayText()
+  } catch (err) {
+    relayActionError.value = describeError(err)
+  }
+}
+async function testRelayUi(url: string): Promise<void> {
+  relayTesting.value = url
+  relayActionError.value = ''
+  try {
+    const result = await nostr.testRelay(url)
+    if (result.ok) relayActionNotice.value = `${url} connected in ${result.latencyMs ?? 0} ms${result.info?.name ? ` · ${result.info.name}` : ''}`
+    else relayActionError.value = `${url}: ${result.error}`
+  } finally {
+    relayTesting.value = ''
+  }
+}
+async function refreshRelayInfoUi(): Promise<void> {
+  relayActionError.value = ''
+  relayActionNotice.value = ''
+  await nostr.refreshAllRelayInfo()
+  relayActionNotice.value = 'Relay information refreshed (NIP-11 where reachable).'
+}
+async function publishNip65Ui(): Promise<void> {
+  relayActionError.value = ''
+  relayActionNotice.value = ''
+  try {
+    await relayListService.publishCurrentRelayList()
+    relayActionNotice.value = 'NIP-65 relay list (kind 10002) published.'
+    toast('Relay list published', 'success')
+  } catch (err) {
+    relayActionError.value = describeError(err)
+  }
+}
+const dmRelaysInput = ref('')
+const dmRelayNotice = ref('')
+const dmRelayError = ref('')
+async function loadDmRelaysUi(): Promise<void> {
+  const me = nostr.pubkey.value
+  if (!me) return
+  const current = await relayListService.getDmRelays(me)
+  dmRelaysInput.value = current.join(', ')
+}
+async function saveDmRelaysUi(): Promise<void> {
+  dmRelayError.value = ''
+  dmRelayNotice.value = ''
+  try {
+    const list = dmRelaysInput.value.split(/[\s,]+/).filter(Boolean)
+    await relayListService.publishDmRelayList(list)
+    dmRelayNotice.value = `DM relay list (kind 10050) published (${list.length}).`
+    toast('DM relay list published', 'success')
+  } catch (err) {
+    dmRelayError.value = describeError(err)
+  }
+}
+
+// NIP-07 / NIP-49 signer management
+const signerError = ref('')
+const signerNotice = ref('')
+const ncryptsecOutput = ref('')
+const ncryptsecPassword = ref('')
+const ncryptsecImport = ref('')
+const ncryptsecImportPassword = ref('')
+const signerBusy = ref(false)
+async function connectNip07Ui(): Promise<void> {
+  signerError.value = ''
+  signerNotice.value = ''
+  try {
+    await nostr.connectNip07()
+    signerNotice.value = 'Connected NIP-07 extension signer.'
+    toast('NIP-07 signer connected', 'success')
+  } catch (err) {
+    signerError.value = describeError(err)
+  }
+}
+function disconnectNip07Ui(): void {
+  signerError.value = ''
+  signerNotice.value = ''
+  try {
+    nostr.disconnectNip07()
+    signerNotice.value = 'Switched back to local identity signer.'
+  } catch (err) {
+    signerError.value = describeError(err)
+  }
+}
+function encryptKeyUi(): void {
+  signerError.value = ''
+  signerNotice.value = ''
+  try {
+    if (ncryptsecPassword.value.length < 8) throw new Error('Use a password of at least 8 characters')
+    ncryptsecOutput.value = nostr.exportNcryptsec(ncryptsecPassword.value)
+    ncryptsecPassword.value = ''
+    signerNotice.value = 'Encrypted NIP-49 key created. Store it safely; anyone with password can recover the key.'
+  } catch (err) {
+    signerError.value = describeError(err)
+  }
+}
+function importNcryptsecUi(): void {
+  signerError.value = ''
+  signerNotice.value = ''
+  try {
+    nostr.importNcryptsec(ncryptsecImport.value, ncryptsecImportPassword.value)
+    ncryptsecImport.value = ''
+    ncryptsecImportPassword.value = ''
+    signerNotice.value = 'NIP-49 encrypted key imported.'
+    toast('Encrypted identity imported', 'success')
+  } catch (err) {
+    signerError.value = describeError(err)
+  }
+}
+
+// Blossom media servers
+const blossomServersText = ref(blossomService.getServers().join('\n'))
+const blossomError = ref('')
+const blossomNotice = ref('')
+function saveBlossomServers(): void {
+  blossomError.value = ''
+  blossomNotice.value = ''
+  try {
+    const list = blossomServersText.value.split(/[\s,]+/).filter(Boolean)
+    const saved = blossomService.setServers(list)
+    blossomServersText.value = saved.join('\n')
+    blossomNotice.value = saved.length
+      ? `${saved.length} Blossom server${saved.length === 1 ? '' : 's'} configured. Uploads use NIP-98 auth and fall back to chunked media on failure.`
+      : 'Blossom servers cleared — new image uploads use the legacy Nostr Pub chunked media system.'
+  } catch (err) {
+    blossomError.value = describeError(err)
   }
 }
 
@@ -262,6 +453,38 @@ function saveIce(): void {
           <CircleCheck :size="15" /> <span>Key imported. Your npub and feed ownership markers were updated.</span>
         </div>
       </div>
+
+      <div class="signer-extra" data-testid="signer-options">
+        <div class="signer-row">
+          <span class="field-label">NIP-07 browser extension signer</span>
+          <span class="badge" :class="nostr.signerKind.value === 'nip07' ? 'badge-green' : ''">
+            {{ nostr.signerKind.value === 'nip07' ? 'NIP-07 active' : 'Local signer active' }}
+          </span>
+          <button v-if="nostr.signerKind.value !== 'nip07'" type="button" class="btn btn-outline btn-sm" :disabled="locked || !nostr.nip07Available.value" data-testid="nip07-connect-btn" @click="connectNip07Ui">
+            <Plug :size="13" /> {{ nostr.nip07Available.value ? 'Connect NIP-07' : 'No NIP-07 extension detected' }}
+          </button>
+          <button v-else type="button" class="btn btn-outline btn-sm" @click="disconnectNip07Ui">Use local key</button>
+        </div>
+        <p class="key-hint">NIP-07 signs public events asynchronously; NIP-17/NIP-44 encryption and local key export still require the local identity key.</p>
+        <div class="signer-row">
+          <span class="field-label">NIP-49 encrypted key export</span>
+          <input v-model="ncryptsecPassword" class="input" type="password" autocomplete="new-password" placeholder="Password (min 8 chars)" />
+          <button type="button" class="btn btn-outline btn-sm" :disabled="locked || nostr.signerKind.value !== 'local'" data-testid="nip49-export-btn" @click="encryptKeyUi">
+            <Download :size="13" /> Create ncryptsec
+          </button>
+        </div>
+        <input v-if="ncryptsecOutput" v-model="ncryptsecOutput" class="input mono" readonly data-testid="nip49-output" aria-label="NIP-49 encrypted key" />
+        <div class="signer-row">
+          <span class="field-label">Import NIP-49 ncryptsec</span>
+          <input v-model="ncryptsecImport" class="input mono" type="password" autocomplete="off" placeholder="ncryptsec1…" />
+          <input v-model="ncryptsecImportPassword" class="input" type="password" autocomplete="off" placeholder="Password" />
+          <button type="button" class="btn btn-outline btn-sm" :disabled="locked || !ncryptsecImport.trim()" data-testid="nip49-import-btn" @click="importNcryptsecUi">
+            <Upload :size="13" /> Import
+          </button>
+        </div>
+        <div v-if="signerError" class="banner banner-error"><CircleX :size="14" /> {{ signerError }}</div>
+        <div v-if="signerNotice" class="banner banner-info"><CircleCheck :size="14" /> {{ signerNotice }}</div>
+      </div>
     </section>
 
     <!-- Public Nostr profile -->
@@ -290,6 +513,14 @@ function saveIce(): void {
         <label class="field">
           <span class="field-label">NIP-05 identifier (optional)</span>
           <input v-model="profileNip05" class="input" maxlength="120" placeholder="alice@example.com" data-testid="profile-nip05-input" @input="markProfileDirty" />
+        </label>
+        <label class="field">
+          <span class="field-label">Website (optional)</span>
+          <input v-model="profileWebsite" class="input" maxlength="300" placeholder="https://…" @input="markProfileDirty" />
+        </label>
+        <label class="field">
+          <span class="field-label">Lightning address / lud16 (optional)</span>
+          <input v-model="profileLud16" class="input" maxlength="120" placeholder="alice@wallet.example" data-testid="profile-lud16-input" @input="markProfileDirty" />
         </label>
       </div>
       <label class="field">
@@ -355,8 +586,87 @@ function saveIce(): void {
         </div>
         <div v-if="hashtagError" class="banner banner-error"><CircleX :size="15" /> {{ hashtagError }}</div>
         <span class="field-hint">
-          Normalized to lowercase letters, digits, “-” and “_”. All events carry <code class="mini-code">["t", "&lt;hashtag&gt;"]</code>.
+          Normalized to lowercase letters, digits, “-” and “_”. Used by Nostr Pub's proprietary WebRTC, marketplace and media chunk protocols. Standard social feeds, kind-3 follows, NIP-17 DMs, NIP-51 lists, NIP-65 relays, NIP-23 articles and zaps do <strong>not</strong> require this hashtag.
         </span>
+      </div>
+
+      <div class="relay-manager" data-testid="relay-manager">
+        <div class="save-row">
+          <span class="field-label"><Wifi :size="13" /> Relay management · {{ relayOnlineCount }}/{{ relayRows.length }} connected</span>
+          <div class="row-actions">
+            <button type="button" class="btn btn-outline btn-sm" :disabled="locked" data-testid="relay-refresh-info-btn" @click="refreshRelayInfoUi">
+              <RefreshCw :size="13" /> Refresh NIP-11 info
+            </button>
+            <button type="button" class="btn btn-soft btn-sm" :disabled="locked" data-testid="nip65-publish-btn" @click="publishNip65Ui">
+              <Globe :size="13" /> Publish NIP-65 list
+            </button>
+          </div>
+        </div>
+        <div class="inline-row">
+          <input v-model="newRelayUrl" class="input mono" placeholder="wss://relay.example" :disabled="locked" data-testid="relay-add-input" @keydown.enter="addRelayUi" />
+          <button type="button" class="btn btn-outline btn-sm" :disabled="locked || !newRelayUrl.trim()" data-testid="relay-add-btn" @click="addRelayUi">Add relay</button>
+        </div>
+        <div v-if="relayActionError" class="banner banner-error"><CircleX :size="14" /> {{ relayActionError }}</div>
+        <div v-if="relayActionNotice" class="banner banner-info"><CircleCheck :size="14" /> {{ relayActionNotice }}</div>
+        <div class="relay-table">
+          <div v-for="row in relayRows" :key="row.url" class="relay-row" :data-relay-url="row.url">
+            <div class="relay-main">
+              <span class="relay-dot" :class="{ on: row.runtime?.connected }"></span>
+              <div class="relay-copy">
+                <code class="mono relay-url">{{ row.url }}</code>
+                <span class="muted small">
+                  {{ row.runtime?.status || 'disconnected' }}
+                  <template v-if="row.runtime?.latencyMs != null"> · {{ row.runtime.latencyMs }} ms</template>
+                  <template v-if="row.runtime?.lastConnectedAt"> · last connected {{ new Date(row.runtime.lastConnectedAt).toLocaleTimeString() }}</template>
+                  <template v-if="row.runtime?.info?.name"> · {{ row.runtime.info.name }}</template>
+                  <template v-if="row.runtime?.info?.supported_nips?.length"> · NIPs {{ row.runtime.info.supported_nips.slice(0, 12).join(', ') }}</template>
+                  <template v-if="row.runtime?.authRequired"> · NIP-42 auth {{ row.runtime.authenticated ? 'ok' : 'required' }}</template>
+                </span>
+                <span v-if="row.runtime?.info?.description" class="muted small relay-desc">{{ row.runtime.info.description }}</span>
+                <span v-if="row.runtime?.lastError" class="relay-error small">{{ row.runtime.lastError }}</span>
+                <span v-if="row.runtime?.lastNotice" class="muted small">notice: {{ row.runtime.lastNotice }}</span>
+              </div>
+            </div>
+            <div class="relay-actions">
+              <label class="check-chip"><input type="checkbox" :checked="row.read" :disabled="locked" @change="updateRelayUi(row.url, { read: ($event.target as HTMLInputElement).checked })" /><span>Read</span></label>
+              <label class="check-chip"><input type="checkbox" :checked="row.write" :disabled="locked" @change="updateRelayUi(row.url, { write: ($event.target as HTMLInputElement).checked })" /><span>Write</span></label>
+              <label class="check-chip"><input type="checkbox" :checked="row.enabled" :disabled="locked" @change="updateRelayUi(row.url, { enabled: ($event.target as HTMLInputElement).checked })" /><span>Enabled</span></label>
+              <button type="button" class="btn btn-ghost btn-sm" :disabled="locked || relayTesting === row.url" data-testid="relay-test-btn" @click="testRelayUi(row.url)">
+                <LoaderCircle v-if="relayTesting === row.url" :size="12" class="spin" /><Plug v-else :size="12" /> Test
+              </button>
+              <button type="button" class="btn btn-ghost btn-sm" :disabled="locked" aria-label="Remove relay" @click="removeRelayUi(row.url)">
+                <Trash2 :size="12" />
+              </button>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- DM relays & Blossom -->
+    <section class="sec">
+      <header class="sec-head">
+        <h3><Link2 :size="15" /> DM relays &amp; Blossom media</h3>
+        <span class="badge">NIP-17 · NIP-B7</span>
+      </header>
+      <div class="field">
+        <label class="field-label" for="settings-dm-relays">NIP-17 DM relay list (kind 10050, comma separated)</label>
+        <div class="inline-row">
+          <input id="settings-dm-relays" v-model="dmRelaysInput" class="input mono" placeholder="wss://inbox.example" data-testid="settings-dm-relays" />
+          <button type="button" class="btn btn-outline btn-sm" :disabled="locked || !dmRelaysInput.trim()" data-testid="settings-dm-relays-save" @click="saveDmRelaysUi">Publish</button>
+        </div>
+        <div v-if="dmRelayError" class="banner banner-error"><CircleX :size="14" /> {{ dmRelayError }}</div>
+        <div v-if="dmRelayNotice" class="banner banner-info"><CircleCheck :size="14" /> {{ dmRelayNotice }}</div>
+      </div>
+      <div class="field">
+        <label class="field-label" for="settings-blossom">Blossom upload servers (HTTPS, one per line — no hardcoded service)</label>
+        <input id="settings-blossom" v-model="blossomServersText" class="input mono" placeholder="https://blossom.example" data-testid="settings-blossom-servers" />
+        <div class="save-row">
+          <span class="field-hint">When configured, new image uploads use Blossom (NIP-B7) with NIP-98 auth; otherwise or on failure, Nostr Pub chunked kind-30077 media is used.</span>
+          <button type="button" class="btn btn-soft btn-sm" data-testid="settings-blossom-save" @click="saveBlossomServers"><Save :size="13" /> Save Blossom</button>
+        </div>
+        <div v-if="blossomError" class="banner banner-error"><CircleX :size="14" /> {{ blossomError }}</div>
+        <div v-if="blossomNotice" class="banner banner-info"><CircleCheck :size="14" /> {{ blossomNotice }}</div>
       </div>
     </section>
 
@@ -447,6 +757,20 @@ function saveIce(): void {
     grid-template-columns: 1fr;
   }
 }
+.signer-extra { display: flex; flex-direction: column; gap: 7px; padding: 10px; border: 1px solid var(--border); border-radius: 12px; }
+.signer-row { display: flex; align-items: center; gap: 7px; flex-wrap: wrap; }
+.signer-row .input { flex: 1; min-width: 140px; }
+.relay-manager { display: flex; flex-direction: column; gap: 8px; padding-top: 9px; border-top: 1px solid var(--border); }
+.relay-table { display: flex; flex-direction: column; gap: 7px; max-height: 320px; overflow: auto; }
+.relay-row { display: flex; justify-content: space-between; gap: 8px; flex-wrap: wrap; padding: 8px 9px; border: 1px solid var(--border); border-radius: 10px; background: rgba(255,255,255,0.025); }
+.relay-main { display: flex; align-items: flex-start; gap: 7px; min-width: 0; flex: 1; }
+.relay-dot { width: 8px; height: 8px; border-radius: 50%; background: #71717a; margin-top: 5px; flex: none; }
+.relay-dot.on { background: #4ade80; }
+.relay-copy { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.relay-url { font-size: 11.5px; overflow-wrap: anywhere; }
+.relay-desc { overflow-wrap: anywhere; }
+.relay-error { color: #fca5a5; overflow-wrap: anywhere; }
+.relay-actions { display: flex; align-items: center; gap: 4px; flex-wrap: wrap; }
 .sec-desc {
   font-size: 12.5px;
   line-height: 1.55;

@@ -78,6 +78,22 @@ export interface SocialReplyRef {
   eventId: string
   authorPubkey?: string
   rootId?: string
+  rootAuthorPubkey?: string
+  legacy?: boolean
+}
+
+/** Standard cross-client media from NIP-92 `imeta` tags or safe URLs in note content. */
+export interface StandardMediaAttachment {
+  url: string
+  type: 'image' | 'video' | 'audio'
+  mime?: string
+  alt?: string
+  width?: number
+  height?: number
+  durationSec?: number
+  sha256?: string
+  blurhash?: string
+  source: 'imeta' | 'content'
 }
 
 export interface SocialPostPayload {
@@ -90,6 +106,10 @@ export interface SocialPostPayload {
   replyTo: SocialReplyRef | null
   hashtags: string[]
   media: SocialMediaRef[]
+  /** Standard NIP-92 / content media readable across Nostr clients. */
+  attachments?: StandardMediaAttachment[]
+  /** Mentioned pubkeys from p tags (excluding reply parent). */
+  mentions?: string[]
   music?: SocialMusicInfo
   discussion?: SocialDiscussionInfo
   donation?: SocialPostDonationInfo
@@ -229,6 +249,205 @@ export function buildSocialMediaChunks(input: {
       : {}),
   }
   return { mediaId, ref, chunks }
+}
+
+const SAFE_MEDIA_MIMES = new Set([
+  'image/png',
+  'image/jpeg',
+  'image/webp',
+  'image/gif',
+  'image/avif',
+  'video/mp4',
+  'video/webm',
+  'video/ogg',
+  'video/quicktime',
+  'audio/mpeg',
+  'audio/ogg',
+  'audio/wav',
+  'audio/mp4',
+  'audio/webm',
+  'audio/aac',
+  'audio/flac',
+])
+
+/** Validate an external media URL: only http(s), no credentials, bounded length, no javascript/data. */
+export function safeStandardMediaUrl(input: unknown): string | null {
+  if (typeof input !== 'string') return null
+  const raw = input.trim()
+  if (!raw || raw.length > 1200) return null
+  if (/^data:/i.test(raw) || /^javascript:/i.test(raw) || /^vbscript:/i.test(raw)) return null
+  try {
+    const url = new URL(raw)
+    if (url.protocol !== 'https:' && url.protocol !== 'http:') return null
+    if (url.username || url.password) return null
+    if (url.hostname === 'localhost' && url.protocol !== 'http:') return null
+    return url.toString()
+  } catch {
+    return null
+  }
+}
+
+export function mediaKindForMime(mime: string | null | undefined): 'image' | 'video' | 'audio' | null {
+  const m = (mime ?? '').toLowerCase().split(';')[0].trim()
+  if (m.startsWith('image/') && SAFE_MEDIA_MIMES.has(m)) return 'image'
+  if (m.startsWith('video/') && SAFE_MEDIA_MIMES.has(m)) return 'video'
+  if (m.startsWith('audio/') && SAFE_MEDIA_MIMES.has(m)) return 'audio'
+  return null
+}
+
+function kindFromUrl(url: string): 'image' | 'video' | 'audio' | null {
+  try {
+    const path = new URL(url).pathname.toLowerCase()
+    if (/\.(png|jpe?g|webp|gif|avif)$/.test(path)) return 'image'
+    if (/\.(mp4|webm|mov|m4v|ogv)$/.test(path)) return 'video'
+    if (/\.(mp3|ogg|oga|wav|m4a|aac|flac|opus)$/.test(path)) return 'audio'
+  } catch {
+    /* ignore */
+  }
+  return null
+}
+
+function normalizeStandardAttachment(input: Partial<StandardMediaAttachment>, source: 'imeta' | 'content'): StandardMediaAttachment | null {
+  const url = safeStandardMediaUrl(input.url)
+  if (!url) return null
+  const mime = typeof input.mime === 'string' && SAFE_MEDIA_MIMES.has(input.mime.toLowerCase().split(';')[0].trim())
+    ? input.mime.toLowerCase().split(';')[0].trim()
+    : undefined
+  const type = mediaKindForMime(mime) ?? input.type ?? kindFromUrl(url)
+  if (!type) return null
+  const out: StandardMediaAttachment = {
+    url,
+    type,
+    source,
+    ...(mime ? { mime } : {}),
+    ...(typeof input.alt === 'string' && input.alt.trim() ? { alt: cleanLine(input.alt, 300) } : {}),
+    ...(typeof input.width === 'number' && Number.isFinite(input.width) && input.width > 0
+      ? { width: Math.round(Math.min(input.width, 100_000)) }
+      : {}),
+    ...(typeof input.height === 'number' && Number.isFinite(input.height) && input.height > 0
+      ? { height: Math.round(Math.min(input.height, 100_000)) }
+      : {}),
+    ...(typeof input.durationSec === 'number' && Number.isFinite(input.durationSec) && input.durationSec >= 0
+      ? { durationSec: Math.round(input.durationSec) }
+      : {}),
+    ...(typeof input.sha256 === 'string' && HEX64_RE.test(input.sha256.toLowerCase()) ? { sha256: input.sha256.toLowerCase() } : {}),
+    ...(typeof input.blurhash === 'string' ? { blurhash: cleanLine(input.blurhash, 120) } : {}),
+  }
+  return out
+}
+
+/** Parse NIP-92 `imeta` tags into validated media attachments. */
+export function parseImetaTags(event: Pick<Event, 'tags'>): StandardMediaAttachment[] {
+  const out: StandardMediaAttachment[] = []
+  const seen = new Set<string>()
+  for (const tag of event.tags ?? []) {
+    if (!Array.isArray(tag) || tag[0] !== 'imeta') continue
+    const fields: Record<string, string> = {}
+    for (const part of tag.slice(1)) {
+      if (typeof part !== 'string') continue
+      const idx = part.indexOf(' ')
+      if (idx <= 0) continue
+      const key = part.slice(0, idx).trim().toLowerCase()
+      const value = part.slice(idx + 1).trim()
+      if (key && value) fields[key] = value
+    }
+    if (!fields.url) continue
+    let mime: string | undefined = fields.m?.toLowerCase().split(';')[0].trim()
+    let width: number | undefined
+    let height: number | undefined
+    if (fields.dim) {
+      const dim = /^(\d+)x(\d+)$/i.exec(fields.dim)
+      if (dim) {
+        width = Number(dim[1])
+        height = Number(dim[2])
+      }
+    }
+    if (!mime) {
+      const urlType = kindFromUrl(fields.url)
+      mime = urlType === 'image' ? 'image/jpeg' : urlType === 'video' ? 'video/mp4' : urlType === 'audio' ? 'audio/mpeg' : undefined
+    }
+    const type = mediaKindForMime(mime) ?? kindFromUrl(fields.url) ?? undefined
+    if (!type) continue
+    const meta = normalizeStandardAttachment(
+      {
+        url: fields.url,
+        type,
+        ...(mime ? { mime } : {}),
+        ...(fields.alt ? { alt: fields.alt } : {}),
+        ...(width ? { width } : {}),
+        ...(height ? { height } : {}),
+        ...(fields.duration ? { durationSec: Number(fields.duration) } : {}),
+        ...(fields.x ? { sha256: fields.x } : {}),
+        ...(fields.blurhash ? { blurhash: fields.blurhash } : {}),
+      },
+      'imeta',
+    )
+    if (meta && !seen.has(meta.url)) {
+      seen.add(meta.url)
+      out.push(meta)
+    }
+  }
+  return out
+}
+
+/** Extract safe standard media URLs present in ordinary note text. */
+export function extractContentMediaAttachments(content: string): StandardMediaAttachment[] {
+  const out: StandardMediaAttachment[] = []
+  const seen = new Set<string>()
+  const text = typeof content === 'string' ? content : ''
+  const re = /https?:\/\/[^\s<>"'`]+/gi
+  let match: RegExpExecArray | null
+  while ((match = re.exec(text))) {
+    const raw = match[0].replace(/[),.;:!?]+$/g, '')
+    const url = safeStandardMediaUrl(raw)
+    if (!url || seen.has(url)) continue
+    const type = kindFromUrl(url)
+    if (!type) continue
+    const meta = normalizeStandardAttachment({ url, type }, 'content')
+    if (meta) {
+      seen.add(url)
+      out.push(meta)
+    }
+  }
+  return out.slice(0, 12)
+}
+
+/** NIP-10 thread pointer parser supporting marked and legacy positional e tags. */
+export function parseNip10Reply(tags: string[][]): {
+  rootId?: string
+  replyId?: string
+  legacy: boolean
+  pTags: string[]
+  rootAuthorPubkey?: string
+  parentAuthorPubkey?: string
+} {
+  const eTags = tags.filter((t) => t[0] === 'e' && typeof t[1] === 'string' && HEX64_RE.test(t[1].toLowerCase()))
+  const pTags = tags
+    .filter((t) => t[0] === 'p' && typeof t[1] === 'string' && HEX64_RE.test(t[1].toLowerCase()))
+    .map((t) => t[1].toLowerCase())
+  const pTagged = tags.filter((t) => t[0] === 'p' && typeof t[1] === 'string')
+  const rootAuthorPubkey = pTagged.find((t) => t[3] === 'root' || t[4] === 'root')?.[1]?.toLowerCase()
+  const parentAuthorPubkey =
+    pTagged.find((t) => t[3] === 'reply' || t[4] === 'reply')?.[1]?.toLowerCase() ?? pTags[0]
+  if (!eTags.length) return { legacy: false, pTags, rootAuthorPubkey, parentAuthorPubkey }
+  const markedRoot = eTags.find((t) => t[3] === 'root')
+  const markedReply = eTags.find((t) => t[3] === 'reply')
+  if (markedRoot || markedReply) {
+    const rootId = (markedRoot ?? markedReply)?.[1]?.toLowerCase()
+    const replyId = (markedReply ?? markedRoot)?.[1]?.toLowerCase()
+    return {
+      rootId,
+      replyId,
+      legacy: false,
+      pTags,
+      rootAuthorPubkey,
+      parentAuthorPubkey,
+    }
+  }
+  // Legacy NIP-10: first e tag is the thread root; last e tag is the direct parent.
+  const rootId = eTags[0][1].toLowerCase()
+  const replyId = eTags[eTags.length - 1][1].toLowerCase()
+  return { rootId, replyId, legacy: true, pTags, rootAuthorPubkey, parentAuthorPubkey }
 }
 
 export function normalizeSocialMediaRef(input: unknown): SocialMediaRef {
@@ -378,6 +597,8 @@ export interface BuildSocialPostInput {
   parentAuthorPubkey?: string
   hashtags?: string[]
   media?: SocialMediaRef[]
+  attachments?: StandardMediaAttachment[]
+  mentions?: string[]
   music?: SocialMusicInfo
   discussion?: SocialDiscussionInfo
   donation?: SocialPostDonationInfo
@@ -405,10 +626,43 @@ export function normalizeSocialPostPayload(input: unknown): SocialPostPayload {
           ? { authorPubkey: replyRaw.authorPubkey.toLowerCase() }
           : {}),
         ...(typeof replyRaw.rootId === 'string' && HEX64_RE.test(replyRaw.rootId) ? { rootId: replyRaw.rootId } : {}),
+        ...(typeof replyRaw.rootAuthorPubkey === 'string' && HEX64_RE.test(replyRaw.rootAuthorPubkey)
+          ? { rootAuthorPubkey: replyRaw.rootAuthorPubkey.toLowerCase() }
+          : {}),
+        ...(replyRaw.legacy === true ? { legacy: true } : {}),
       }
     : null
   const hashtags = Array.isArray(rec.hashtags)
     ? [...new Set(rec.hashtags.map((tag) => cleanLine(tag, 32).toLowerCase().replace(/^#/, '')).filter((tag) => /^[a-z0-9_-]{1,32}$/.test(tag)))].slice(0, 10)
+    : []
+  const attachments: StandardMediaAttachment[] = []
+  if (Array.isArray(rec.attachments)) {
+    const seen = new Set<string>()
+    for (const raw of rec.attachments.slice(0, 12)) {
+      const r = asRecord(raw)
+      if (!r) continue
+      const att = normalizeStandardAttachment(
+        {
+          url: r.url as string,
+          ...(typeof r.type === 'string' ? { type: r.type as StandardMediaAttachment['type'] } : {}),
+          ...(typeof r.mime === 'string' ? { mime: r.mime } : {}),
+          ...(typeof r.alt === 'string' ? { alt: r.alt } : {}),
+          ...(typeof r.width === 'number' ? { width: r.width } : {}),
+          ...(typeof r.height === 'number' ? { height: r.height } : {}),
+          ...(typeof r.durationSec === 'number' ? { durationSec: r.durationSec } : {}),
+          ...(typeof r.sha256 === 'string' ? { sha256: r.sha256 } : {}),
+          ...(typeof r.blurhash === 'string' ? { blurhash: r.blurhash } : {}),
+        },
+        r.source === 'imeta' ? 'imeta' : 'content',
+      )
+      if (att && !seen.has(att.url)) {
+        seen.add(att.url)
+        attachments.push(att)
+      }
+    }
+  }
+  const mentions = Array.isArray(rec.mentions)
+    ? [...new Set(rec.mentions.map((p) => String(p).toLowerCase()).filter((p) => HEX64_RE.test(p)))].slice(0, 64)
     : []
   let music: SocialMusicInfo | undefined
   if (rec.music && asRecord(rec.music)) {
@@ -447,6 +701,8 @@ export function normalizeSocialPostPayload(input: unknown): SocialPostPayload {
     replyTo,
     hashtags,
     media,
+    ...(attachments.length ? { attachments } : {}),
+    ...(mentions.length ? { mentions } : {}),
     ...(music ? { music } : {}),
     ...(discussion ? { discussion } : {}),
     ...(donation ? { donation } : {}),
@@ -472,6 +728,8 @@ export function buildSocialPostTemplate(
     replyTo: input.replyTo ?? null,
     hashtags: input.hashtags ?? [],
     media: input.media ?? [],
+    ...(input.attachments?.length ? { attachments: input.attachments } : {}),
+    ...(input.mentions?.length ? { mentions: input.mentions } : {}),
     ...(input.music ? { music: input.music } : {}),
     ...(input.discussion ? { discussion: input.discussion } : {}),
     ...(input.donation ? { donation: input.donation } : {}),
@@ -489,17 +747,30 @@ export function buildSocialPostTemplate(
   }
   if (payload.title) tags.push(['title', payload.title])
   for (const media of payload.media) tags.push(['media', JSON.stringify(media)])
+  for (const att of payload.attachments ?? []) {
+    const parts = ['imeta', `url ${att.url}`]
+    if (att.mime) parts.push(`m ${att.mime}`)
+    if (att.alt) parts.push(`alt ${att.alt}`)
+    if (att.width && att.height) parts.push(`dim ${att.width}x${att.height}`)
+    if (att.durationSec !== undefined) parts.push(`duration ${att.durationSec}`)
+    if (att.sha256) parts.push(`x ${att.sha256}`)
+    if (att.blurhash) parts.push(`blurhash ${att.blurhash}`)
+    tags.push(parts)
+  }
   if (payload.music) tags.push(['music', JSON.stringify(payload.music)])
   if (payload.discussion) tags.push(['room', JSON.stringify(payload.discussion)])
   if (payload.donation) tags.push(['donation', JSON.stringify(payload.donation)])
+  for (const mention of payload.mentions ?? []) tags.push(['p', mention])
   if (payload.replyTo) {
     const rootId = payload.replyTo.rootId ?? payload.replyTo.eventId
     tags.push(['e', rootId, '', 'root'])
     if (rootId !== payload.replyTo.eventId) tags.push(['e', payload.replyTo.eventId, '', 'reply'])
-    else tags.push(['e', rootId, '', 'reply'])
     if (payload.replyTo.authorPubkey) tags.push(['p', payload.replyTo.authorPubkey])
     if (input.parentAuthorPubkey && input.parentAuthorPubkey !== payload.replyTo.authorPubkey) {
       tags.push(['p', input.parentAuthorPubkey])
+    }
+    if (payload.replyTo.rootAuthorPubkey && payload.replyTo.rootAuthorPubkey !== payload.replyTo.authorPubkey) {
+      tags.push(['p', payload.replyTo.rootAuthorPubkey])
     }
   }
   return {
@@ -564,20 +835,16 @@ export function parseSocialPostEvent(event: Event): SocialPostPayload {
       /* ignore invalid donation info */
     }
   }
-  const eTags = event.tags.filter((t) => t[0] === 'e' && typeof t[1] === 'string' && HEX64_RE.test(t[1]))
-  const rootTag = eTags.find((t) => t[3] === 'root') ?? eTags[0]
-  const replyTag = eTags.find((t) => t[3] === 'reply') ?? rootTag
-  const pTags = tagValues(event, 'p').map((p) => p.toLowerCase()).filter((p) => HEX64_RE.test(p))
-  const replyTo: SocialReplyRef | null =
-    !event.tags.some((t) => t[0] === 't' && t[1] === SOCIAL_MARKERS.POST) && eTags.length === 0
-      ? null
-      : rootTag
-        ? {
-            eventId: replyTag?.[1] ?? rootTag[1],
-            ...(pTags[0] ? { authorPubkey: pTags[0] } : {}),
-            ...(rootTag[1] ? { rootId: rootTag[1] } : {}),
-          }
-        : null
+  const nip10 = parseNip10Reply(event.tags)
+  const replyTo: SocialReplyRef | null = nip10.rootId
+    ? {
+        eventId: nip10.replyId ?? nip10.rootId,
+        ...(nip10.parentAuthorPubkey ? { authorPubkey: nip10.parentAuthorPubkey } : {}),
+        ...(nip10.rootId ? { rootId: nip10.rootId } : {}),
+        ...(nip10.rootAuthorPubkey ? { rootAuthorPubkey: nip10.rootAuthorPubkey } : {}),
+        ...(nip10.legacy ? { legacy: true } : {}),
+      }
+    : null
   const reservedMarkers = new Set<string>([
     SOCIAL_MARKERS.POST,
     SOCIAL_MARKERS.MEDIA,
@@ -588,7 +855,17 @@ export function parseSocialPostEvent(event: Event): SocialPostPayload {
     .map((t) => t.toLowerCase())
     .filter((t) => !!t && !reservedMarkers.has(t) && t.length <= 32)
   const body = cleanBody(event.content, MAX_POST_BODY)
-  if (!body && !media.length) throw new ProtocolError('Empty post')
+  const imeta = parseImetaTags(event)
+  const contentMedia = extractContentMediaAttachments(body)
+  const attachments: StandardMediaAttachment[] = []
+  const seenUrls = new Set<string>()
+  for (const att of [...imeta, ...contentMedia]) {
+    if (seenUrls.has(att.url)) continue
+    seenUrls.add(att.url)
+    attachments.push(att)
+  }
+  const mentions = nip10.pTags.filter((p) => p !== nip10.parentAuthorPubkey && p !== nip10.rootAuthorPubkey)
+  if (!body && !media.length && !attachments.length) throw new ProtocolError('Empty post')
   return normalizeSocialPostPayload({
     v: 1,
     type: 'social-post',
@@ -599,6 +876,8 @@ export function parseSocialPostEvent(event: Event): SocialPostPayload {
     replyTo,
     hashtags: [...new Set(hashtags)],
     media,
+    ...(attachments.length ? { attachments } : {}),
+    ...(mentions.length ? { mentions } : {}),
     ...(music ? { music } : {}),
     ...(discussion ? { discussion } : {}),
     ...(donation ? { donation } : {}),

@@ -1,7 +1,8 @@
 <script setup lang="ts">
-import { onMounted } from 'vue'
-import { Bell, Bitcoin, Heart, MessageSquare, Package, Scale, Trash2, Users, X } from '@lucide/vue'
+import { computed, onMounted } from 'vue'
+import { Bell, Bitcoin, Gamepad2, Heart, MessageSquare, Package, Scale, Trash2, UserPlus, Users, X, Zap } from '@lucide/vue'
 import BaseModal from './BaseModal.vue'
+import { profileHref } from '../lib/profileNavigation'
 import {
   clearNotifications,
   markNotificationRead,
@@ -9,14 +10,59 @@ import {
   notifications,
   type NotificationKind,
 } from '../lib/notifications'
+import { socialNotificationService, type SocialNotificationType } from '../lib/socialNotificationService'
 
 const emit = defineEmits<{ (e: 'close'): void }>()
 
-function iconFor(kind: NotificationKind): unknown {
-  if (kind === 'speaking' || kind === 'moderation') return Users
-  if (kind === 'donation') return Bitcoin
-  if (kind === 'order') return Package
-  if (kind === 'dating') return Heart
+interface UnifiedNotification {
+  id: string
+  ts: number
+  kind: NotificationKind | 'social'
+  title: string
+  body: string
+  href?: string
+  read: boolean
+  social?: boolean
+  socialType?: SocialNotificationType
+  actorPubkey?: string | null
+}
+
+const combined = computed<UnifiedNotification[]>(() => {
+  const base: UnifiedNotification[] = notifications.value.map((item) => ({
+    id: item.id,
+    ts: item.ts,
+    kind: item.kind,
+    title: item.title,
+    body: item.body,
+    ...(item.href ? { href: item.href } : {}),
+    read: item.read,
+  }))
+  const social: UnifiedNotification[] = socialNotificationService.visibleItems.map((item) => ({
+    id: item.id,
+    ts: item.createdAt,
+    kind: 'social',
+    title: socialNotificationService.profileLabel(item.actorPubkey),
+    body: item.preview,
+    ...(item.href ? { href: item.href } : {}),
+    read: item.read,
+    social: true,
+    socialType: item.type,
+    actorPubkey: item.actorPubkey,
+  }))
+  return [...base, ...social].sort((a, b) => b.ts - a.ts)
+})
+
+function iconFor(item: UnifiedNotification): unknown {
+  if (item.social) {
+    if (item.socialType === 'follow') return UserPlus
+    if (item.socialType === 'zap') return Zap
+    if (item.socialType === 'reaction') return Heart
+  }
+  if (item.kind === 'speaking' || item.kind === 'moderation') return Users
+  if (item.kind === 'donation') return Bitcoin
+  if (item.kind === 'order') return Package
+  if (item.kind === 'dating') return Heart
+  if (item.kind === 'game') return Gamepad2
   return MessageSquare
 }
 
@@ -28,42 +74,60 @@ function formatWhen(ts: number): string {
   }
 }
 
-function open(item: (typeof notifications.value)[number]): void {
-  markNotificationRead(item.id)
+function open(item: UnifiedNotification): void {
+  if (item.social) socialNotificationService.markRead(item.id)
+  else markNotificationRead(item.id)
   if (item.href) {
     location.hash = item.href.replace(/^#/, '')
     emit('close')
   }
 }
 
+function clearAll(): void {
+  clearNotifications()
+  socialNotificationService.clear()
+}
+
+function markOne(item: UnifiedNotification): void {
+  if (item.social) socialNotificationService.markRead(item.id)
+  else markNotificationRead(item.id)
+}
+
+function openActorProfile(item: UnifiedNotification): void {
+  markOne(item)
+  emit('close')
+}
+
 onMounted(() => {
   markNotificationsRead()
+  socialNotificationService.markAllRead()
 })
 </script>
 
 <template>
-  <BaseModal title="Notifications" subtitle="Quiet updates from your discussions, audio rooms, Dating matches/messages/moderation, donations and shop orders." size="lg" @close="emit('close')">
+  <BaseModal title="Notifications" subtitle="Social replies/mentions/reactions/reposts/follows/DMs/zaps plus Games, audio rooms, Dating, donations and shop orders." size="lg" @close="emit('close')">
     <div class="notif-head">
-      <span class="badge"><Bell :size="11" /> {{ notifications.length }} recent</span>
-      <button v-if="notifications.length" type="button" class="btn btn-ghost btn-sm" @click="clearNotifications">
+      <span class="badge"><Bell :size="11" /> {{ combined.length }} recent</span>
+      <button v-if="combined.length" type="button" class="btn btn-ghost btn-sm" @click="clearAll">
         <Trash2 :size="13" /> Clear all
       </button>
     </div>
-    <div v-if="!notifications.length" class="empty-notif">
+    <div v-if="!combined.length" class="empty-notif">
       <Bell :size="24" />
       <strong>Nothing new right now</strong>
-      <p class="muted small">Speaking requests, replies, Dating likes/matches/messages/moderation updates, confirmed donations and shop updates will appear here.</p>
+      <p class="muted small">Replies, mentions, reactions, reposts, followers, private messages, zaps, game invitations/turns/results, audio requests, Dating updates, confirmed donations and shop orders appear here.</p>
     </div>
     <ul v-else class="notif-list">
-      <li v-for="item in notifications" :key="item.id" class="notif-item" :class="{ unread: !item.read }">
-        <span class="notif-icon"><component :is="iconFor(item.kind)" :size="15" /></span>
+      <li v-for="item in combined" :key="item.id" class="notif-item" :class="{ unread: !item.read }" :data-notification-type="item.social ? item.socialType : item.kind">
+        <span class="notif-icon"><component :is="iconFor(item)" :size="15" /></span>
         <div class="notif-copy">
           <strong>{{ item.title }}</strong>
           <p>{{ item.body }}</p>
           <span class="muted small">{{ formatWhen(item.ts) }}</span>
         </div>
+        <a v-if="item.actorPubkey" class="btn btn-ghost btn-sm" :href="profileHref(item.actorPubkey)" data-testid="notification-profile-link" @click="openActorProfile(item)">Profile</a>
         <button v-if="item.href" type="button" class="btn btn-ghost btn-sm" @click="open(item)">Open</button>
-        <button v-else type="button" class="icon-btn" aria-label="Dismiss notification" @click="markNotificationRead(item.id)">
+        <button v-else type="button" class="icon-btn" aria-label="Dismiss notification" @click="markOne(item)">
           <X :size="14" />
         </button>
       </li>

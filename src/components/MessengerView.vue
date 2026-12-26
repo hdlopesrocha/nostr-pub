@@ -7,6 +7,7 @@ import {
   Copy,
   Eye,
   EyeOff,
+  FileImage,
   KeyRound,
   LoaderCircle,
   LockKeyhole,
@@ -17,10 +18,12 @@ import {
   Phone,
   Radio,
   RefreshCw,
+  Reply,
   Send,
   ShieldCheck,
   Trash2,
   UserPlus,
+  UserRound,
   Users,
   Video,
   Mic,
@@ -43,6 +46,9 @@ import {
 import { MODE_LABELS, type RoomMode } from '../lib/types'
 import { LS_KEYS, loadStoredName } from '../lib/nostr'
 import { shortNpub } from '../lib/protocol'
+import { blossomService } from '../lib/blossomService'
+import { profileService } from '../lib/profileService'
+import { profileHref } from '../lib/profileNavigation'
 import { describeError, toast } from '../lib/ui'
 
 function peerFromLocation(): string {
@@ -73,6 +79,11 @@ const loading = computed(() => messengerService.loading.value)
 const activePeer = ref(peerFromLocation())
 const draft = ref('')
 const sending = ref(false)
+const replyToId = ref('')
+const uploadingFile = ref(false)
+const loadingOlder = ref(false)
+const fileInputEl = ref<HTMLInputElement | null>(null)
+const messageFileError = ref('')
 const startingCall = ref(false)
 const locationStarting = ref(false)
 const threadEl = ref<HTMLElement | null>(null)
@@ -85,9 +96,29 @@ const addingContact = ref(false)
 
 const currentContact = computed(() => (activePeer.value ? messengerService.contactFor(activePeer.value) : undefined))
 const activeNpub = computed(() => (activePeer.value ? contactNpub(activePeer.value) : ''))
+
+function profileFor(pubkey: string | null | undefined) {
+  return profileService.get(pubkey)
+}
+
+function displayNameFor(pubkey: string, fallback = ''): string {
+  const contact = messengerService.contactFor(pubkey)
+  if (contact?.name) return contact.name
+  const profile = profileFor(pubkey)
+  const profileName = profile?.displayName || profile?.name
+  if (profileName) return profileName
+  if (fallback && !/^npub1/i.test(fallback)) return fallback
+  return messengerService.contactDisplayName(pubkey)
+}
+
+function avatarUrlFor(pubkey: string | null | undefined): string {
+  return profileFor(pubkey)?.picture ?? ''
+}
+
 const activeName = computed(() =>
-  activePeer.value ? messengerService.contactDisplayName(activePeer.value) : '',
+  activePeer.value ? displayNameFor(activePeer.value) : '',
 )
+const activeAvatarUrl = computed(() => avatarUrlFor(activePeer.value))
 const threadMessages = computed(() => (activePeer.value ? messengerService.messagesFor(activePeer.value) : []))
 const sharingLocation = computed(() => (activePeer.value ? liveLocationManager.isSharing(activePeer.value) : false))
 const activeLocationShare = computed(() => (activePeer.value ? liveLocationManager.shareFor(activePeer.value) : null))
@@ -223,7 +254,21 @@ watch(
   () => {
     peerActionError.value = ''
     draft.value = ''
+    replyToId.value = ''
+    messageFileError.value = ''
   },
+)
+
+watch(
+  () => [
+    activePeer.value,
+    ...contacts.value.map((c) => c.pubkey),
+    ...conversations.value.map((c) => c.peerPubkey),
+  ].filter(Boolean),
+  (pubkeys) => {
+    profileService.ensureProfiles(pubkeys)
+  },
+  { immediate: true },
 )
 
 onMounted(() => {
@@ -285,11 +330,13 @@ async function submitMessage(): Promise<void> {
   if (!peer || sending.value) return
   const text = draft.value.trim()
   if (!text) return
+  messageFileError.value = ''
   peerActionError.value = ''
   draft.value = ''
   sending.value = true
   try {
-    await messengerService.sendMessage(peer, text)
+    await messengerService.sendMessage(peer, text, replyToId.value ? { replyTo: replyToId.value } : {})
+    replyToId.value = ''
   } catch (err) {
     if (!draft.value) draft.value = text
     peerActionError.value = describeError(err)
@@ -297,6 +344,69 @@ async function submitMessage(): Promise<void> {
   } finally {
     sending.value = false
     scrollThread()
+  }
+}
+
+function setReplyTo(message: MessengerMessage): void {
+  if (message.kind !== 'text' && message.kind !== 'file') return
+  replyToId.value = replyToId.value === message.id ? '' : message.id
+}
+
+async function copyMessage(message: MessengerMessage): Promise<void> {
+  try {
+    await navigator.clipboard.writeText(message.text)
+    toast('Message copied', 'success')
+  } catch {
+    toast('Could not copy message', 'warning')
+  }
+}
+
+async function pickAttachment(event: Event): Promise<void> {
+  const peer = activePeer.value
+  const input = event.target as HTMLInputElement
+  const file = input.files?.[0]
+  input.value = ''
+  if (!peer || !file || uploadingFile.value) return
+  messageFileError.value = ''
+  if (!blossomService.hasConfiguredServer()) {
+    messageFileError.value = 'Configure a Blossom upload server in Settings to send standard NIP-17 file messages.'
+    toast(messageFileError.value, 'warning')
+    return
+  }
+  if (file.size > 8_000_000) {
+    messageFileError.value = 'Attachment is too large (max 8 MB).'
+    return
+  }
+  uploadingFile.value = true
+  try {
+    const uploaded = await blossomService.uploadFile(file, { alt: file.name })
+    const attachment = {
+      url: uploaded.url,
+      mime: uploaded.mime || file.type || 'application/octet-stream',
+      ...(uploaded.sha256 ? { sha256: uploaded.sha256 } : {}),
+      ...(uploaded.alt ? { alt: uploaded.alt } : { alt: file.name }),
+      size: file.size,
+    }
+    await messengerService.sendFileMessage(peer, attachment, { text: file.name, ...(replyToId.value ? { replyTo: replyToId.value } : {}) })
+    replyToId.value = ''
+    scrollThread()
+  } catch (err) {
+    messageFileError.value = describeError(err)
+    toast(messageFileError.value, 'error')
+  } finally {
+    uploadingFile.value = false
+  }
+}
+
+async function loadOlder(): Promise<void> {
+  const peer = activePeer.value
+  if (!peer || loadingOlder.value) return
+  loadingOlder.value = true
+  try {
+    await messengerService.loadOlderMessages(peer)
+    scrollThread()
+  } finally {
+    loadingOlder.value = false
   }
 }
 
@@ -472,9 +582,10 @@ async function joinInvite(message: MessengerMessage): Promise<void> {
           <span class="eyebrow"><MessagesSquare :size="13" /> Nostr Pub Messenger</span>
           <h1 class="page-title">Catch up with <span class="grad-text">your mates.</span></h1>
           <p class="page-lead">
-            Direct messages are NIP-04 encrypted (kind 4) between Nostr public keys, with a contact list synced as a
-            kind-3 event. Call a mate directly — a generated strong password and Private Pub call invite travel inside
-            the encrypted DM and open their call screen when they are online — or invite them to a Private Pub.
+            New direct messages use NIP-17 private DMs (kind-14 rumors sealed with NIP-44 and NIP-59 gift wraps to
+            each recipient and a sender copy), with relay routing via NIP-17 kind-10050 preferences and fallback to
+            configured relays. Legacy NIP-04 / NIP-44 kind-4 messages, WebRTC invitations, calls, location sharing and
+            application control messages remain fully compatible. Contacts are your canonical NIP-02 kind-3 follow list.
           </p>
         </div>
         <div class="messenger-stats">
@@ -532,16 +643,25 @@ async function joinInvite(message: MessengerMessage): Promise<void> {
                   @click="selectPeer(contact.pubkey)"
                 >
                   <span class="avatar" :style="{ background: avatarBg(contact.name || contact.npub) }">
-                    {{ initial(contact.name || contact.npub) }}
+                    <img v-if="avatarUrlFor(contact.pubkey)" class="avatar-img" :src="avatarUrlFor(contact.pubkey)" alt="" loading="lazy" referrerpolicy="no-referrer" />
+                    <template v-else>{{ initial(contact.name || contact.npub) }}</template>
                   </span>
                   <span class="item-text">
-                    <strong>{{ contact.name || shortNpubLabel(contact.npub) }}</strong>
+                    <strong>{{ displayNameFor(contact.pubkey, contact.name || shortNpubLabel(contact.npub)) }}</strong>
                     <small class="mono">{{ shortNpubLabel(contact.npub) }}</small>
                   </span>
                   <span v-if="messengerService.unreadFor(contact.pubkey) > 0" class="unread-badge">
                     {{ messengerService.unreadFor(contact.pubkey) }}
                   </span>
                 </button>
+                <a
+                  class="icon-btn contact-profile-btn"
+                  :href="profileHref(contact.pubkey)"
+                  :aria-label="`Open ${contact.name || contact.npub} public profile`"
+                  title="Open public profile"
+                >
+                  <UserRound :size="14" />
+                </a>
                 <button
                   type="button"
                   class="icon-btn contact-remove-btn"
@@ -575,10 +695,11 @@ async function joinInvite(message: MessengerMessage): Promise<void> {
                 @click="selectPeer(conversation.peerPubkey)"
               >
                 <span class="avatar" :style="{ background: avatarBg(conversation.name) }">
-                  {{ initial(conversation.name) }}
+                  <img v-if="avatarUrlFor(conversation.peerPubkey)" class="avatar-img" :src="avatarUrlFor(conversation.peerPubkey)" alt="" loading="lazy" referrerpolicy="no-referrer" />
+                  <template v-else>{{ initial(displayNameFor(conversation.peerPubkey, conversation.name)) }}</template>
                 </span>
                 <span class="item-text">
-                  <strong>{{ conversation.name }}</strong>
+                  <strong>{{ displayNameFor(conversation.peerPubkey, conversation.name) }}</strong>
                   <small
                     :class="{
                       'invite-preview': conversation.lastMessage.kind === 'invite',
@@ -610,23 +731,26 @@ async function joinInvite(message: MessengerMessage): Promise<void> {
               <span class="thread-empty-icon"><MessagesSquare :size="30" /></span>
               <h3>Select a mate or conversation</h3>
               <p>
-                Messages are encrypted end-to-end between Nostr keys with NIP-04 and delivered through relays. Add a
-                mate with their <code class="inline-code">npub</code> to start chatting, or open Messenger from a
-                store order or the Cart.
+                Standard messages are sealed end-to-end with NIP-17/NIP-44/NIP-59 gift wrapping; legacy NIP-04 kind-4
+                encrypted messages are still decrypted and shown in the same thread. Add a mate with their
+                <code class="inline-code">npub</code> to start chatting, or open Messenger from a store order or the Cart.
               </p>
             </div>
           </template>
 
           <template v-else>
             <header class="thread-head">
-              <div class="peer-info">
-                <span class="avatar" :style="{ background: avatarBg(activeName) }">{{ initial(activeName) }}</span>
+              <a class="peer-info peer-profile-link" :href="profileHref(activePeer)" :title="`Open ${activeName} public profile`">
+                <span class="avatar" :style="{ background: avatarBg(activeName) }">
+                  <img v-if="activeAvatarUrl" class="avatar-img" :src="activeAvatarUrl" alt="" loading="lazy" referrerpolicy="no-referrer" />
+                  <template v-else>{{ initial(activeName) }}</template>
+                </span>
                 <div class="peer-text">
                   <strong class="peer-name">{{ activeName }}</strong>
                   <span class="peer-npub mono">{{ activeNpub }}</span>
                 </div>
-                <span class="badge badge-green dm-badge"><ShieldCheck :size="12" /> NIP-04 encrypted</span>
-              </div>
+                <span class="badge badge-green dm-badge"><ShieldCheck :size="12" /> NIP-17 · legacy NIP-04 compatible</span>
+              </a>
               <div class="thread-actions">
                 <button
                   v-if="!currentContact"
@@ -679,12 +803,18 @@ async function joinInvite(message: MessengerMessage): Promise<void> {
             </div>
 
             <div ref="threadEl" class="thread-messages">
+              <div class="load-older-row">
+                <button type="button" class="btn btn-ghost btn-sm" :disabled="loadingOlder" @click="loadOlder">
+                  <LoaderCircle v-if="loadingOlder" :size="13" class="spin" /><Clock v-else :size="13" />
+                  {{ loadingOlder ? 'Loading…' : 'Load older messages' }}
+                </button>
+              </div>
               <div v-if="!threadMessages.length" class="thread-intro">
                 <span class="thread-intro-icon"><KeyRound :size="22" /></span>
                 <h4>No messages with {{ activeName }} yet</h4>
                 <p>
-                  Say hello, share your live location in real time, or invite them to a Private Pub — every
-                  message and update travels encrypted inside NIP-04 DMs.
+                  Say hello, share your live location in real time, or invite them to a Private Pub. New messages use
+                  NIP-17 gift-wrapped private DMs; legacy NIP-04 messages remain readable.
                 </p>
               </div>
               <div
@@ -697,9 +827,10 @@ async function joinInvite(message: MessengerMessage): Promise<void> {
                 class="msg-row"
                 :class="{ self: message.fromMe }"
               >
-                <span v-if="!message.fromMe" class="avatar msg-avatar" :style="{ background: avatarBg(activeName) }">
-                  {{ initial(activeName) }}
-                </span>
+                <a v-if="!message.fromMe" class="avatar msg-avatar" :href="profileHref(activePeer)" :title="`Open ${activeName} public profile`" :style="{ background: avatarBg(activeName) }">
+                  <img v-if="activeAvatarUrl" class="avatar-img" :src="activeAvatarUrl" alt="" loading="lazy" referrerpolicy="no-referrer" />
+                  <template v-else>{{ initial(activeName) }}</template>
+                </a>
                 <div class="msg-content">
                   <div class="msg-meta">
                     <span>{{ message.fromMe ? 'You' : activeName }}</span>
@@ -707,6 +838,13 @@ async function joinInvite(message: MessengerMessage): Promise<void> {
                     <span v-if="message.status !== 'sent'" class="msg-status" :class="message.status">
                       {{ message.status === 'sending' ? 'sending…' : 'failed' }}
                     </span>
+                    <span v-if="message.transport" class="badge msg-transport">{{ message.transport.toUpperCase() }}</span>
+                    <button v-if="message.kind === 'text' || message.kind === 'file'" type="button" class="msg-mini-btn" title="Reply" aria-label="Reply to message" @click="setReplyTo(message)">
+                      <Reply :size="12" />
+                    </button>
+                    <button type="button" class="msg-mini-btn" title="Copy message" aria-label="Copy message" @click="copyMessage(message)">
+                      <Copy :size="12" />
+                    </button>
                   </div>
 
                   <div v-if="message.kind === 'invite' && message.invite" class="invite-card">
@@ -830,18 +968,37 @@ async function joinInvite(message: MessengerMessage): Promise<void> {
                     </div>
                   </div>
 
+                  <div v-else-if="message.kind === 'file'" class="msg-bubble file-bubble">
+                    <div v-for="att in message.attachments ?? []" :key="att.url" class="file-attachment">
+                      <img v-if="att.mime?.startsWith('image/')" :src="att.url" :alt="att.alt || 'Attached image'" loading="lazy" />
+                      <video v-else-if="att.mime?.startsWith('video/')" :src="att.url" controls playsinline></video>
+                      <audio v-else-if="att.mime?.startsWith('audio/')" :src="att.url" controls></audio>
+                      <a v-else :href="att.url" target="_blank" rel="noopener noreferrer"><FileImage :size="13" /> {{ att.alt || att.mime || 'Attachment' }}</a>
+                    </div>
+                    <span v-if="message.text">{{ message.text }}</span>
+                  </div>
                   <div v-else class="msg-bubble">{{ message.text }}</div>
+                  <div v-if="message.replyTo" class="reply-ref">Replying to {{ shortNpub(message.replyTo, 12, 4) }}</div>
                 </div>
               </div>
             </div>
 
+            <div v-if="replyToId" class="reply-banner">
+              <Reply :size="13" /> Replying to the selected message
+              <button type="button" class="btn btn-ghost btn-sm" @click="replyToId = ''">Cancel</button>
+            </div>
+            <div v-if="messageFileError" class="banner banner-error">{{ messageFileError }}</div>
             <form class="composer" @submit.prevent="submitMessage">
+              <input ref="fileInputEl" type="file" class="hidden-file" data-testid="messenger-file-input" @change="pickAttachment" />
+              <button type="button" class="btn btn-outline btn-sm" :disabled="uploadingFile || !activePeer" title="Send NIP-17 file (requires Blossom server)" data-testid="messenger-attach-btn" @click="fileInputEl?.click()">
+                <LoaderCircle v-if="uploadingFile" :size="15" class="spin" /><FileImage v-else :size="15" />
+              </button>
               <textarea
                 v-model="draft"
                 class="textarea messenger-input"
                 rows="1"
                 maxlength="4000"
-                placeholder="Write an encrypted Nostr DM…"
+                placeholder="Write an encrypted Nostr DM (NIP-17 default)…"
                 aria-label="Message"
                 @keydown.enter.exact.prevent="submitMessage"
               ></textarea>
@@ -863,7 +1020,7 @@ async function joinInvite(message: MessengerMessage): Promise<void> {
     <BaseModal
       v-if="showInvite"
       title="Invite Your Mates"
-      :subtitle="`Send a Private Pub invitation to ${activeName || 'this mate'} as an encrypted NIP-04 DM.`"
+      :subtitle="`Send a Private Pub invitation to ${activeName || 'this mate'} as an encrypted legacy-compatible NIP-04 DM.`"
       size="lg"
       :close-disabled="inviteSubmitting"
       @close="showInvite = false"
@@ -1197,6 +1354,13 @@ async function joinInvite(message: MessengerMessage): Promise<void> {
   font-size: 13px;
   font-weight: 800;
   flex: none;
+  overflow: hidden;
+}
+.avatar-img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
 }
 .item-text {
   display: flex;
@@ -1602,6 +1766,18 @@ async function joinInvite(message: MessengerMessage): Promise<void> {
   height: 40px;
 }
 
+.hidden-file { display: none; }
+.msg-transport { font-size: 9px; padding: 1px 5px; }
+.msg-mini-btn { border: 0; background: transparent; color: var(--muted); cursor: pointer; padding: 2px; display: inline-flex; align-items: center; }
+.msg-mini-btn:hover { color: var(--text); }
+.load-older-row { display: flex; justify-content: center; padding-bottom: 4px; }
+.reply-ref { font-size: 11px; color: var(--muted); margin-top: 3px; }
+.reply-banner { display: flex; align-items: center; gap: 6px; padding: 5px 10px; font-size: 12px; color: var(--text-soft); border-top: 1px solid var(--border); background: rgba(255,255,255,0.03); }
+.reply-banner .btn { margin-left: auto; }
+.file-attachment { display: flex; flex-direction: column; gap: 5px; margin-bottom: 5px; }
+.file-attachment img, .file-attachment video { max-width: 100%; max-height: 280px; border-radius: 9px; }
+.file-attachment audio { max-width: 100%; }
+.file-attachment a { display: inline-flex; align-items: center; gap: 5px; color: var(--accent-2); font-size: 12px; overflow-wrap: anywhere; }
 /* Invite modal */
 .form-grid.two {
   display: grid;
@@ -1661,4 +1837,7 @@ async function joinInvite(message: MessengerMessage): Promise<void> {
     grid-template-columns: 1fr;
   }
 }
+.peer-profile-link { color: inherit; text-decoration: none; }
+.peer-profile-link:hover .peer-name { text-decoration: underline; }
+.contact-profile-btn { flex: none; width: 28px; height: 28px; }
 </style>

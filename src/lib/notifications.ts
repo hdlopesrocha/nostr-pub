@@ -1,7 +1,7 @@
 /** In-app, non-blocking notification center backed by localStorage. */
 import { computed, ref } from 'vue'
 
-export type NotificationKind = 'discussion' | 'speaking' | 'moderation' | 'donation' | 'order' | 'dating'
+export type NotificationKind = 'discussion' | 'speaking' | 'moderation' | 'donation' | 'order' | 'dating' | 'game'
 
 export interface AppNotification {
   id: string
@@ -27,7 +27,7 @@ function load(): AppNotification[] {
       .filter((item): item is AppNotification => {
         if (!item || typeof item !== 'object') return false
         const rec = item as Record<string, unknown>
-        return (typeof rec.id === 'string' && typeof rec.title === 'string' && typeof rec.body === 'string' && typeof rec.ts === 'number' && ['discussion', 'speaking', 'moderation', 'donation', 'order', 'dating'].includes(String(rec.kind))) as boolean
+        return (typeof rec.id === 'string' && typeof rec.title === 'string' && typeof rec.body === 'string' && typeof rec.ts === 'number' && ['discussion', 'speaking', 'moderation', 'donation', 'order', 'dating', 'game'].includes(String(rec.kind))) as boolean
       })
       .slice(0, MAX_NOTIFICATIONS)
   } catch {
