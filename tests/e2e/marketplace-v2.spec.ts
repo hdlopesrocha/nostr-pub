@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test'
-import { FAST, newClient, relayEvents, resetRelay } from './helpers'
+import { FAST, newClient, relayEvents, resetRelay, showGlobalFeed } from './helpers'
 
 const PNG_DATA_URL =
   'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg=='
@@ -263,8 +263,10 @@ test.describe('Social posts, media, replies and radio announcements', () => {
     // UI displays feed post, media and published radio station.
     await author.page.locator('.nav-tab', { hasText: 'Social' }).click()
     await expect(author.page.locator('.social-view')).toBeVisible()
-    await expect(author.page.locator('.social-post', { hasText: 'First post' }).first()).toBeVisible({ timeout: 20_000 })
-    await expect(author.page.locator('.social-post').first().locator('.sm-image')).toBeVisible({ timeout: 20_000 })
+    await showGlobalFeed(author.page)
+    const firstPostCard = author.page.locator('.social-post', { hasText: 'First post' }).first()
+    await expect(firstPostCard).toBeVisible({ timeout: 20_000 })
+    await expect(firstPostCard.locator('.sm-image')).toBeVisible({ timeout: 20_000 })
     await expect(author.page.locator('[data-testid="radio-panel"]')).toContainText('Live podcast test')
 
     // Composer publishes a text post from the UI.

@@ -69,6 +69,15 @@ test.describe('Buy me a beer donation page', () => {
     const projectCards = page.locator('[data-testid="donation-project-card"]')
     expect(await projectCards.count()).toBeGreaterThanOrEqual(6)
     await expect(page.locator('[data-testid="donation-page"]')).toContainText('Vulkan Engine')
+    // Hero jump button scrolls to the donation options while staying on the donation page.
+    await page.locator('[data-testid="donation-jump-options"]').click()
+    await expect(page.locator('[data-testid="donation-page"]')).toBeVisible()
+    expect(new URL(page.url()).hash).toBe('#/donate#donate-options')
+    await expect(page.locator('#donate-options')).toBeInViewport()
+    // Legacy anchor-only URL also resolves to the donation page and options section.
+    await page.goto(`/${FAST}#donate-options`)
+    await expect(page.locator('[data-testid="donation-page"]')).toBeVisible()
+    await expect(page.locator('#donate-options')).toBeInViewport()
     await expect(page.locator('[data-testid="donation-page"]')).toContainText('OpenSky VR')
     await expect(page.locator('[data-testid="donation-project-card"][href*="hdlopesrocha.github.io"]').first()).toBeVisible()
 

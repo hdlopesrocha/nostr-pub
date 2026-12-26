@@ -63,12 +63,12 @@ interface EditableProduct {
   category: string
   categoryId: string
   additionalCategoryIds: string[]
-  price: string
+  price: string | number
   currency: FiatCurrency
   images: EditableImageRef[]
   availability: ProductAvailability
-  stock: string
-  shipping: string
+  stock: string | number
+  shipping: string | number
   schemaVersion: number
   productVersion: number
   status: ProductStatus
@@ -264,7 +264,7 @@ const paymentPlaceholder = computed(() =>
   form.paymentMethod === 'lnurl' ? 'lnurl1… or name@wallet.example' : 'bc1q… / bc1p… / 1… / 3…',
 )
 
-function previewBtc(price: string, currency: FiatCurrency): string {
+function previewBtc(price: string | number, currency: FiatCurrency): string {
   const value = Number(price)
   if (!Number.isFinite(value) || value <= 0) return ''
   return `≈ ${formatBtc(value, currency)}`
@@ -406,131 +406,133 @@ function generatePassword(): void {
 async function submit(): Promise<void> {
   if (submitting.value) return
   error.value = ''
-  if (!canEditStore.value) {
-    error.value = 'Only the identity that created this store can edit it.'
-    return
-  }
-  if (loadingImages.value) {
-    error.value = 'Still loading the existing product images — try saving again in a moment.'
-    return
-  }
-  const name = form.name.trim()
-  if (!name) {
-    error.value = 'Give your store a name before publishing.'
-    return
-  }
-  const paymentValue = form.paymentValue.trim()
-  if (!paymentValue) {
-    error.value =
-      form.paymentMethod === 'lnurl'
-        ? 'Add a Lightning LNURL or Lightning address to receive BTC.'
-        : 'Add your Bitcoin wallet address to receive BTC.'
-    return
-  }
-  if (form.isPrivate && form.password.trim().length < 4) {
-    error.value = 'Private stores need a password of at least 4 characters.'
-    return
-  }
-  if (!products.length) {
-    error.value = 'Add at least one product before publishing.'
-    return
-  }
+  try {
+    if (!canEditStore.value) {
+      error.value = 'Only the identity that created this store can edit it.'
+      return
+    }
+    if (loadingImages.value) {
+      error.value = 'Still loading the existing product images — try saving again in a moment.'
+      return
+    }
+    const name = form.name.trim()
+    if (!name) {
+      error.value = 'Give your store a name before publishing.'
+      return
+    }
+    const paymentValue = form.paymentValue.trim()
+    if (!paymentValue) {
+      error.value =
+        form.paymentMethod === 'lnurl'
+          ? 'Add a Lightning LNURL or Lightning address to receive BTC.'
+          : 'Add your Bitcoin wallet address to receive BTC.'
+      return
+    }
+    if (form.isPrivate && form.password.trim().length < 4) {
+      error.value = 'Private stores need a password of at least 4 characters.'
+      return
+    }
+    if (!products.length) {
+      error.value = 'Add at least one product before publishing.'
+      return
+    }
 
-  let storeLocation = null as ReturnType<typeof normalizeGeoPoint>
-  if (geoForm.lat.trim() || geoForm.lng.trim() || geoForm.label.trim()) {
-    const lat = Number(geoForm.lat)
-    const lng = Number(geoForm.lng)
-    if (!geoForm.lat.trim() || !geoForm.lng.trim() || !Number.isFinite(lat) || !Number.isFinite(lng)) {
-      error.value = 'Store location needs both a latitude and longitude (or clear the location fields).'
-      return
-    }
-    storeLocation = normalizeGeoPoint({ lat, lng, label: geoForm.label.trim() })
-    if (!storeLocation) {
-      error.value = 'Store location coordinates are invalid (latitude -90…90, longitude -180…180).'
-      return
-    }
-  }
-
-  const mapped: StoreProduct[] = []
-  for (let i = 0; i < products.length; i++) {
-    const product = products[i]
-    const productName = product.name.trim()
-    if (!productName) {
-      error.value = `Product ${i + 1} needs a name.`
-      return
-    }
-    const price = Number(product.price)
-    if (!Number.isFinite(price) || price <= 0) {
-      error.value = `Product “${productName}” needs a positive price.`
-      return
-    }
-    for (const ref of product.images) {
-      if (!images[ref.id]) {
-        error.value = 'Some product images are missing their data — re-upload them.'
+    let storeLocation = null as ReturnType<typeof normalizeGeoPoint>
+    if (geoForm.lat.trim() || geoForm.lng.trim() || geoForm.label.trim()) {
+      const lat = Number(geoForm.lat)
+      const lng = Number(geoForm.lng)
+      if (!geoForm.lat.trim() || !geoForm.lng.trim() || !Number.isFinite(lat) || !Number.isFinite(lng)) {
+        error.value = 'Store location needs both a latitude and longitude (or clear the location fields).'
+        return
+      }
+      storeLocation = normalizeGeoPoint({ lat, lng, label: geoForm.label.trim() })
+      if (!storeLocation) {
+        error.value = 'Store location coordinates are invalid (latitude -90…90, longitude -180…180).'
         return
       }
     }
-    const primaryId = resolvePrimaryCategory(product)
-    product.categoryId = primaryId
-    const categoryIds = [primaryId, ...product.additionalCategoryIds]
-      .filter((id, index, arr) => !!id && id !== primaryId ? arr.indexOf(id) === index : index === 0)
-    const categoryLabel = categoryRegistry.displayName(primaryId)
-    const stockNum = product.stock.trim() ? Number(product.stock) : undefined
-    if (stockNum !== undefined && (!Number.isInteger(stockNum) || stockNum < 0)) {
-      error.value = `Product “${productName}” stock must be a non-negative whole number.`
-      return
-    }
-    const shippingNum = product.shipping.trim() ? Number(product.shipping) : 0
-    if (!Number.isFinite(shippingNum) || shippingNum < 0) {
-      error.value = `Product “${productName}” shipping cost is invalid.`
-      return
-    }
-    const now = Date.now()
-    mapped.push({
-      id: product.id,
-      name: productName,
-      description: product.description.trim(),
-      category: categoryLabel,
-      categoryIds: categoryIds.length ? categoryIds : ['other'],
-      price,
-      currency: product.currency,
-      images: product.images.map((img) => ({ id: img.id, alt: img.alt })),
-      availability: product.availability,
-      ...(stockNum !== undefined ? { stock: stockNum } : {}),
-      ...(shippingNum > 0 ? { shippingMinor: fiatToMinor(shippingNum) } : {}),
-      schemaVersion: PRODUCT_SCHEMA_VERSION,
-      productVersion: product.productVersion,
-      status: product.status,
-      ...(product.status === 'deprecated' ? { deprecatedAt: product.deprecatedAt ?? now } : {}),
-      updatedAt: now,
-      createdAt: product.createdAt || now,
-    })
-  }
 
-  const payload: StorePayload = {
-    v: 1,
-    type: 'store',
-    storeId: storeIdForPubkey(me),
-    name: name.slice(0, 60),
-    description: form.description.trim().slice(0, 800),
-    payment: { method: form.paymentMethod, value: paymentValue.slice(0, 300) },
-    defaultCurrency: form.defaultCurrency,
-    ...(storeLocation ? { location: storeLocation } : {}),
-    products: mapped,
-    createdAt: props.store?.createdAt ?? basePayload?.createdAt ?? Date.now(),
-    updatedAt: Date.now(),
-  }
-
-  const imagesOut: Record<string, { mime: string; dataUrl: string }> = {}
-  for (const product of mapped) {
-    for (const ref of product.images) {
-      const image = images[ref.id]
-      if (image) imagesOut[ref.id] = { ...image }
+    const mapped: StoreProduct[] = []
+    for (let i = 0; i < products.length; i++) {
+      const product = products[i]
+      const productName = product.name.trim()
+      if (!productName) {
+        error.value = `Product ${i + 1} needs a name.`
+        return
+      }
+      const price = Number(product.price)
+      if (!Number.isFinite(price) || price <= 0) {
+        error.value = `Product “${productName}” needs a positive price.`
+        return
+      }
+      for (const ref of product.images) {
+        if (!images[ref.id]) {
+          error.value = 'Some product images are missing their data — re-upload them.'
+          return
+        }
+      }
+      const primaryId = resolvePrimaryCategory(product)
+      product.categoryId = primaryId
+      const categoryIds = [primaryId, ...product.additionalCategoryIds]
+        .filter((id, index, arr) => !!id && id !== primaryId ? arr.indexOf(id) === index : index === 0)
+      const categoryLabel = categoryRegistry.displayName(primaryId)
+      const stockText = String(product.stock ?? '').trim()
+      const stockNum = stockText ? Number(stockText) : undefined
+      if (stockNum !== undefined && (!Number.isInteger(stockNum) || stockNum < 0)) {
+        error.value = `Product “${productName}” stock must be a non-negative whole number.`
+        return
+      }
+      const shippingText = String(product.shipping ?? '').trim()
+      const shippingNum = shippingText ? Number(shippingText) : 0
+      if (!Number.isFinite(shippingNum) || shippingNum < 0) {
+        error.value = `Product “${productName}” shipping cost is invalid.`
+        return
+      }
+      const now = Date.now()
+      mapped.push({
+        id: product.id,
+        name: productName,
+        description: product.description.trim(),
+        category: categoryLabel,
+        categoryIds: categoryIds.length ? categoryIds : ['other'],
+        price,
+        currency: product.currency,
+        images: product.images.map((img) => ({ id: img.id, alt: img.alt })),
+        availability: product.availability,
+        ...(stockNum !== undefined ? { stock: stockNum } : {}),
+        ...(shippingNum > 0 ? { shippingMinor: fiatToMinor(shippingNum) } : {}),
+        schemaVersion: PRODUCT_SCHEMA_VERSION,
+        productVersion: product.productVersion,
+        status: product.status,
+        ...(product.status === 'deprecated' ? { deprecatedAt: product.deprecatedAt ?? now } : {}),
+        updatedAt: now,
+        createdAt: product.createdAt || now,
+      })
     }
-  }
 
-  submitting.value = true
-  try {
+    const payload: StorePayload = {
+      v: 1,
+      type: 'store',
+      storeId: storeIdForPubkey(me),
+      name: name.slice(0, 60),
+      description: form.description.trim().slice(0, 800),
+      payment: { method: form.paymentMethod, value: paymentValue.slice(0, 300) },
+      defaultCurrency: form.defaultCurrency,
+      ...(storeLocation ? { location: storeLocation } : {}),
+      products: mapped,
+      createdAt: props.store?.createdAt ?? basePayload?.createdAt ?? Date.now(),
+      updatedAt: Date.now(),
+    }
+
+    const imagesOut: Record<string, { mime: string; dataUrl: string }> = {}
+    for (const product of mapped) {
+      for (const ref of product.images) {
+        const image = images[ref.id]
+        if (image) imagesOut[ref.id] = { ...image }
+      }
+    }
+
+    submitting.value = true
     await storeService.saveStore({
       payload,
       images: imagesOut,
@@ -556,6 +558,7 @@ async function submit(): Promise<void> {
     subtitle="Your store, products, images and prices are published to Nostr relays. Only the creator identity can edit or replace them. Buyers always pay in BTC — prices are shown in EUR/USD/GBP/CHF and converted at live rates."
     size="xl"
     :close-disabled="submitting"
+    :close-on-backdrop="false"
     @close="emit('close')"
   >
     <div class="form-grid two">

@@ -2,12 +2,16 @@
 import { onBeforeUnmount, onMounted, ref } from 'vue'
 import { X } from '@lucide/vue'
 
-const props = defineProps<{
-  title: string
-  subtitle?: string
-  size?: 'md' | 'lg' | 'xl'
-  closeDisabled?: boolean
-}>()
+const props = withDefaults(
+  defineProps<{
+    title: string
+    subtitle?: string
+    size?: 'md' | 'lg' | 'xl'
+    closeDisabled?: boolean
+    closeOnBackdrop?: boolean
+  }>(),
+  { closeOnBackdrop: true },
+)
 
 const emit = defineEmits<{ (e: 'close'): void }>()
 const modalEl = ref<HTMLElement | null>(null)
@@ -63,7 +67,7 @@ onBeforeUnmount(() => {
 
 <template>
   <Teleport to="body">
-    <div class="modal-backdrop" @mousedown.self="!closeDisabled && emit('close')">
+    <div class="modal-backdrop" @mousedown.self="!closeDisabled && closeOnBackdrop && emit('close')">
       <div ref="modalEl" class="modal" :class="`modal--${size ?? 'md'}`" role="dialog" aria-modal="true" :aria-label="title" tabindex="-1">
         <header class="modal-head">
           <div class="modal-head-text">

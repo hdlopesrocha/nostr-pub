@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, nextTick, onMounted, ref } from 'vue'
+import { computed, nextTick, onBeforeUnmount, onMounted, ref } from 'vue'
 import {
   ArrowRight,
   Beer,
@@ -190,7 +190,19 @@ async function generate(): Promise<void> {
   }
 }
 
+function scrollToDonateOptions(): void {
+  const hash = window.location.hash
+  if (hash !== '#donate-options' && !hash.endsWith('#donate-options')) return
+  void nextTick(() => {
+    window.requestAnimationFrame(() => {
+      document.getElementById('donate-options')?.scrollIntoView({ block: 'start' })
+    })
+  })
+}
+
 onMounted(async () => {
+  window.addEventListener('hashchange', scrollToDonateOptions)
+  scrollToDonateOptions()
   const parsed = parseDonationQuery(window.location.search)
   if (parsed.comment) comment.value = parsed.comment
   if (parsed.sats !== undefined) {
@@ -204,6 +216,10 @@ onMounted(async () => {
     }
     await generate()
   }
+})
+
+onBeforeUnmount(() => {
+  window.removeEventListener('hashchange', scrollToDonateOptions)
 })
 </script>
 
@@ -225,7 +241,7 @@ onMounted(async () => {
           building, fixing and shipping open-source software for everyone.
         </p>
         <div class="hero-actions">
-          <a class="btn btn-primary btn-lg" href="#donate-options" data-testid="donation-jump-options">
+          <a class="btn btn-primary btn-lg" href="#/donate#donate-options" data-testid="donation-jump-options">
             <Beer :size="17" /> Buy me a beer
           </a>
           <a

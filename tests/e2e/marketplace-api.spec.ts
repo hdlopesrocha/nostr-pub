@@ -187,7 +187,8 @@ test.describe('Marketplace, messenger & invite JavaScript API', () => {
     expect(sent.invite.invite.roomKey).toMatch(new RegExp(`^${sellerPk}:`))
     expect(sent.invite.invite.password).not.toContain(' ')
     await expect.poll(async () => (await relayEvents(request, 3)).length).toBe(1)
-    await expect.poll(async () => (await relayEvents(request, 4)).length).toBe(2)
+    await expect.poll(async () => (await relayEvents(request, 1059)).length).toBe(2)
+    await expect.poll(async () => (await relayEvents(request, 4)).length).toBe(1)
     await expect.poll(async () => (await relayEvents(request, 30069)).length).toBe(1)
 
     const buyerState = await buyer.page.evaluate(async (sellerPubkey) => {

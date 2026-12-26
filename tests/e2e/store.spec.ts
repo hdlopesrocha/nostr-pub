@@ -44,6 +44,8 @@ test.describe('Nostr store & cart', () => {
     await firstProduct.locator('.product-price').fill('19.99')
     await firstProduct.locator('.product-currency').selectOption('EUR')
     await firstProduct.locator('textarea[placeholder="Describe the product…"]').fill('Five die-cut stickers.')
+    await firstProduct.locator('.product-stock').fill('7')
+    await firstProduct.locator('.product-shipping').fill('4.5')
     await firstProduct.locator('[data-testid="product-image-input"]').setInputFiles({
       name: 'stickers.png',
       mimeType: 'image/png',
@@ -51,6 +53,13 @@ test.describe('Nostr store & cart', () => {
     })
     await expect(firstProduct.locator('.image-thumb img')).toHaveCount(1)
     await expect(firstProduct.locator('.btc-preview')).toContainText('BTC')
+
+    // Clicking the backdrop must not discard the in-progress store editor.
+    await seller.page.mouse.click(5, 5)
+    await expect(modal).toBeVisible()
+    await expect(modal.locator('input[placeholder="Alice\'s electronics"]')).toHaveValue('Alice Gadgets')
+    await expect(firstProduct.locator('.product-stock')).toHaveValue('7')
+    await expect(firstProduct.locator('.product-shipping')).toHaveValue('4.5')
 
     await modal.getByRole('button', { name: /Add product/i }).click()
     await expect(modal.locator('.product-editor')).toHaveCount(2)
@@ -89,6 +98,7 @@ test.describe('Nostr store & cart', () => {
       payment: { method: 'lnurl', value: 'alice@wallet.example' },
     })
     expect(storeContent.products).toHaveLength(2)
+    expect(storeContent.products[0]).toMatchObject({ stock: 7, shippingMinor: 450 })
     const imageEvent = (await relayEvents(request, 30071))[0]
     const imageContent = JSON.parse(imageEvent.content)
     expect(imageContent.type).toBe('store-image')
