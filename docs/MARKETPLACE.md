@@ -377,7 +377,7 @@ Privacy: txids/addresses are not published publicly via Nostr; coordination acti
 
 ## 9. Nostr event formats
 
-All events carry the app hashtag tag `["t", hashtag]` (configurable). Public writes are signed only by the user's identity; DM content is NIP-04 encrypted.
+All marketplace/social media chunk events below carry the app hashtag tag `["t", hashtag]` (configurable), keeping them isolated with existing relay filters. Public writes are signed by the user's identity (the optional NIP-07 signer covers standard public events; marketplace encryption/escrow key derivation still requires the local identity key). Marketplace coordination DMs and structured control JSON remain NIP-04 encrypted kind-4 messages; **new ordinary Messenger text/file DMs default to NIP-17** (kind-14/15 rumors sealed with NIP-44/NIP-59 gift wraps, sender copy, kind-10050 relay routing) while legacy kind-4 messages remain readable. Standard social reads (Subscriptions/Global kind-1 notes, kind-0 profiles, kind-3 follows, NIP-51 lists, NIP-23 articles, NIP-65/10050 relay lists) do not require the app hashtag; see `DEVELOPER_PROTOCOL_MANUAL.md` §25.
 
 | Kind | Purpose | Privacy |
 | --- | --- | --- |

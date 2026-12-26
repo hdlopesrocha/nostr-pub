@@ -7,6 +7,7 @@ import {
   Bitcoin,
   BookOpen,
   Download,
+  Gamepad2,
   Heart,
   MapPin,
   MessageSquare,
@@ -32,11 +33,13 @@ import { profileService } from '../lib/profileService'
 import { socialService } from '../lib/socialService'
 import { storeService } from '../lib/storeService'
 import { messengerService } from '../lib/messengerService'
+import { gamesService } from '../lib/gamesService'
 import { reportService } from '../lib/reportService'
 import { nostr } from '../lib/nostr'
 import { formatCoords } from '../lib/geo'
 import { formatBtc, formatFiat } from '../lib/fx'
 import { shortNpub } from '../lib/protocol'
+import { profileHref } from '../lib/profileNavigation'
 import { ANDROID_APK_SIZE } from '../lib/appLinks'
 import {
   androidApkDownloadUrl,
@@ -70,6 +73,14 @@ const locatedStores = computed(
 const rootPosts = computed(() => socialService.rootPosts())
 const recentPosts = computed(() => rootPosts.value.slice(0, 4))
 const liveAudioRooms = computed(() => audioService.rooms.value.filter((room) => room.live))
+const activeGames = computed(() => {
+  void gamesService.revision.value
+  return gamesService.listGames({ view: 'discover' }).slice(0, 4)
+})
+const activeGamesCount = computed(() => {
+  void gamesService.revision.value
+  return gamesService.listGames({ view: 'active' }).length
+})
 const recentDonations = computed(() => donationService.recentConfirmedDonations(4))
 const confirmedDonationTotal = computed(() =>
   donationService.donations.value
@@ -173,6 +184,9 @@ function postDonationTotal(postEventId: string): number {
           <a class="btn btn-outline btn-lg" href="#/products">
             <Store :size="17" /> Visit the shop
           </a>
+          <a class="btn btn-outline btn-lg" href="#/games" data-testid="home-games-btn">
+            <Gamepad2 :size="17" /> Games
+          </a>
           <a class="btn btn-outline btn-lg" href="#/dating" data-testid="home-dating-btn">
             <Heart :size="17" /> Dating
           </a>
@@ -198,6 +212,7 @@ function postDonationTotal(postEventId: string): number {
           <span class="stat-chip"><Antenna :size="13" /> <strong>{{ rooms.length }}</strong> Pub{{ rooms.length === 1 ? '' : 's' }} open now</span>
           <span class="stat-chip"><Newspaper :size="13" /> <strong>{{ rootPosts.length }}</strong> conversation{{ rootPosts.length === 1 ? '' : 's' }}</span>
           <span class="stat-chip"><Mic :size="13" /> <strong>{{ liveAudioRooms.length }}</strong> live audio room{{ liveAudioRooms.length === 1 ? '' : 's' }}</span>
+          <span class="stat-chip"><Gamepad2 :size="13" /> <strong>{{ activeGamesCount }}</strong> active game{{ activeGamesCount === 1 ? '' : 's' }}</span>
         </div>
       </div>
 
@@ -246,10 +261,12 @@ function postDonationTotal(postEventId: string): number {
           </div>
           <div v-if="recentPosts.length" class="home-posts">
             <article v-for="post in recentPosts" :key="post.eventId" class="home-post">
-              <ProfileAvatar :pubkey="post.payload.authorPubkey" :name="displayName(post.payload.authorPubkey)" size="sm" />
+              <a class="home-avatar-link" :href="profileHref(post.payload.authorPubkey)" :aria-label="`Open ${displayName(post.payload.authorPubkey)} profile`">
+                <ProfileAvatar :pubkey="post.payload.authorPubkey" :name="displayName(post.payload.authorPubkey)" size="sm" :link="false" />
+              </a>
               <div class="home-post-copy">
                 <div class="home-post-meta">
-                  <strong>{{ displayName(post.payload.authorPubkey) }}</strong>
+                  <a class="home-author-link" :href="profileHref(post.payload.authorPubkey)"><strong>{{ displayName(post.payload.authorPubkey) }}</strong></a>
                   <span class="muted small">{{ formatWhen(post.payload.createdAt) }}</span>
                 </div>
                 <a class="home-post-link" href="#/social">
@@ -315,9 +332,11 @@ function postDonationTotal(postEventId: string): number {
             </div>
             <div v-if="recentDonations.length" class="support-list">
               <div v-for="d in recentDonations" :key="d.payload.donationId" class="support-row">
-                <ProfileAvatar :pubkey="d.payload.donorPubkey" :name="d.payload.donorName" size="sm" />
+                <a class="home-avatar-link" :href="profileHref(d.payload.donorPubkey)" :aria-label="`Open ${displayName(d.payload.donorPubkey, d.payload.donorName)} profile`">
+                  <ProfileAvatar :pubkey="d.payload.donorPubkey" :name="d.payload.donorName" size="sm" :link="false" />
+                </a>
                 <div>
-                  <strong>{{ displayName(d.payload.donorPubkey, d.payload.donorName) }}</strong>
+                  <a class="home-author-link" :href="profileHref(d.payload.donorPubkey)"><strong>{{ displayName(d.payload.donorPubkey, d.payload.donorName) }}</strong></a>
                   <span class="muted small">donated {{ formatDonationSats(d.payload.amountSats) }} · confirmed on-chain</span>
                 </div>
               </div>
@@ -325,6 +344,31 @@ function postDonationTotal(postEventId: string): number {
             <div v-else class="preview-empty">
               <Heart :size="20" />
               <span>No confirmed donations yet. Support a post creator in Bitcoin from their discussion.</span>
+            </div>
+          </div>
+
+          <div class="preview-panel panel" data-testid="home-games-panel">
+            <div class="preview-head">
+              <div>
+                <h2><Gamepad2 :size="17" /> Games at the Pub</h2>
+                <p>Chess, Portuguese Damas, Sueca and Moedinha over signed Nostr events.</p>
+              </div>
+              <a class="btn btn-ghost btn-sm" href="#/games">Play <ArrowRight :size="14" /></a>
+            </div>
+            <div v-if="activeGames.length" class="live-rooms">
+              <a v-for="g in activeGames" :key="g.gameId" class="live-room" :href="`#/games?game=${encodeURIComponent(g.gameId)}`">
+                <Gamepad2 :size="14" />
+                <div>
+                  <strong>{{ g.title }}</strong>
+                  <span>{{ g.gameTypeName }} · {{ g.participantCount }}/{{ g.maxPlayers }} players · {{ g.status }}</span>
+                </div>
+                <ArrowRight :size="15" class="recent-arrow" />
+              </a>
+            </div>
+            <div v-else class="preview-empty">
+              <Gamepad2 :size="20" />
+              <span>No public games open yet. Create one and invite a Nostr friend.</span>
+              <a class="btn btn-soft btn-sm" href="#/games">Open Games</a>
             </div>
           </div>
 
@@ -336,7 +380,9 @@ function postDonationTotal(postEventId: string): number {
               </div>
             </div>
             <div class="people-row">
-              <ProfileAvatar v-for="pk in activePeople" :key="pk" :pubkey="pk" :name="displayName(pk)" size="md" />
+              <a v-for="pk in activePeople" :key="pk" class="home-people-link" :href="profileHref(pk)" :title="`Open ${displayName(pk)} profile`" :aria-label="`Open ${displayName(pk)} profile`">
+                <ProfileAvatar :pubkey="pk" :name="displayName(pk)" size="md" :link="false" />
+              </a>
             </div>
           </div>
         </div>
@@ -641,4 +687,8 @@ function postDonationTotal(postEventId: string): number {
   .hero-actions .btn { flex: 1 1 calc(50% - 10px); min-height: 44px; }
   .hero-actions .btn:first-child { flex-basis: 100%; }
 }
+.home-avatar-link { display: inline-flex; flex: none; border-radius: 50%; }
+.home-author-link { color: inherit; text-decoration: none; }
+.home-author-link:hover { text-decoration: underline; }
+.home-people-link { display: inline-flex; border-radius: 50%; }
 </style>

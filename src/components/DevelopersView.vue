@@ -13,6 +13,7 @@ import {
   Download,
   ExternalLink,
   FileCode2,
+  Gamepad2,
   Gauge,
   Heart,
   Info,
@@ -318,6 +319,7 @@ const audioDocUrl = `${DOCS_REPO_URL}/blob/main/docs/AUDIO_NETWORK.md`
 const marketplaceDocUrl = `${DOCS_REPO_URL}/blob/main/docs/MARKETPLACE.md`
 const datingDocUrl = `${DOCS_REPO_URL}/blob/main/docs/DATING.md`
 const moderationDocUrl = `${DOCS_REPO_URL}/blob/main/docs/MODERATION_GOVERNANCE.md`
+const gamesDocUrl = `${DOCS_REPO_URL}/blob/main/docs/GAMES.md`
 const apkUrl = `${GITHUB_REPO_URL}/releases/latest/download/NostrHall-latest.apk`
 
 // ---------------------------------------------------------------------------
@@ -703,8 +705,12 @@ const futureList = [
             <span class="status-pill status-implemented">Implemented</span>
           </div>
           <p>
-            Every event is signed and filtered with <code class="inline-code">["t", hashtag]</code> (default
-            <code class="inline-code">nostr-pub</code>). Audio conversations use four kinds:
+            Proprietary Nostr Pub events — including the audio events below — are signed and filtered with
+            <code class="inline-code">["t", hashtag]</code> (default <code class="inline-code">nostr-pub</code>). The
+            interoperable social client (Subscriptions default / opt-in Global kind-1 feeds, kind-0/3, NIP-17 kind-1059
+            DMs, NIP-51 lists, NIP-23 articles, NIP-65/10050 relays, NIP-50 search, NIP-57 zaps, Blossom) uses standard
+            NIP filters and does not require the app hashtag; see the API & Protocol page and manual §25. Audio
+            conversations use four kinds:
           </p>
           <div class="table-wrap">
             <table class="dev-table">
@@ -733,7 +739,9 @@ const futureList = [
             Identity is a standard Nostr secp256k1 key pair. Public keys are 32-byte lowercase hex and rendered as
             <code class="inline-code">npub1…</code>. The local identity is stored locally and exposed through
             <code class="inline-code">window.NostrPub.identity</code>; audio signaling reuses NIP-04 DM encryption
-            (<code class="inline-code">#p</code> tags the recipient).
+            (<code class="inline-code">#p</code> tags the recipient). NIP-07 public-event signing and NIP-49 encrypted
+            key export/import are optional explicit actions; NIP-44/NIP-17, NIP-49 export and legacy encryption still
+            require the local identity key (NIP-07 cannot decrypt/encrypt private payloads).
           </p>
           <ul class="doc-list">
             <li><strong>Creator:</strong> pubkey equal to room <code class="inline-code">hostPubkey</code>.</li>
@@ -1392,6 +1400,11 @@ const futureList = [
               <strong><ShieldCheck :size="15" /> Moderation &amp; governance</strong>
               <span>Unified 1-of-N content/profile/store bans vs ceil(N/2) escrow/dispute quorum, scoped roles, bootstrap trust model, sealed reports/evidence and limitations.</span>
               <em>docs/MODERATION_GOVERNANCE.md <ExternalLink :size="12" /></em>
+            </a>
+            <a class="related-card" :href="gamesDocUrl" target="_blank" rel="noopener">
+              <strong><Gamepad2 :size="15" /> Games platform (Chess, Damas, Sueca, Moedinha)</strong>
+              <span>Relay-only games protocol, event kinds 30100/1080/1081/1082, deterministic replay, private hand/invite wraps and trust limitations.</span>
+              <em>docs/GAMES.md <ExternalLink :size="12" /></em>
             </a>
             <a class="related-card" :href="apkUrl" target="_blank" rel="noopener">
               <strong><Download :size="15" /> Android APK (latest release)</strong>

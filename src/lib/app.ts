@@ -25,6 +25,13 @@ import { audioService } from './audioService'
 import { donationService } from './donationService'
 import { datingService } from './datingService'
 import { platformModerationService } from './platformModerationService'
+import { anonymousGovernanceService } from './anonymousGovernanceService'
+import { listService } from './listService'
+import { socialGraphService } from './socialGraphService'
+import { socialInteractionService } from './socialInteractionService'
+import { zapService } from './zapService'
+import { socialNotificationService } from './socialNotificationService'
+import { gamesService } from './gamesService'
 import { startNotificationWatchers } from './notificationWatchers'
 import {
   buildRoomInvite,
@@ -152,16 +159,23 @@ export class AppController extends Emitter<AppEvents> {
     if (typeof window !== 'undefined') startFx()
     this.feed.on('offers', (offers) => this.emit('offers', offers))
     platformModerationService.start()
+    anonymousGovernanceService.start()
     this.feed.start()
     cartService.start()
     paymentTracker.start()
+    listService.start()
+    socialGraphService.start()
     storeService.start()
+    socialService.start()
+    socialInteractionService.start()
     messengerService.start()
+    zapService.start()
+    socialNotificationService.start()
+    gamesService.start()
     orderService.start()
     arbitratorService.start()
     escrowService.start()
     disputeService.start()
-    socialService.start()
     donationService.start()
     audioService.start()
     datingService.start()

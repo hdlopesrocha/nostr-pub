@@ -51,11 +51,29 @@ import { paymentTracker } from './paymentTracker'
 import { arbitratorService } from './arbitratorService'
 import { disputeService } from './disputeService'
 import { socialService } from './socialService'
+import { profileService, parseProfileMetadata } from './profileService'
 import { audioService } from './audioService'
 import { donationService } from './donationService'
 import { datingService } from './datingService'
 import { platformModerationService } from './platformModerationService'
+import { anonymousGovernanceService } from './anonymousGovernanceService'
+import { requiredApprovalsFor } from './anonymousGovernanceProtocol'
+import { isGovernanceRevokedAt } from './governanceGate'
 import { calculateQuorumThreshold } from './datingGovernance'
+import { socialGraphService } from './socialGraphService'
+import { listService } from './listService'
+import { socialInteractionService } from './socialInteractionService'
+import { zapService } from './zapService'
+import { blossomService } from './blossomService'
+import { articleService } from './articleService'
+import { nip05Service } from './nip05Service'
+import { relayListService } from './relayListService'
+import { searchService } from './searchService'
+import { socialNotificationService } from './socialNotificationService'
+import { gamesService } from './gamesService'
+import { GAME_TYPE_INFO, type GameType } from './gameRules'
+import { parseNostrEntity } from './nostrEntities'
+import type { StandardMediaAttachment } from './socialProtocol'
 import { PLATFORM_REPORT_CATEGORIES, PLATFORM_REPORT_CATEGORY_LABELS, type PlatformReportCategory } from './platformModerationProtocol'
 import type { DatingPrivateProfile, DatingPhotoEntry, DatingPreferences, DatingSettings, DatingVisibility } from './datingProtocol'
 import {
@@ -533,6 +551,10 @@ export function summarizeMessage(message: MessengerMessage) {
     text: message.text,
     ...(message.invite ? { invite: { ...message.invite } } : {}),
     ...(message.location ? { location: { ...message.location } } : {}),
+    ...(message.attachments ? { attachments: JSON.parse(JSON.stringify(message.attachments)) } : {}),
+    ...(message.replyTo ? { replyTo: message.replyTo } : {}),
+    ...(message.subject ? { subject: message.subject } : {}),
+    ...(message.transport ? { transport: message.transport } : {}),
     ts: message.ts,
     status: message.status,
   }
@@ -717,6 +739,22 @@ export const api = {
       nostr.importIdentity(key)
       return nostr.npub.value
     },
+    /** NIP-49 encrypted key export (requires explicit password). */
+    exportNcryptsec: (password: string, logn?: number): string => {
+      assertConfigEditable()
+      return nostr.exportNcryptsec(password, logn)
+    },
+    /** NIP-49 encrypted key import. */
+    importNcryptsec: (ncryptsec: string, password: string): string => {
+      assertConfigEditable()
+      nostr.importNcryptsec(ncryptsec, password)
+      return nostr.npub.value
+    },
+    /** Connect a NIP-07 extension signer (explicit user action). */
+    connectNip07: async () => await nostr.connectNip07(),
+    disconnectNip07: () => nostr.disconnectNip07(),
+    signerKind: () => nostr.signerKind.value,
+    nip07Available: () => nostr.nip07Available.value,
   },
 
   config: {
@@ -729,6 +767,42 @@ export const api = {
       if (patch.hashtag !== undefined) nostr.setHashtag(patch.hashtag)
       if (patch.iceServers !== undefined) nostr.setIceServers(patch.iceServers)
       return nostr.getConfig()
+    },
+  },
+
+  /** Relay configuration, connection monitoring, NIP-11 information and NIP-65/NIP-17 relay lists. */
+  relays: {
+    list: () =>
+      nostr.getRelayConfigs().map((cfg) => ({
+        ...cfg,
+        state: JSON.parse(JSON.stringify(nostr.relayStates[cfg.url] ?? null)),
+      })),
+    add: (url: string) => ({ ...nostr.addRelay(url) }),
+    remove: (url: string) => nostr.removeRelay(url),
+    update: (url: string, patch: Partial<Pick<import('./nostr').RelayConfig, 'read' | 'write' | 'enabled'>>) =>
+      ({ ...nostr.updateRelayConfig(url, patch) }),
+    test: async (url: string) => JSON.parse(JSON.stringify(await nostr.testRelay(url))),
+    refreshInfo: async (url?: string) => {
+      if (url) {
+        const info = await nostr.refreshRelayInfo(url)
+        return info ? JSON.parse(JSON.stringify(info)) : null
+      }
+      await nostr.refreshAllRelayInfo()
+      return Object.fromEntries(
+        Object.entries(nostr.relayStates).map(([u, s]) => [u, s.info ? JSON.parse(JSON.stringify(s.info)) : null]),
+      )
+    },
+    state: (url?: string) =>
+      url
+        ? JSON.parse(JSON.stringify(nostr.relayStates[url] ?? null))
+        : JSON.parse(JSON.stringify(nostr.relayStates)),
+    nip65: {
+      get: async (pubkey: string) => JSON.parse(JSON.stringify(await relayListService.getUserRelayList(pubkey))),
+      publish: async () => JSON.parse(JSON.stringify(await relayListService.publishCurrentRelayList())),
+    },
+    dm: {
+      get: async (pubkey: string) => await relayListService.getDmRelays(pubkey),
+      publish: async (urls: string[]) => JSON.parse(JSON.stringify(await relayListService.publishDmRelayList(urls))),
     },
   },
 
@@ -1127,6 +1201,33 @@ export const api = {
     posts: () => socialService.posts.value.map(summarizeSocialPost),
     rootPosts: () => socialService.rootPosts().map(summarizeSocialPost),
     replies: (rootEventId: string) => socialService.repliesFor(rootEventId).map(summarizeSocialPost),
+    globalFeed: () => socialService.feed.globalPosts.value.map(summarizeSocialPost),
+    followingFeed: () => socialService.feed.followingPosts.value.map(summarizeSocialPost),
+    activeFeed: () => socialService.feed.activeFeed.value,
+    setActiveFeed: (feed: 'global' | 'following') => socialService.feed.setActiveFeed(feed),
+    feedState: () => ({
+      active: socialService.feed.activeFeed.value,
+      loadingGlobal: socialService.feed.loadingGlobal.value,
+      loadingFollowing: socialService.feed.loadingFollowing.value,
+      loadingOlderGlobal: socialService.feed.loadingOlderGlobal.value,
+      loadingOlderFollowing: socialService.feed.loadingOlderFollowing.value,
+      hasMoreGlobal: socialService.feed.hasMoreGlobal.value,
+      hasMoreFollowing: socialService.feed.hasMoreFollowing.value,
+      feedError: socialService.feed.feedError.value,
+      globalCount: socialService.feed.globalPosts.value.length,
+      followingCount: socialService.feed.followingPosts.value.length,
+    }),
+    loadOlder: async (feed?: 'global' | 'following') => await socialService.feed.loadOlder(feed),
+    refreshGlobal: async () => await socialService.feed.refreshGlobal(),
+    refreshFollowing: () => socialService.feed.refresh(),
+    thread: async (eventId: string) => {
+      await socialService.feed.loadThread(eventId)
+      return socialService.repliesFor(eventId).map(summarizeSocialPost)
+    },
+    loadEvent: async (eventId: string) => {
+      const post = await socialService.feed.loadEvent(eventId)
+      return post ? summarizeSocialPost(post) : null
+    },
     announcements: () => JSON.parse(JSON.stringify(socialService.announcements.value)),
     radioStations: () => JSON.parse(JSON.stringify(socialService.radioStations())),
     discussionFor: (postId: string) => {
@@ -1153,6 +1254,284 @@ export const api = {
       JSON.parse(JSON.stringify(await socialService.publishRadio(info, text))),
     endRadio: async (info: Parameters<typeof socialService.endRadio>[0]) => socialService.endRadio(info),
     refresh: () => socialService.refresh(),
+    react: async (eventId: string, content = '+', opts: { targetAuthor?: string; targetKind?: number } = {}) =>
+      JSON.parse(JSON.stringify(await socialInteractionService.react(eventId, content, opts))),
+    removeReaction: async (eventId: string) => { await socialInteractionService.removeReaction(eventId) },
+    reactionSummary: (eventId: string) => JSON.parse(JSON.stringify(socialInteractionService.reactionSummaryFor(eventId))),
+    reactions: (eventId: string) => JSON.parse(JSON.stringify(socialInteractionService.reactionsFor(eventId))),
+    repost: async (eventId: string, opts: { authorPubkey?: string; kind?: number } = {}) =>
+      JSON.parse(JSON.stringify(await socialInteractionService.repost({ eventId, ...opts }))),
+    unrepost: async (eventId: string) => { await socialInteractionService.unrepost(eventId) },
+    repostSummary: (eventId: string) => JSON.parse(JSON.stringify(socialInteractionService.repostSummaryFor(eventId))),
+    reportsBy: (pubkey: string) => JSON.parse(JSON.stringify(socialInteractionService.repostsForAuthor(pubkey))),
+    nip56Report: async (input: Parameters<typeof socialInteractionService.publishNip56Report>[0]) =>
+      JSON.parse(JSON.stringify(await socialInteractionService.publishNip56Report(input))),
+  },
+
+  /** Public profile metadata, NIP-05 verification, follows and profile sharing. */
+  profile: {
+    get: (pubkey: string) => JSON.parse(JSON.stringify(profileService.get(pubkey))),
+    displayName: (pubkey: string, fallback?: string) => profileService.displayName(pubkey, fallback),
+    ensure: (pubkeys: string[]) => { profileService.ensureProfiles(pubkeys) },
+    fetch: async (pubkey: string) => {
+      profileService.ensureProfiles([pubkey])
+      const events = await nostr.fetchEvents({ kinds: [0], authors: [pubkey.toLowerCase()], limit: 2 }, { timeoutMs: 3500 })
+      let found = profileService.get(pubkey)
+      for (const event of events) {
+        const parsed = parseProfileMetadata(event)
+        if (parsed && parsed.pubkey === pubkey.toLowerCase() && (!found || parsed.updatedAt > found.updatedAt)) found = parsed
+      }
+      return found ? JSON.parse(JSON.stringify(found)) : null
+    },
+    publish: async (input: Parameters<typeof profileService.publishProfile>[0]) =>
+      JSON.parse(JSON.stringify(await profileService.publishProfile(input))),
+    verifyNip05: async (identifier: string, pubkey: string) =>
+      JSON.parse(JSON.stringify(await nip05Service.verify(identifier, pubkey))),
+    nip05Result: (identifier: string, pubkey: string) => JSON.parse(JSON.stringify(nip05Service.peek(identifier, pubkey))),
+    nip05Verified: (identifier: string, pubkey: string) => nip05Service.isVerified(identifier, pubkey),
+    followers: (pubkey?: string) => {
+      const pk = (pubkey ?? nostr.pubkey.value).toLowerCase()
+      return socialGraphService.followersListFor(pk).map((f) => ({ ...f }))
+    },
+    following: (pubkey?: string) => {
+      const pk = (pubkey ?? nostr.pubkey.value).toLowerCase()
+      return socialGraphService.followingListFor(pk).map((c) => ({ ...c }))
+    },
+    counts: (pubkey: string) => JSON.parse(JSON.stringify(socialGraphService.countsFor(pubkey))),
+    graphState: (pubkey?: string) =>
+      JSON.parse(JSON.stringify(socialGraphService.profileGraphStateFor(pubkey ?? nostr.pubkey.value))),
+    loadGraph: async (pubkey: string, force = false) => JSON.parse(JSON.stringify(await socialGraphService.loadProfileGraph(pubkey, { force }))),
+    isFollowing: (pubkey: string) => socialGraphService.isFollowing(pubkey),
+    mutual: (pubkey: string) => socialGraphService.mutualFollows(pubkey),
+    follow: async (pubkey: string, petname?: string) => ({ ...(await socialGraphService.follow(pubkey, petname)) }),
+    unfollow: async (pubkey: string) => { await socialGraphService.unfollow(pubkey) },
+    setPetname: async (pubkey: string, name: string) => { await socialGraphService.setPetname(pubkey, name) },
+    shareUri: (pubkey: string) => {
+      const pk = normalizePubkeyInput(pubkey)
+      return pk ? `nostr:${contactNpub(pk)}` : ''
+    },
+    resolve: (entity: string) => JSON.parse(JSON.stringify(parseNostrEntity(entity))),
+  },
+
+  /** NIP-51 lists: bookmarks, pinned notes, mute list and custom lists. */
+  lists: {
+    status: () => ({
+      mutedPubkeys: [...listService.mutedPubkeys.value],
+      mutedEventIds: [...listService.mutedEventIds.value],
+      mutedHashtags: [...listService.mutedHashtags.value],
+      mutedWords: [...listService.mutedWords.value],
+      pinnedEventIds: [...listService.pinnedEventIds.value],
+      bookmarkEventIds: [...listService.bookmarkEventIds.value],
+      bookmarkAddresses: [...listService.bookmarkAddresses.value],
+      customLists: JSON.parse(JSON.stringify(listService.customLists.value)),
+      mutes: listService.mutedPubkeys.value,
+      bookmarks: listService.bookmarkEventIds.value,
+      pinned: listService.pinnedEventIds.value,
+    }),
+    mutedPubkeys: () => [...listService.mutedPubkeys.value],
+    mutedHashtags: () => [...listService.mutedHashtags.value],
+    mutedWords: () => [...listService.mutedWords.value],
+    isMuted: (pubkey: string) => listService.isPubkeyMuted(pubkey),
+    isEventMuted: (eventId: string) => listService.isEventMuted(eventId),
+    isDeleted: (eventId: string, author?: string) => listService.isDeleted(eventId, author),
+    mutePubkey: async (pubkey: string, opts?: { private?: boolean }) => { await listService.mutePubkey(pubkey, opts) },
+    unmutePubkey: async (pubkey: string) => { await listService.unmutePubkey(pubkey) },
+    muteEvent: async (eventId: string, opts?: { private?: boolean }) => { await listService.muteEvent(eventId, opts) },
+    unmuteEvent: async (eventId: string) => { await listService.unmuteEvent(eventId) },
+    muteHashtag: async (tag: string, opts?: { private?: boolean }) => { await listService.muteHashtag(tag, opts) },
+    unmuteHashtag: async (tag: string) => { await listService.unmuteHashtag(tag) },
+    muteWord: async (word: string, opts?: { private?: boolean }) => { await listService.muteWord(word, opts) },
+    unmuteWord: async (word: string) => { await listService.unmuteWord(word) },
+    bookmarks: () => [...listService.bookmarkEventIds.value],
+    bookmarkAddresses: () => [...listService.bookmarkAddresses.value],
+    isBookmarked: (eventId: string) => listService.isBookmarked(eventId),
+    bookmark: async (eventId: string, opts?: { private?: boolean }) => { await listService.bookmarkEvent(eventId, opts) },
+    unbookmark: async (eventId: string) => { await listService.unbookmarkEvent(eventId) },
+    pinned: () => [...listService.pinnedEventIds.value],
+    isPinned: (eventId: string) => listService.isPinned(eventId),
+    pin: async (eventId: string, authorPubkey?: string) => { await listService.pinEvent(eventId, authorPubkey) },
+    unpin: async (eventId: string) => { await listService.unpinEvent(eventId) },
+    customLists: () => JSON.parse(JSON.stringify(listService.customLists.value)),
+    createCustomList: async (input: Parameters<typeof listService.createCustomList>[0]) =>
+      JSON.parse(JSON.stringify(await listService.createCustomList(input))),
+    updateCustomList: async (identifier: string, patch: Parameters<typeof listService.updateCustomList>[1]) => {
+      await listService.updateCustomList(identifier, patch)
+    },
+    deleteCustomList: async (identifier: string) => { await listService.deleteCustomList(identifier) },
+    deleteOwnEvent: async (eventId: string) => { await listService.deleteOwnEvent(eventId) },
+    refresh: () => listService.refresh(),
+  },
+
+  /** NIP-23 long-form articles (kind 30023). */
+  articles: {
+    publish: async (input: Parameters<typeof articleService.publishArticle>[0]) =>
+      JSON.parse(JSON.stringify(await articleService.publishArticle(input))),
+    get: async (pubkey: string, identifier: string) => {
+      const a = await articleService.fetchArticle(pubkey, identifier)
+      return a ? JSON.parse(JSON.stringify(a)) : null
+    },
+    getByEventId: async (eventId: string) => {
+      const a = await articleService.fetchByEventId(eventId)
+      return a ? JSON.parse(JSON.stringify(a)) : null
+    },
+    byAuthor: async (pubkey: string) => JSON.parse(JSON.stringify(await articleService.listAuthorArticles(pubkey))),
+    delete: async (identifier: string) => { await articleService.deleteArticle(identifier) },
+    resolve: (uri: string) => JSON.parse(JSON.stringify(articleService.parseNaddrOrNevent(uri))),
+  },
+
+  /** NIP-57 Lightning Zaps (separate from on-chain Bitcoin donations). */
+  zaps: {
+    resolveLnurl: async (pubkey: string) => JSON.parse(JSON.stringify(await zapService.resolveLnurl(pubkey))),
+    createInvoice: async (input: Parameters<typeof zapService.createZapInvoice>[0]) =>
+      JSON.parse(JSON.stringify(await zapService.createZapInvoice(input))),
+    payWithWebLn: async (invoice: string) => await zapService.payWithWebLn(invoice),
+    receiptsForEvent: async (eventId: string) => JSON.parse(JSON.stringify(await zapService.fetchReceiptsForEvent(eventId))),
+    receiptsForProfile: async (pubkey: string) => JSON.parse(JSON.stringify(await zapService.fetchReceiptsForProfile(pubkey))),
+    summaryForEvent: (eventId: string) => JSON.parse(JSON.stringify(zapService.summaryForEvent(eventId))),
+    summaryForProfile: (pubkey: string) => JSON.parse(JSON.stringify(zapService.summaryForProfile(pubkey))),
+    verifyReceipt: async (receipt: Parameters<typeof zapService.verifyReceiptWithEndpoint>[0], recipient: string) =>
+      await zapService.verifyReceiptWithEndpoint(receipt, recipient),
+  },
+
+  /** Blossom media servers (NIP-B7) with NIP-98 authenticated uploads. */
+  blossom: {
+    servers: () => blossomService.getServers(),
+    addServer: (url: string) => blossomService.addServer(url),
+    removeServer: (url: string) => blossomService.removeServer(url),
+    setServers: (servers: string[]) => blossomService.setServers(servers),
+    uploadDataUrl: async (dataUrl: string, opts: Parameters<typeof blossomService.uploadDataUrl>[1] = {}) =>
+      JSON.parse(JSON.stringify(await blossomService.uploadDataUrl(dataUrl, opts))),
+    uploadFile: async (file: File, opts: Parameters<typeof blossomService.uploadFile>[1] = {}) =>
+      JSON.parse(JSON.stringify(await blossomService.uploadFile(file, opts))),
+  },
+
+  /** NIP-50-aware search with local cache and NIP-19/NIP-05 fallback. */
+  search: {
+    query: async (query: string, opts?: { limit?: number }) => JSON.parse(JSON.stringify(await searchService.search(query, opts))),
+    results: () => JSON.parse(JSON.stringify(searchService.results.value)),
+    clear: () => searchService.clear(),
+    resolve: (input: string) => JSON.parse(JSON.stringify(parseNostrEntity(input))),
+  },
+
+  /** Centralized social notifications. */
+  socialNotifications: {
+    list: () => JSON.parse(JSON.stringify(socialNotificationService.visibleItems)),
+    unread: () => socialNotificationService.unreadCount,
+    markRead: (id: string) => socialNotificationService.markRead(id),
+    markAllRead: () => socialNotificationService.markAllRead(),
+    clear: () => socialNotificationService.clear(),
+  },
+
+  /** Nostr-native games platform (nostr-pub-games/1): lobbies, actions, invites, spectators & four games. */
+  games: {
+    listGames: (filter?: Parameters<typeof gamesService.listGames>[0]) =>
+      gamesService.listGames(filter).map((g) => JSON.parse(JSON.stringify(g))),
+    getGame: async (gameId: string) => {
+      await gamesService.refreshGame(gameId)
+      const summary = gamesService.getGameSummary(gameId)
+      return summary ? JSON.parse(JSON.stringify(summary)) : null
+    },
+    createGame: async (input: Parameters<typeof gamesService.createGame>[0]) =>
+      JSON.parse(JSON.stringify(await gamesService.createGame(input))),
+    joinGame: async (gameId: string, opts?: { invitationId?: string }) =>
+      JSON.parse(JSON.stringify(await gamesService.joinGame(gameId, opts))),
+    leaveGame: async (gameId: string) => {
+      const res = await gamesService.leaveGame(gameId)
+      return res ? JSON.parse(JSON.stringify(res)) : null
+    },
+    readyGame: async (gameId: string, ready = true) => {
+      const res = await gamesService.readyGame(gameId, ready)
+      return res ? JSON.parse(JSON.stringify(res)) : null
+    },
+    cancelGame: async (gameId: string) => {
+      const res = await gamesService.cancelGame(gameId)
+      return res ? JSON.parse(JSON.stringify(res)) : null
+    },
+    invitePlayer: async (gameId: string, recipient: string, opts?: { message?: string }) =>
+      JSON.parse(JSON.stringify(await gamesService.invitePlayer(gameId, recipient, opts))),
+    acceptInvitation: async (invitationIdOrGameId: string) =>
+      JSON.parse(JSON.stringify(await gamesService.acceptInvitation(invitationIdOrGameId))),
+    declineInvitation: async (invitationIdOrGameId: string) =>
+      JSON.parse(JSON.stringify(await gamesService.declineInvitation(invitationIdOrGameId))),
+    revokeInvitation: async (invitationIdOrGameId: string) =>
+      JSON.parse(JSON.stringify(await gamesService.revokeInvitation(invitationIdOrGameId))),
+    getInvitations: () => JSON.parse(JSON.stringify(gamesService.getInvitations())),
+    getGameState: async (gameId: string) => {
+      if (!gamesService.getGameSummary(gameId)) await gamesService.refreshGame(gameId)
+      const state = gamesService.getGameState(gameId)
+      return state ? JSON.parse(JSON.stringify(state)) : null
+    },
+    getGameHistory: (gameId: string) => JSON.parse(JSON.stringify(gamesService.getGameHistory(gameId))),
+    watchGame: async (gameId: string) => {
+      const res = await gamesService.watchGame(gameId)
+      return res ? JSON.parse(JSON.stringify(res)) : null
+    },
+    unwatchGame: (gameId: string) => gamesService.unwatchGame(gameId),
+    resign: async (gameId: string) => {
+      const res = await gamesService.resign(gameId)
+      return res ? JSON.parse(JSON.stringify(res)) : null
+    },
+    requestRematch: async (gameId: string) =>
+      JSON.parse(JSON.stringify(await gamesService.requestRematch(gameId))),
+    getAvailableGameTypes: () => JSON.parse(JSON.stringify(gamesService.getAvailableGameTypes())),
+    getRules: (gameType: GameType | string) => JSON.parse(JSON.stringify(gamesService.getRules(gameType))),
+    refresh: async () => { await gamesService.refreshAll() },
+    refreshGame: async (gameId: string) => {
+      const res = await gamesService.refreshGame(gameId)
+      return res ? JSON.parse(JSON.stringify(res)) : null
+    },
+    shareReference: (gameId: string) => gamesService.shareReference(gameId),
+    shareToSocial: async (gameId: string) => JSON.parse(JSON.stringify(await gamesService.publishSocialShare(gameId))),
+    shareResult: async (gameId: string) => JSON.parse(JSON.stringify(await gamesService.shareResult(gameId))),
+    coinGuessAvailability: (gameId: string) => JSON.parse(JSON.stringify(gamesService.getCoinGuessAvailability(gameId))),
+    coinRevealStatus: (gameId: string) => JSON.parse(JSON.stringify(gamesService.getCoinRevealStatus(gameId))),
+    submitChessMove: async (gameId: string, move: { from: string; to: string; promotion?: 'q' | 'r' | 'b' | 'n' }) => {
+      const res = await gamesService.submitChessMove(gameId, move)
+      return res ? JSON.parse(JSON.stringify(res)) : null
+    },
+    chessLegalMoves: (gameId: string, from?: string) => JSON.parse(JSON.stringify(gamesService.getChessLegalMoves(gameId, from))),
+    submitDamasMove: async (gameId: string, move: { from: number; to: number; path?: number[]; captures?: number[]; promoted?: boolean }) => {
+      const res = await gamesService.submitDamasMove(gameId, move)
+      return res ? JSON.parse(JSON.stringify(res)) : null
+    },
+    damasLegalMoves: (gameId: string) => JSON.parse(JSON.stringify(gamesService.getDamasLegalMoves(gameId))),
+    dealSueca: async (gameId: string, opts?: { deck?: import('./suecaEngine').SuecaCard[] }) => {
+      const res = await gamesService.dealSuecaHand(gameId, opts)
+      return res ? JSON.parse(JSON.stringify(res)) : null
+    },
+    suecaLegalCards: (gameId: string) => gamesService.getSuecaLegalCards(gameId),
+    getPrivateHand: (gameId: string) => JSON.parse(JSON.stringify(gamesService.getPrivateHand(gameId))),
+    submitSuecaCard: async (gameId: string, cardId: string) => {
+      const res = await gamesService.submitSuecaCard(gameId, cardId)
+      return res ? JSON.parse(JSON.stringify(res)) : null
+    },
+    coinCommit: async (gameId: string, coins: number) => {
+      const res = await gamesService.submitCoinCommit(gameId, coins)
+      return res ? JSON.parse(JSON.stringify(res)) : null
+    },
+    coinGuess: async (gameId: string, guess: number) => {
+      const res = await gamesService.submitCoinGuess(gameId, guess)
+      return res ? JSON.parse(JSON.stringify(res)) : null
+    },
+    coinReveal: async (gameId: string) => {
+      const res = await gamesService.submitCoinReveal(gameId)
+      return res ? JSON.parse(JSON.stringify(res)) : null
+    },
+    getMyCoinChoice: (gameId: string) => JSON.parse(JSON.stringify(gamesService.getMyCoinChoice(gameId))),
+    drawOffer: async (gameId: string) => {
+      const res = await gamesService.drawAction(gameId, 'offer')
+      return res ? JSON.parse(JSON.stringify(res)) : null
+    },
+    drawAccept: async (gameId: string) => {
+      const res = await gamesService.drawAction(gameId, 'accept')
+      return res ? JSON.parse(JSON.stringify(res)) : null
+    },
+    drawDecline: async (gameId: string) => {
+      const res = await gamesService.drawAction(gameId, 'decline')
+      return res ? JSON.parse(JSON.stringify(res)) : null
+    },
+    /** Static ruleset info for all four games. */
+    types: () => JSON.parse(JSON.stringify(GAME_TYPE_INFO)),
   },
 
   /** Post-linked Bitcoin donations: request events (kind 30080) + chain-verified status/totals. */
@@ -1430,6 +1809,74 @@ export const api = {
     auditLog: (filter?: { targetType?: string; targetId?: string; action?: string }) =>
       JSON.parse(JSON.stringify(platformModerationService.auditLog(filter ?? {}))),
     governanceAuditLog: () => JSON.parse(JSON.stringify(platformModerationService.governanceAuditEntries())),
+
+    // --- Anonymous moderator governance (no public election/roster) ---
+    privateGovernanceStatus: () => JSON.parse(JSON.stringify(anonymousGovernanceService.status())),
+    createModeratorActivation: () =>
+      JSON.parse(JSON.stringify(anonymousGovernanceService.createActivationToken())),
+    importModeratorActivation: (token: import('./anonymousGovernanceProtocol').GovActivationRecord) =>
+      JSON.parse(JSON.stringify(anonymousGovernanceService.importActivationToken(token))),
+    bootstrapAnonymousGovernance: async (
+      target?: string,
+      activation?: import('./anonymousGovernanceProtocol').GovActivationRecord,
+    ) => JSON.parse(JSON.stringify(await anonymousGovernanceService.bootstrapFirstModerator(target, activation))),
+    proposeModeratorAdmission: async (
+      npub: string,
+      activation: import('./anonymousGovernanceProtocol').GovActivationRecord,
+    ) => await anonymousGovernanceService.proposeAdmission(npub, activation),
+    proposeModeratorRemoval: async (npub: string) => await anonymousGovernanceService.proposeRemoval(npub),
+    approveGovernanceDecision: async (decisionId: string) =>
+      await anonymousGovernanceService.approveDecision(decisionId),
+    rejectGovernanceDecision: async (decisionId: string) =>
+      await anonymousGovernanceService.rejectDecision(decisionId),
+    pendingGovernanceDecisions: () =>
+      JSON.parse(JSON.stringify(anonymousGovernanceService.pendingDecisionSummaries())),
+  },
+
+  /**
+   * Anonymous moderator governance API. Admission and removal are private,
+   * continuous strict-majority consensus over Semaphore membership proofs.
+   * There is no public roster, election, candidate list or vote page.
+   */
+  governance: {
+    status: () => JSON.parse(JSON.stringify(anonymousGovernanceService.status())),
+    majorityThreshold: (eligibleCount: number) => requiredApprovalsFor(eligibleCount),
+    createActivationToken: (opts?: { createdAt?: number; salt?: string }) =>
+      JSON.parse(JSON.stringify(anonymousGovernanceService.createActivationToken(opts))),
+    importActivationToken: (token: import('./anonymousGovernanceProtocol').GovActivationRecord) =>
+      JSON.parse(JSON.stringify(anonymousGovernanceService.importActivationToken(token))),
+    activationTokens: () => JSON.parse(JSON.stringify(anonymousGovernanceService.localActivationTokens())),
+    bootstrap: async (
+      target?: string,
+      activation?: import('./anonymousGovernanceProtocol').GovActivationRecord,
+      opts?: { createdAt?: number },
+    ) => JSON.parse(JSON.stringify(await anonymousGovernanceService.bootstrapFirstModerator(target, activation, opts))),
+    bootstrapFirstModerator: async (
+      target?: string,
+      activation?: import('./anonymousGovernanceProtocol').GovActivationRecord,
+      opts?: { createdAt?: number },
+    ) => JSON.parse(JSON.stringify(await anonymousGovernanceService.bootstrapFirstModerator(target, activation, opts))),
+    proposeAdmission: async (
+      npub: string,
+      activation: import('./anonymousGovernanceProtocol').GovActivationRecord,
+    ) => await anonymousGovernanceService.proposeAdmission(npub, activation),
+    proposeRemoval: async (npub: string) => await anonymousGovernanceService.proposeRemoval(npub),
+    approve: async (decisionId: string) => await anonymousGovernanceService.approveDecision(decisionId),
+    reject: async (decisionId: string) => await anonymousGovernanceService.rejectDecision(decisionId),
+    pendingDecisions: () => JSON.parse(JSON.stringify(anonymousGovernanceService.pendingDecisionSummaries())),
+    pendingDecision: (decisionId: string) =>
+      JSON.parse(JSON.stringify(anonymousGovernanceService.pendingDecision(decisionId))),
+    myVote: (decisionId: string) => anonymousGovernanceService.myVoteFor(decisionId),
+    outcomes: () => JSON.parse(JSON.stringify(anonymousGovernanceService.outcomes())),
+    /** Refuses roster enumeration by design. */
+    roster: (): never => anonymousGovernanceService.roster(),
+    isModerator: (pubkey?: string) => {
+      const pk = (pubkey ?? nostr.pubkey.value).toLowerCase()
+      if (pk === (nostr.pubkey.value ?? '').toLowerCase()) return anonymousGovernanceService.isModerator.value
+      return false
+    },
+    isRevoked: (pubkey?: string) => isGovernanceRevokedAt(pubkey ?? nostr.pubkey.value, Date.now()),
+    debugPublicState: () => JSON.parse(JSON.stringify(anonymousGovernanceService.debugPublicState())),
   },
 
   /** NIP-04 encrypted direct messages, contacts and private WebRTC room invitations. */
@@ -1451,8 +1898,17 @@ export const api = {
       if (!peer) return []
       return messengerService.messagesFor(peer).map(summarizeMessage)
     },
-    sendMessage: async (peerPubkeyOrNpub: string, text: string) =>
-      summarizeMessage(await messengerService.sendMessage(peerPubkeyOrNpub, text)),
+    sendMessage: async (
+      peerPubkeyOrNpub: string,
+      text: string,
+      opts?: { replyTo?: string; subject?: string; transport?: 'nip17' | 'nip4' },
+    ) => summarizeMessage(await messengerService.sendMessage(peerPubkeyOrNpub, text, opts)),
+    sendFileMessage: async (
+      peerPubkeyOrNpub: string,
+      attachment: import('./nip17Protocol').Nip17FileAttachment,
+      opts?: { text?: string; replyTo?: string; subject?: string },
+    ) => summarizeMessage(await messengerService.sendFileMessage(peerPubkeyOrNpub, attachment, opts)),
+    loadOlder: async (peerPubkeyOrNpub: string, limit?: number) => { await messengerService.loadOlderMessages(peerPubkeyOrNpub, limit) },
     sendInvite: async (peerPubkeyOrNpub: string, invite: RoomInvite) =>
       summarizeMessage(await messengerService.sendInvite(peerPubkeyOrNpub, normalizeRoomInvite(invite))),
     /** Send one encrypted real-time location update (active or stop) as a NIP-04 DM. */
@@ -1673,6 +2129,7 @@ export const api = {
       governance: datingService.governance.value ? JSON.parse(JSON.stringify(datingService.governance.value.payload)) : null,
       blocked: [...datingService.blocked.value],
       matches: datingService.matches.value.length,
+      outgoingLoves: datingService.outgoingLoves().length,
       cards: Object.keys(datingService.cards.value).length,
     }),
     configureGovernanceRoots: (roots: string[]) => datingService.configureGovernanceRoots(roots),
@@ -1704,10 +2161,15 @@ export const api = {
       return card ? JSON.parse(JSON.stringify(card)) : null
     },
     incomingLikes: () => JSON.parse(JSON.stringify(datingService.incomingLikeList())),
+    receivedLoves: () => JSON.parse(JSON.stringify(datingService.receivedLoves())),
+    receivedLovesCount: () => datingService.receivedLovesCount(),
+    outgoingLoves: () => JSON.parse(JSON.stringify(datingService.outgoingLoves())),
+    loveState: (pubkey: string) => JSON.parse(JSON.stringify(datingService.loveState(pubkey))),
     like: async (pubkey: string) => {
       const res = await datingService.like(pubkey)
       return JSON.parse(JSON.stringify(res))
     },
+    unlike: (pubkey: string) => datingService.unlike(pubkey),
     pass: (pubkey: string) => datingService.pass(pubkey),
     block: (pubkey: string) => datingService.block(pubkey),
     unblock: (pubkey: string) => datingService.unblock(pubkey),

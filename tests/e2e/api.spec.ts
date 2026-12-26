@@ -35,6 +35,7 @@ test.describe('API & protocol page + window.NostrWebRTC', () => {
       'messenger-events',
       'live-location',
       'dating',
+      'games',
       'invites',
       'calls',
       'pricing',
@@ -138,6 +139,24 @@ test.describe('API & protocol page + window.NostrWebRTC', () => {
     await expect(page.locator('#dating')).toContainText('self-attested')
     await expect(page.locator('#dating')).toContainText('kind-30095')
     await expect(page.locator('#dating')).toContainText('docs/DATING.md')
+    await expect(page.locator('#kinds')).toContainText('30100')
+    await expect(page.locator('#kinds')).toContainText('1080')
+    await expect(page.locator('#kinds')).toContainText('1081')
+    await expect(page.locator('#kinds')).toContainText('1082')
+    await expect(page.locator('#games')).toContainText('nostr-pub-games/1')
+    await expect(page.locator('#games')).toContainText('Portuguese Damas')
+    await expect(page.locator('#games')).toContainText('Moedinha')
+    await expect(page.locator('#games')).toContainText('Merkle')
+    await expect(page.locator('#games')).toContainText('display-only')
+    await expect(page.locator('#games')).toContainText('docs/GAMES.md')
+    await expect(page.locator('#games')).toContainText('moedinha-guess')
+    await expect(page.locator('#games')).toContainText('first-to-3-wins')
+    await expect(page.locator('#api')).toContainText('games.createGame')
+    await expect(page.locator('#api')).toContainText('games.submitChessMove')
+    await expect(page.locator('#api')).toContainText('games.coinGuessAvailability')
+    await expect(page.locator('#api')).toContainText('shareResult(gameId)')
+    await expect(page.locator('#filters')).toContainText('nostr-pub-game-action')
+    await expect(page.locator('#encryption')).toContainText('Game privacy encryption')
     await expect(page.locator('#kinds')).toContainText('30090')
     await expect(page.locator('#kinds')).toContainText('30095')
     await expect(page.locator('#kinds')).toContainText('1076')
@@ -221,28 +240,47 @@ test.describe('API & protocol page + window.NostrWebRTC', () => {
     const kinds = JSON.parse(await out.innerText())
     expect(kinds.protocol).toBe('nostr-webrtc/1')
     expect(kinds.kinds).toEqual({
-      NOTE: 1,
-      CONTACTS: 3,
-      DM: 4,
-      DELETE: 5,
-      ANSWER: 1069,
-      AUDIO_CONTROL: 1075,
-      ESCROW_ACTION: 1074,
-      REPORT: 1984,
-      SIGNAL: 20069,
-      AUDIO_PRESENCE: 20070,
       OFFER: 30069,
+      ANSWER: 1069,
+      SIGNAL: 20069,
+      DELETE: 5,
       STORE: 30070,
       STORE_IMAGE: 30071,
       STORE_ORDER: 30072,
+      NOTE: 1,
+      CONTACTS: 3,
+      DM: 4,
+      DELETE_REQUEST: 5,
+      REPOST: 6,
+      REACTION: 7,
+      SEAL: 13,
+      PRIVATE_DM: 14,
+      FILE_DM: 15,
+      GENERIC_REPOST: 16,
+      GIFT_WRAP: 1059,
+      MUTE_LIST: 10000,
+      PINNED_NOTES: 10001,
+      RELAY_LIST: 10002,
+      BOOKMARKS: 10003,
+      DM_RELAYS: 10050,
+      CUSTOM_LIST: 30000,
+      ARTICLE: 30023,
+      AUTH: 22242,
+      HTTP_AUTH: 27235,
+      ZAP_REQUEST: 9734,
+      ZAP_RECEIPT: 9735,
+      SOCIAL_MEDIA: 30077,
       ESCROW_CONTRACT: 30073,
+      ESCROW_ACTION: 1074,
       CATEGORY: 30074,
       ARBITRATOR: 30075,
       ARBITRATOR_REVIEW: 30076,
-      SOCIAL_MEDIA: 30077,
       APP_DATA: 30078,
       AUDIO_ROOM: 30079,
+      AUDIO_CONTROL: 1075,
+      AUDIO_PRESENCE: 20070,
       DONATION: 30080,
+      REPORT: 1984,
       DATING_PROFILE: 30090,
       DATING_PRIVATE: 30091,
       DATING_PHOTO_CHUNK: 30092,
@@ -252,6 +290,11 @@ test.describe('API & protocol page + window.NostrWebRTC', () => {
       DATING_EVIDENCE_CHUNK: 30098,
       DATING_APPEAL: 30099,
       DATING_MODERATION_ACTION: 1076,
+      ANONYMOUS_GOVERNANCE: 1077,
+      GAME_ACTION: 1080,
+      GAME_INVITE_RUMOR: 1081,
+      GAME_PRIVATE_RUMOR: 1082,
+      GAME_LOBBY: 30100,
     })
 
     await page.locator('.console-btn', { hasText: 'room.current()' }).click()

@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
-import { Antenna, Beer, Bell, BookOpen, Code, Download, Heart, House, MessagesSquare, Newspaper, Package, Radio, Scale, Settings, ShieldCheck, ShoppingCart, Store } from '@lucide/vue'
+import { Antenna, Beer, Bell, BookOpen, Code, Download, Gamepad2, Heart, House, MessagesSquare, Newspaper, Package, Radio, Scale, Settings, ShieldCheck, ShoppingCart, Store, UserRound } from '@lucide/vue'
 import ApiDocsView from './components/ApiDocsView.vue'
 import DevelopersView from './components/DevelopersView.vue'
 import DatingView from './components/DatingView.vue'
@@ -10,6 +10,7 @@ import CartView from './components/CartView.vue'
 import CheckoutView from './components/CheckoutView.vue'
 import CreateRoomModal from './components/CreateRoomModal.vue'
 import DisputesView from './components/DisputesView.vue'
+import GamesView from './components/GamesView.vue'
 import GuestSessionView from './components/GuestSessionView.vue'
 import HomeView from './components/HomeView.vue'
 import HostRoomView from './components/HostRoomView.vue'
@@ -20,6 +21,7 @@ import NotificationsModal from './components/NotificationsModal.vue'
 import OffersView from './components/OffersView.vue'
 import OrdersView from './components/OrdersView.vue'
 import ProductsView from './components/ProductsView.vue'
+import ProfileView from './components/ProfileView.vue'
 import SettingsModal from './components/SettingsModal.vue'
 import SocialView from './components/SocialView.vue'
 import StoresView from './components/StoresView.vue'
@@ -35,22 +37,26 @@ import {
 import { messengerService } from './lib/messengerService'
 import { nostr } from './lib/nostr'
 import { shortNpub } from './lib/protocol'
+import { profileHref } from './lib/profileNavigation'
 import { cartService } from './lib/cartService'
 import { unreadNotifications } from './lib/notifications'
+import { socialNotificationService } from './lib/socialNotificationService'
 import type { OfferSummary, RoomGroup } from './lib/types'
 
 app.init()
 
-type Route = 'home' | 'p2p' | 'stores' | 'products' | 'messenger' | 'cart' | 'checkout' | 'orders' | 'disputes' | 'social' | 'dating' | 'moderation' | 'api' | 'developers' | 'donate'
+type Route = 'home' | 'p2p' | 'stores' | 'products' | 'messenger' | 'cart' | 'checkout' | 'orders' | 'disputes' | 'social' | 'profile' | 'games' | 'dating' | 'moderation' | 'api' | 'developers' | 'donate'
 
 function routeFromHash(): Route {
   const hash = location.hash
-  if (hash.startsWith('#/donate')) return 'donate'
+  if (hash.startsWith('#/donate') || hash === '#donate-options') return 'donate'
   if (hash.startsWith('#/dating')) return 'dating'
   if (hash.startsWith('#/moderation')) return 'moderation'
   if (hash.startsWith('#/developers')) return 'developers'
   if (hash.startsWith('#/api')) return 'api'
+  if (hash.startsWith('#/profile')) return 'profile'
   if (hash.startsWith('#/social')) return 'social'
+  if (hash.startsWith('#/games')) return 'games'
   if (hash.startsWith('#/stores')) return 'stores'
   if (hash.startsWith('#/products')) return 'products'
   if (hash.startsWith('#/messenger')) return 'messenger'
@@ -66,8 +72,17 @@ const route = ref<Route>(routeFromHash())
 function onHashChange(): void {
   route.value = routeFromHash()
 }
-onMounted(() => window.addEventListener('hashchange', onHashChange))
-onBeforeUnmount(() => window.removeEventListener('hashchange', onHashChange))
+function onOpenSettingsEvent(): void {
+  showSettings.value = true
+}
+onMounted(() => {
+  window.addEventListener('hashchange', onHashChange)
+  window.addEventListener('nw:open-settings', onOpenSettingsEvent)
+})
+onBeforeUnmount(() => {
+  window.removeEventListener('hashchange', onHashChange)
+  window.removeEventListener('nw:open-settings', onOpenSettingsEvent)
+})
 
 const activeRoom = app.activeRoom
 const activeSession = app.activeSession
@@ -80,6 +95,10 @@ const relayCount = computed(() => nostr.relays.value.length)
 const npubShort = computed(() => shortNpub(nostr.npub.value, 10, 5))
 const unreadCount = computed(() => messengerService.totalUnread())
 const cartCount = computed(() => cartService.itemCount())
+const totalUnreadNotifications = computed(() => {
+  void socialNotificationService.visibleItems
+  return unreadNotifications.value + socialNotificationService.unreadCount
+})
 
 const showCreate = ref(false)
 const showSettings = ref(false)
@@ -176,6 +195,10 @@ function openJoin(room: RoomGroup): void {
             <Newspaper :size="19" aria-hidden="true" />
             <span class="sr-only">Social</span>
           </a>
+          <a class="nav-tab" :class="{ active: route === 'games' }" href="#/games" data-testid="nav-games" title="Games" aria-label="Games">
+            <Gamepad2 :size="19" aria-hidden="true" />
+            <span class="sr-only">Games</span>
+          </a>
           <a class="nav-tab" :class="{ active: route === 'dating' }" href="#/dating" data-testid="nav-dating" title="Dating" aria-label="Dating">
             <Heart :size="19" aria-hidden="true" />
             <span class="sr-only">Dating</span>
@@ -240,15 +263,25 @@ function openJoin(room: RoomGroup): void {
             <span class="live-pill-dot" :class="{ on: livePillActive }"></span>
             <span class="live-pill-text">{{ livePillText }}</span>
           </a>
+          <a
+            v-if="npubShort"
+            class="icon-btn profile-topbar-link"
+            :href="profileHref(nostr.pubkey.value || '')"
+            title="My public profile"
+            aria-label="My public profile"
+            data-testid="topbar-my-profile"
+          >
+            <UserRound :size="18" />
+          </a>
           <button
             type="button"
             class="icon-btn notif-bell"
-            :aria-label="`Notifications${unreadNotifications ? ` (${unreadNotifications} unread)` : ''}`"
+            :aria-label="`Notifications${totalUnreadNotifications ? ` (${totalUnreadNotifications} unread)` : ''}`"
             data-testid="notifications-btn"
             @click="showNotifications = true"
           >
             <Bell :size="18" />
-            <span v-if="unreadNotifications" class="notif-badge">{{ unreadNotifications }}</span>
+            <span v-if="totalUnreadNotifications" class="notif-badge">{{ totalUnreadNotifications }}</span>
           </button>
           <button type="button" class="identity-btn" title="Identity & settings" aria-label="Identity & settings" @click="showSettings = true">
             <span class="identity-dot"></span>
@@ -272,6 +305,8 @@ function openJoin(room: RoomGroup): void {
       <CheckoutView v-else-if="route === 'checkout'" />
       <OrdersView v-else-if="route === 'orders'" />
       <DisputesView v-else-if="route === 'disputes'" />
+      <GamesView v-else-if="route === 'games'" />
+      <ProfileView v-else-if="route === 'profile'" />
       <SocialView v-else-if="route === 'social'" />
       <CartView v-else-if="route === 'cart'" />
       <HostRoomView v-else-if="activeRoom" :room="activeRoom" />
@@ -300,6 +335,7 @@ function openJoin(room: RoomGroup): void {
           <a href="#/">Home</a>
           <a href="#/p2p">P2P</a>
           <a href="#/social">Social</a>
+          <a href="#/games">Games</a>
           <a href="#/dating">Dating</a>
           <a href="#/moderation">Moderation</a>
           <a href="#/stores">Stores</a>

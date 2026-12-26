@@ -94,6 +94,38 @@
   verification, distinct discussion system events, confirmation-only totals and donation
   filter.
 
+### Nostr-native games platform
+
+- **Relay-only architecture:** `GamesService` subscribes to addressable kind-30100 lobbies and immutable kind-1080
+  actions, plus kind-1059 NIP-59 gift wraps for encrypted game rumors. Relays are the only transport/persistence; no
+  server, database or peer-to-peer game state channel is introduced. Local cache (`nw.v1.games.cache.v1`) and per-identity
+  watched/invitation summaries are bounded recovery caches that never override signed relay history; private hands and
+  coin secrets are self-encrypted with NIP-44 in `nw.v1.games.private.<pubkey>`.
+- **Protocol and deterministic replay:** `gamesProtocol.ts` defines lobby/action/invitation/private-hand schemas,
+  hashing, references and `createGamePrivateWraps`/`unwrapGamePrivateRumor` NIP-44/NIP-59 helpers. `gamesReducer.ts`
+  owns the deterministic state machine: kind-1080 actions form a linear `seq`/`prevEventId`/`prevStateHash` chain with
+  declared `stateHash`/`boardHash`; `reduceGame` validates signatures/schema/legality/hashes and resolves valid
+  same-sequence conflicts by lowest event ID, rejecting stale/orphaned/duplicate events. `prepareGameAction` applies an
+  action before signing; `performAction` retries conflict losers with a fresh chain head and preserves action IDs.
+- **Game engines:** `chessEngine.ts` uses `chess.js@1.4.0` for standard chess (display-only clocks from signed timestamps);
+  `damasEngine.ts` implements the selected FPD Portuguese Damas variant (mandatory maximum capture, king-quality
+  tie-break, flying kings with non-adjacent capture rule, promotion ends move, draws); `suecaEngine.ts` implements the
+  Portuguese 40-card anticlockwise partnership game to 4 games with Merkle-committed private hands/proofs and scoring;
+  `coinGameEngine.ts` implements Moedinha private salted coin/guess commitments, 1–3 first-round / 0–3 subsequent coin
+  bounds, unique guesses, atomic reveal validation, ordered ranking qualification, first-to-three-wins final duel and
+  penultimate/last final placement. `gameRules.ts` is the shared static metadata/rules source for UI, API and docs.
+- **UI and integration:** `GamesView.vue` supplies Discover, Global, Following (NIP-02 graph), My Games, Invitations,
+  Active, Spectating and History views with filters and create/invite/rules modals; `GameRoom.vue` hosts players,
+  teams, spectators, invites, lifecycle/rematch/share actions, result, signed action history, conflict metadata and sync
+  status; `ChessGame.vue`/`DamasGame.vue`/`SuecaGame.vue`/`CoinGame.vue` render the four game boards/hands. `App.vue`
+  adds the `#/games` route/nav/footer; `HomeView`, `NotificationsModal` (`kind: 'game'`) and `SocialProfileModal`
+  (invite-to-game + active games) integrate the platform. `window.NostrPub.games` exposes the full API with existing
+  aliases. Web and Android use the same built `dist/` bundle.
+- **Trust/fairness limits:** documented in [`GAMES.md`](./GAMES.md) in the UI rules modal and in README limitations:
+  Sueca dealer shuffle/deck composition is trusted and follow-suit is honest-client enforced; Coin/other missing
+  actors pause deterministically without a server timeout; no betting/real money; private invitation/hand encryption
+  requires the local identity key; not independently audited.
+
 ## Security model and limitations
 
 See [`AUDIO_NETWORK.md`](AUDIO_NETWORK.md) for the full audio permission/encryption model
@@ -186,3 +218,46 @@ assumptions. Key points:
   buttons, with identity/settings and notifications compacted on the right.
 - Mobile overflow fixes: inline API docs code wraps instead of forcing horizontal page
   scroll, and the Moderation hero/chips constrain to the viewport on narrow screens.
+
+
+## Interoperable Nostr client (follow-up 4)
+
+- **Social feed & graph:** `socialService` owns `feedService`, which implements Global/Following
+  kind-1 feeds — defaulting to the Subscriptions (NIP-02 follow) feed, with Global public notes behind an explicit opt-in tab — without any application hashtag requirement (bounded queries, local cache,
+  dedupe, live updates, independent `until` pagination, NIP-09/NIP-51/moderation filtering).
+  `socialGraphService` is the canonical NIP-02 kind-3 follow graph shared by Social Following
+  and Messenger contacts (local contact migration, petnames, followers index, unknown tag and
+  relay-map preservation). `listService` adds NIP-51 mutes/pins/bookmarks/custom lists with
+  public and NIP-44 private entries; `socialInteractionService` adds NIP-25 reactions, NIP-18
+  reposts, NIP-56 reports and NIP-10 thread queries; `articleService` adds NIP-23 kind-30023
+  articles; `profileService`, `nip05Service`, `nostrEntities` add sanitized kind-0 metadata,
+  verified NIP-05 and NIP-19/21 entity resolution.
+- **Search, zaps, media & notifications:** `searchService` combines local cache, entities,
+  NIP-05 and NIP-50-only-when-advertised relay search with local fallback and secret-input
+  rejection. `zapService` resolves LNURL-pay endpoints, signs kind-9734 requests and only
+  counts validated kind-9735 receipts (LNURL `nostrPubkey`, embedded request, bolt11 target
+  and amount) as confirmed sats. `blossomService` uploads to user-configured HTTPS Blossom
+  servers with NIP-98 auth and falls back to existing chunked kind-30077 media. Standard
+  NIP-92 `imeta`/content media is parsed/rendered with http(s)-only validation.
+  `socialNotificationService` merges deduplicated replies/mentions/reactions/reposts/follows,
+  DMs and zap receipts into `NotificationsModal` and the top-bar badge.
+- **Messenger & NIP-17:** `nip17Protocol` + `messengerService` default ordinary text/file DMs
+  to NIP-17 kind-14/15 rumors sealed with NIP-44/NIP-59 and gift-wrapped (kind 1059) to each
+  recipient and a sender copy, using kind-10050 DM relays with configured-relay fallback.
+  Legacy NIP-04 and NIP-44 kind-4 messages remain readable in the same thread, and structured
+  app control messages (room/call invites, call signals, escrow/order/dispute, live location)
+  stay on legacy NIP-04 for compatibility. `MessengerView` adds NIP-17/legacy badges, replies,
+  copy, load-older, NIP-17 file attachments, profile avatars/names and dynamic labels.
+- **Signer/relay interoperability:** `nostr.ts` adds per-relay read/write/enabled routing and
+  persistence, runtime status/latency tests, NIP-11 information, NIP-42 AUTH hooks, NIP-07
+  public-event signing, NIP-49 key export/import and NIP-65/10050 relay list services.
+  `SettingsModal` exposes signer, profile, relay manager, DM relays and Blossom servers while
+  preserving existing UI hooks. `SocialView` adds Subscriptions (default)/Global tabs, search, profile modal,
+  reaction/repost/reply/bookmark/pin/mute/zap/delete/thread/media UI, pull-to-refresh and
+  load-more while keeping legacy donation/audio/reply selectors.
+- **Docs/tests:** README, Developer Protocol Manual §25, API & Protocol page, Dating/
+  Marketplace/Moderation docs updated with honest NIP/limitation boundaries; unit tests cover
+  feeds/graph/interactions/lists/articles/search/zaps/Blossom/relay lists/NIP-17/NIP-07/NIP-49;
+  Playwright specs cover foreign kind-1 events without app hashtags, feed switching,
+  follow/unfollow, interactions, profile/NIP-05, search, notifications, mobile layout and
+  NIP-17/legacy Messenger interoperability.

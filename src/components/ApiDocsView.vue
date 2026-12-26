@@ -11,6 +11,8 @@ import {
   Download,
   FileCode2,
   Flag,
+  Gamepad2,
+  Globe,
   Hash,
   Heart,
   Image,
@@ -65,9 +67,11 @@ const toc = [
   { id: 'reports', label: 'Reports & moderation · 1984' },
   { id: 'store-order-event', label: 'Orders & cart · kind 30072' },
   { id: 'escrow', label: '2-of-3 Bitcoin escrow & arbitration' },
-  { id: 'messenger-events', label: 'Your Mates & DMs · kind 3 / 4' },
+  { id: 'messenger-events', label: 'Your Mates & DMs · kind 3 / 4 / 17' },
+  { id: 'social-nostr', label: 'Social feeds, NIP-17, relays & zaps' },
   { id: 'live-location', label: 'Live location in chat' },
   { id: 'dating', label: 'Dating · ZK, E2E & moderation' },
+  { id: 'games', label: 'Games · Chess, Damas, Sueca & Moedinha' },
   { id: 'moderation', label: 'Platform moderation & governance' },
   { id: 'invites', label: 'Pub invites & Public Pubs' },
   { id: 'audio-conversations', label: 'Post audio & P2P relay tree' },
@@ -309,15 +313,20 @@ await nw.escrow.finalizeRelease(orderId)
 // if arbitrator disappears; either party+arbitrator can resolve if one party disappears;
 // with two missing participants funds remain unspent indefinitely.`
 
-const quickMessenger = `// NIP-04 direct messages, contacts and private WebRTC room invitations
+const quickMessenger = `// NIP-17 default direct messages (legacy NIP-04 still readable), contacts & Pub invitations
 const nw = window.NostrWebRTC
 const bob = 'npub1…'                       // buyer npub or 64-char hex pubkey
 
-await nw.messenger.addContact(bob, 'Bob Buyer')              // published as kind 3 contact list
-await nw.messenger.sendMessage(bob, 'Your order is ready for BTC payment.')
+await nw.messenger.addContact(bob, 'Bob Buyer')              // canonical NIP-02 kind 3 follow/contact list
+await nw.messenger.sendMessage(bob, 'Your order is ready for BTC payment.') // NIP-17 kind-1059 gift wraps (recipient + sender copy)
+// Explicit legacy NIP-04 transport (also used for structured app control DMs):
+await nw.messenger.sendMessage(bob, 'Legacy note', { transport: 'nip4' })
+// NIP-17 reply / file message (file requires a configured Blossom upload server):
+await nw.messenger.sendMessage(bob, 'Replying via NIP-17', { replyTo: 'rumorId…' })
+// await nw.messenger.sendFileMessage(bob, { url: 'https://blossom.example/<sha256>', mime: 'image/png', size: 1234 })
 
 // Invite buyer to a private WebRTC room: strong password generated automatically,
-// sent inside the NIP-04 encrypted DM (kind 4). Creates a room if you are idle.
+// sent inside a legacy-compatible NIP-04 encrypted DM (kind 4). Creates a room if you are idle.
 const { invite, reusedRoom } = await nw.messenger.inviteToRoom(bob, {
   title: 'Order handoff', mode: 'duplex', poolSize: 2,
 })
@@ -328,6 +337,44 @@ const threads = await nw.messenger.messages(invite.hostPubkey)
 const inviteMsg = threads.find(m => m.kind === 'invite')
 const session = await nw.messenger.acceptInvite(inviteMsg.invite, { name: 'Bob' })
 session.on('connected', () => console.log('joined private room from Nostr invite'))`
+
+const quickSocial = `// Interoperable social client: Subscriptions is the default feed; Global is an explicit opt-in tab.
+// Standard kind-1 feeds/search/lists need no app hashtag.
+const nw = window.NostrWebRTC
+
+console.log(nw.social.activeFeed(), nw.social.feedState())        // 'global' | 'following' + counts/loading
+await nw.social.refreshGlobal()                                   // kind-1 notes from read relays (no #t required)
+await nw.social.setActiveFeed('following')                        // canonical NIP-02 kind-3 authors + NIP-65 discovery
+await nw.social.loadOlder('following')                            // independent until/limit pagination cursor
+
+const post = await nw.social.publish({ title: 'Hello', body: 'Standard kind-1 note', hashtags: ['nostr'] })
+// Global public notes are hidden by default — switch explicitly to inspect them:
+await nw.social.setActiveFeed('global'); console.log(nw.social.globalFeed().length)
+await nw.social.reply(post.eventId, { body: 'NIP-10 reply' })     // marked root/reply e + p tags
+await nw.social.react(post.eventId, '🔥', { targetAuthor: post.payload.authorPubkey, targetKind: 1 }) // NIP-25
+await nw.social.repost(post.eventId, { authorPubkey: post.payload.authorPubkey })                     // NIP-18
+const results = await nw.search.query('nostr')                    // local + NIP-19/05 + NIP-50 when advertised
+console.log(results.sources, results.posts.length, results.warnings)
+
+// Profile, NIP-05, follow graph & NIP-51 lists
+const profile = await nw.profile.fetch(post.payload.authorPubkey)
+const verified = await nw.profile.verifyNip05(profile?.nip05 ?? '', post.payload.authorPubkey)
+await nw.profile.follow(post.payload.authorPubkey, 'Alice')       // canonical NIP-02 kind 3
+await nw.lists.bookmark(post.eventId)                             // NIP-51 kind 10003
+await nw.lists.pin(post.eventId, post.payload.authorPubkey)       // own notes only, kind 10001
+await nw.lists.mutePubkey('…')                                    // kind 10000 (public or { private: true })
+
+// NIP-23 articles, NIP-57 zaps, Blossom/NIP-98 media, NIP-65/10050 relay lists
+const article = await nw.articles.publish({ title: 'Interop notes', content: 'Long-form body' })
+const zap = await nw.zaps.createInvoice({ recipientPubkey: post.payload.authorPubkey, amountSats: 21, eventId: post.eventId })
+await nw.relays.nip65.publish()
+await nw.relays.dm.publish(['wss://inbox.example'])
+await nw.blossom.setServers(['https://blossom.example'])
+
+// Signer interoperability (explicit actions; local identity is preserved)
+const ncryptsec = nw.identity.exportNcryptsec('correct horse battery staple')  // NIP-49 export
+// await nw.identity.connectNip07()                                // public-event signing only; NIP-17/DMs need local key
+console.log(article.identifier, zap.invoice, ncryptsec.slice(0, 10) + '…', verified.status)`
 
 const quickCalls = `// 1:1 call mode — generated strong password + private room invitation via encrypted Nostr DM
 const nw = window.NostrWebRTC
@@ -416,14 +463,18 @@ const photo = await nw.dating.addPhoto(file, 'matches') // re-encoded, metadata 
 const page = nw.dating.discover({ query: 'hiking', limit: 12 })
 console.log(page.items.map(i => [i.card.displayName, i.compatibility.score]))
 
-// Likes are NIP-44 encrypted; mutual likes create a deterministic match + matches-only card.
-const like = await nw.dating.like(otherPubkey)
+// Love is NIP-44 encrypted; mutual Love creates a deterministic match + matches-only card.
+const like = await nw.dating.like(otherPubkey) // { matched, match, likeId }
 if (like.matched) {
   const matchId = like.match.matchId
   await nw.dating.sendMessage(matchId, 'Hello — double-encrypted match message')
   await nw.dating.rotateMatchKey(matchId)   // epoch+1 for future match messages
   // await nw.dating.unmatch(matchId); await nw.dating.block(otherPubkey)
 }
+// Withdrawing Love is an encrypted 'unlike' letter referencing likeId; it never unmatches or deletes chats.
+// await nw.dating.unlike(otherPubkey)
+// nw.dating.outgoingLoves() // private active outgoing Love list
+// nw.dating.receivedLoves() // respects settings.showIncomingLikes (visible/count-only/hidden)
 
 // Reports are sealed to active moderators/governance roots; evidence images encrypted in chunks.
 const { reportId } = await nw.dating.submitReport({
@@ -440,6 +491,45 @@ await nw.dating.moderation.moderate({ action: 'suspend', reportId, targetPubkey:
   reason: 'Policy violation', durationHours: 24 })
 await nw.dating.moderation.removeModerator(moderatorPubkey) // immediate demotion
 // Appeals: submitAppeal() -> moderator claimAppeal()/reviewAppeal(upheld|overturned|modified)
+`
+
+const quickGames = `// Nostr-native games platform (nostr-pub-games/1) — relays are the only transport/persistence
+const nw = window.NostrPub
+
+// Kind 30100 lobby + kind 1080 signed actions; no game server or P2P state channel.
+const chess = await nw.games.createGame({
+  gameType: 'chess', title: 'Friday chess', visibility: 'public', maxPlayers: 2,
+  spectatorPolicy: 'allowed', timeControl: { initialMs: 300000, incrementMs: 0 },
+})
+const invite = await nw.games.invitePlayer(chess.gameId, friendNpub, { message: 'Come play' })
+await nw.games.joinGame(chess.gameId, { invitationId: invite.inviteId }) // private joins use invite id
+await nw.games.readyGame(chess.gameId, true)                            // all ready -> active
+await nw.games.submitChessMove(chess.gameId, { from: 'e2', to: 'e4' })
+const state = await nw.games.getGameState(chess.gameId)                 // deterministic state + summary/history
+console.log(state.lastStateHash, nw.games.getGameHistory(chess.gameId).actions)
+
+// Four-player Sueca: dealer publishes Merkle roots; each hand travels only in NIP-44/NIP-59 wraps.
+const sueca = await nw.games.createGame({ gameType: 'sueca', title: 'Sueca night', visibility: 'public' })
+await nw.games.dealSueca(sueca.gameId)                                  // current dealer only
+const legalCard = nw.games.suecaLegalCards(sueca.gameId)[0]
+await nw.games.submitSuecaCard(sueca.gameId, legalCard)                 // salt + Merkle proof in action
+
+// Moedinha (ruleset v2): first round 1-3 coins, later rounds 0-3; private coin/guess wraps + atomic reveal.
+const coin = await nw.games.createGame({ gameType: 'moedinha', title: 'Moedinha', maxPlayers: 3 })
+await nw.games.coinCommit(coin.gameId, 2)                               // self-wrapped secret + public salted commitment only
+await nw.games.coinGuess(coin.gameId, 5)                                // private active-participant wraps + public salted commitment
+console.log(nw.games.coinGuessAvailability(coin.gameId))               // unavailable totals (active participants only)
+await nw.games.coinReveal(coin.gameId)                                  // best-effort trigger; clients auto-publish one atomic reveal
+console.log(nw.games.coinRevealStatus(coin.gameId))                    // { ready, missing[] } disclosure readiness
+// Exact guessers immediately secure 1st/2nd/... place and leave active play; last two play first-to-3 final duel:
+// series winner finishes penultimate (N-1), loser last (N); full ranking/history shareable through Nostr.
+await nw.games.shareResult(coin.gameId)                                 // publish complete final standings note
+console.log(nw.games.getRules('moedinha'), nw.games.getAvailableGameTypes())
+
+// Discovery/spectating/history/rematch/share: listGames({ view: 'discover' | 'global' | 'following' | 'mine' |
+// 'invitations' | 'active' | 'spectating' | 'history', gameType?, status?, ruleset?, availableOnly? })
+// watchGame/unwatchGame, acceptInvitation/declineInvitation/revokeInvitation, resign, drawOffer/drawAccept/drawDecline,
+// requestRematch, shareReference, shareToSocial
 `
 
 const quickModeration = `// Unified platform moderation & governance — ordinary decisions are 1-of-N,
@@ -495,34 +585,62 @@ await nw.donations.attachPayment(donation.payload.donationId, '<64-char-bitcoin-
 console.log(nw.donations.summary(post.eventId))  // { totalSats, count, pendingCount, recent }
 console.log(nw.donations.forPost(post.eventId))`
 
-const filterSamples = `// Everything below is filtered by one hashtag plus standard single-letter tags.
+const filterSamples = `// A) Proprietary Nostr Pub events are isolated by the configurable app hashtag (default "nostr-pub").
 
-// 1. Offer feed + deletions (feed subscribes to both filters in one REQ per relay)
+// 1. Offer feed + legacy deletions (subscribed together in one REQ per relay)
 { kinds: [30069], "#t": ["nostr-pub"] }
 { kinds: [5],    "#t": ["nostr-pub"] }
 
-// 2. Host: answers addressed to it
+// 2. Host: answers and renegotiation signals addressed to it
 { kinds: [1069], "#t": ["nostr-pub"], "#p": [hostPubkey] }
-
-// 3. Host: renegotiation signals addressed to it
 { kinds: [20069], "#t": ["nostr-pub"], "#p": [hostPubkey] }
 
-// 4. Guest: renegotiation signals addressed to it
+// 3. Guest: renegotiation signals addressed to it
 { kinds: [20069], "#t": ["nostr-pub"], "#p": [guestPubkey] }
 
-// 5. Stores, store images and orders (plus the same kind-5 deletion subscription)
-{ kinds: [30070], "#t": ["nostr-pub"] }
-{ kinds: [30071], "#t": ["nostr-pub"] }
-{ kinds: [30072], "#t": ["nostr-pub"] }
-{ kinds: [30070, 30071, 30072], authors: [sellerPubkey] }   // e.g. one-shot image fetch by author + "#d": [imageIds]
+// 4. Stores, images, orders and audio metadata/control
+{ kinds: [30070, 30071, 30072, 30079], "#t": ["nostr-pub"] }
+{ kinds: [30070, 30071, 30072], authors: [sellerPubkey] }   // one-shot image fetch with "#d": [imageIds]
+{ kinds: [1075, 20070], "#t": ["nostr-pub"], "#conv": [conversationId] }
 
-// 6. Messenger: incoming DMs, sent DMs and your own kind-3 contact list
-{ kinds: [4], "#p": [myPubkey], "#t": ["nostr-pub"] }
-{ kinds: [4], authors: [myPubkey], "#t": ["nostr-pub"] }
-{ kinds: [3], authors: [myPubkey], "#t": ["nostr-pub"] }
+// 5. Seller public room linked to a store (filter client-side by RoomGroup.storeId)
+{ kinds: [30069], "#t": ["nostr-pub"] }                  // + tags ["t","store-room"], ["store", storeId]
 
-// 7. Seller public room linked to a store (filter client-side by RoomGroup.storeId)
-{ kinds: [30069], "#t": ["nostr-pub"] }                  // + tags ["t","store-room"], ["store", storeId]`
+// B) Standard social / NIP interoperability reads do NOT filter on the app hashtag.
+
+// 6. Subscriptions (default following feed) uses canonical NIP-02 kind-3 authors; Global is explicit opt-in
+{ kinds: [1], authors: [followedPubkeyA, followedPubkeyB, …], limit: 40 }  // batched by FeedService
+{ kinds: [1], limit: 40 }                                                 // only while Global tab is selected/refreshed
+{ kinds: [5], limit: 100 }                                                 // NIP-09 deletions checked by author
+
+// 7. Profiles, follow graph, reactions, reposts and threads
+{ kinds: [0], authors: [pubkeyA, pubkeyB, …], limit: 80 }
+{ kinds: [3], authors: [myPubkey] }                  // own canonical NIP-02 follow list
+{ kinds: [3], "#p": [myPubkey], limit: 250 }         // follower index
+{ kinds: [6, 7, 16], "#e": [eventId] }               // reposts and reactions for a post
+{ kinds: [1], "#e": [eventId], limit: 100 }          // NIP-10 thread replies
+
+// 8. Messenger: NIP-17 gift wraps + legacy kind-4 DMs + canonical contacts
+{ kinds: [1059], "#p": [myPubkey], limit: 250 }
+{ kinds: [4], "#p": [myPubkey], limit: 200 }
+{ kinds: [4], authors: [myPubkey], limit: 200 }
+{ kinds: [3], authors: [myPubkey], limit: 5 }
+
+// 9. NIP-51 lists, NIP-65/10050 relay lists, NIP-23 articles and NIP-57 receipts
+{ kinds: [10000, 10001, 10003, 30000], authors: [myPubkey], limit: 30 }
+{ kinds: [10002], authors: [pubkey], limit: 3 }
+{ kinds: [10050], authors: [peerPubkey], limit: 3 }
+{ kinds: [30023], authors: [pubkey], limit: 20 }
+{ kinds: [9735], limit: 250 }                        // receipts validated before showing confirmed sats
+
+// 10. Search (NIP-50 only on relays advertising supported_nips containing 50 via NIP-11)
+{ kinds: [1, 30023, 0], search: "interoperable relays", limit: 40 }
+
+// 11. Games: public lobbies, one game's signed action chain, and encrypted game wraps
+{ kinds: [30100], "#t": ["nostr-pub"] }
+{ kinds: [1080], "#g": [gameId] }
+{ kinds: [1080], "#t": ["nostr-pub", "nostr-pub-game-action"], limit: 250 }
+{ kinds: [1059], "#p": [myPubkey], limit: 250 }   // also carries private game invitations/hands`
 
 const offerTags = `[
   ["d", "9f2c41ab77e0d3c5-s4"],          // offerId — addressable event identifier
@@ -884,34 +1002,69 @@ const orderEventSample = `// Lock a product — kind 30072, d = orderId (buyer-a
 // Cancel lock / remove from cart: kind 5 [e <latestOrderEventId>, a "30072:<buyerPubkey>:<orderId>", k 30072, t hashtag]
 // Only the buyer can update or delete the order. The app never moves funds: BTC payment is done wallet-to-wallet.`
 
-const contactSample = `// Contact list — NIP-02 kind 3 (replaceable per author), also cached locally
+const contactSample = `// Canonical contact / follow list — NIP-02 kind 3 (replaceable per author)
 {
   kind: 3,
   tags: [
-    ["t", "nostr-pub"],
-    ["p", "<bobPubkey>", "", "Bob Buyer"],   // 4th element = optional petname
-    ["p", "<carolPubkey>"],                  // no petname
+    ["t", "nostr-pub"],                     // legacy app tag kept for older Nostr Pub clients; not required to read
+    ["p", "<bobPubkey>", "", "Bob Buyer"],  // 4th element = optional petname
+    ["p", "<carolPubkey>"],                 // no petname
     ["client", "nostr-webrtc-vue/1.0.0"]
   ],
-  content: ""
+  content: ""                               // preserved relay-map / unknown content on updates
 }
-// Local persistence: nw.v1.contacts.<pubkey> ({ contacts, updatedAt }).
-// On load the newest relay kind-3 event wins if it is not older than the local copy.`
+// Shared by the Social Subscriptions feed (default) and Messenger contacts.
+// Unknown tags/content are preserved; the newest valid relay kind-3 event wins.
+// Legacy local records in nw.v1.contacts.<pubkey> migrate into this canonical graph when needed.`
 
-const dmSample = `// Direct message — NIP-04 kind 4 (encrypted content, stored by relays)
+const dmSample = `// Legacy NIP-04 direct message — kind 4 (still decrypted and readable; old clients send it)
 {
   kind: 4,
   tags: [
     ["p", "<recipientPubkey>"],     // recipient; sender is event.pubkey
-    ["t", "nostr-pub"],          // app hashtag namespace
+    ["t", "nostr-pub"],             // legacy app hashtag namespace (not required to read)
     ["t", "nostr-dm"],              // protocol marker
     ["client", "nostr-webrtc-vue/1.0.0"]
   ],
   content: "<NIP-04 AES-256-CBC ciphertext base64>?iv=<base64 16-byte IV>"
 }
-// Subscriptions: incoming { kinds:[4], "#p":[me], "#t":[hashtag] } + outgoing { kinds:[4], authors:[me], "#t":[hashtag] }
-// Decrypted plaintext is either plain text or a RoomInvite JSON object (see Room invites section).
-// NIP-04 shared secret = ECDH(secp256k1) between sender and recipient keys; see NIP-04 for its security properties.`
+// Read subscriptions (no app hashtag filter): incoming { kinds:[4], "#p":[me] } + own { kinds:[4], authors:[me] }
+// Legacy NIP-44 kind-4 ciphertext is also decrypted (content without "?iv=").
+// Decrypted plaintext is plain text or structured JSON (RoomInvite, call-signal, escrow-request,
+// order-snapshot/order-update/dispute-message, live-location, or Dating dating-envelope).
+// New ordinary text/file DMs use NIP-17 (below); structured app control messages stay NIP-04.`
+
+const nip17Sample = `// NIP-17 / NIP-44 / NIP-59 private direct message — default for new text/file DMs
+// 1. Unsigned RUMOR (never published directly; id is the SHA-256 of its fields)
+{
+  kind: 14,                         // 14 = text DM, 15 = file message
+  pubkey: "<senderPubkey>",
+  created_at: 1766000000,
+  tags: [
+    ["p", "<recipientPubkey>"],     // every recipient; sender copy has recipient + sender semantics
+    ["e", "<replyRumorId>", "", "reply"], // optional NIP-10-style reply tag
+    ["subject", "Optional subject"]       // optional, <=120 chars
+    // kind 15 adds file metadata: ["url","https://…"], ["file-type","image/png"],
+    // ["x","<sha256>"], ["size","1234"], ["dim","1200x800"], ["blurhash","…"], ["alt","…"]
+  ],
+  content: "Hello via NIP-17"
+}
+// 2. SEAL (kind 13): rumor JSON encrypted with NIP-44 (sender key <-> recipient key) and signed by sender.
+// 3. GIFT WRAP (kind 1059): seal encrypted with NIP-44 using a fresh ephemeral key per wrap, signed by
+//    that ephemeral key, created_at randomized within +/-2 days. Published separately to EACH recipient
+//    AND to the sender copy:
+{
+  kind: 1059,
+  pubkey: "<ephemeral random pubkey>",
+  created_at: 1765912345,           // randomized NIP-59 timestamp
+  tags: [["p", "<recipientOrSenderPubkey>"]],
+  content: "<NIP-44 v2 ciphertext of the kind-13 seal>",
+  sig: "<ephemeral signature>"
+}
+// Subscription: { kinds:[1059], "#p":[me], limit:250 } on configured read relays plus own kind-10050 DM relays.
+// Sending uses recipient kind-10050 ["relay", url] tags when available, else configured write relays.
+// unwrap validates wrap signature, NIP-44 decryption, rumor kind/id, local recipient/sender and p tags;
+// deduplicates by rumor id so recipient/sender copies and multi-relay delivery display once.`
 
 const inviteSample = `// RoomInvite — JSON plaintext placed inside an encrypted NIP-04 DM (never plaintext on relay)
 {
@@ -1328,10 +1481,12 @@ function onDocsClick(ev: MouseEvent): void {
               cleanup needed.
             </div>
             <div class="principle">
-              <strong>One hashtag filters everything.</strong>
-              Every event carries <code class="inline-code">["t", "&lt;hashtag&gt;"]</code> (default
-              <code class="inline-code">nostr-pub</code>) plus a protocol marker tag, so relays deliver only this
-              app's traffic.
+              <strong>Proprietary events use the app hashtag; standard social reads do not.</strong>
+              WebRTC, marketplace, audio and chunked-media events carry <code class="inline-code">["t", "&lt;hashtag&gt;"]</code>
+              (default <code class="inline-code">nostr-pub</code>) plus marker tags for relay isolation. The Global and
+              Following kind-1 feeds, kind-0 profiles, canonical NIP-02 kind-3 follows, legacy kind-4 DMs, NIP-17
+              kind-1059 gift wraps, NIP-51 lists, NIP-23 articles and NIP-65/10050 relay lists are read with standard
+              NIP filters and <strong>do not require the app hashtag</strong>.
             </div>
             <div class="principle">
               <strong>Posts disappear when done.</strong>
@@ -1366,9 +1521,12 @@ function onDocsClick(ev: MouseEvent): void {
             </div>
             <div class="principle">
               <strong>Messenger and invites use standard NIPs.</strong>
-              Kind-4 NIP-04 direct messages and kind-3 contact lists power the Messenger tab; Private Pub
-              invitations with generated strong passwords travel as structured JSON inside those encrypted DMs. Sellers
-              can also open a Public Pub under their store name (store-linked kind-30069 offers).
+              New ordinary text/file DMs default to NIP-17 (kind-14/15 rumors sealed with NIP-44 and gift-wrapped as
+              kind 1059 to recipient + sender copy) routed via NIP-17 kind-10050 DM relays with configured-relay
+              fallback; legacy NIP-04/NIP-44 kind-4 DMs remain readable, and structured app control messages (Private
+              Pub/call invitations with generated strong passwords, call signals, escrow/order/dispute messages, live
+              location) stay on NIP-04. Messenger contacts are the canonical NIP-02 kind-3 follow list. Sellers can also
+              open a Public Pub under their store name (store-linked kind-30069 offers).
             </div>
             <div class="principle">
               <strong>Call mode is a protected Private Pub invitation that rings.</strong>
@@ -1412,6 +1570,20 @@ function onDocsClick(ev: MouseEvent): void {
               messages or sealed reports they were not recipients of. Full protocol and threat model:
               <a class="text-link" href="https://github.com/hdlopesrocha/nostr-pub/blob/main/docs/DATING.md" target="_blank" rel="noopener">docs/DATING.md</a>.
             </div>
+            <div class="principle">
+              <strong>Games are relay-only, signed and deterministic.</strong>
+              The <code class="inline-code">#/games</code> platform plays Chess, Portuguese Damas, Sueca and the Coin
+              Game (Moedinha) with no game server, database, WebSocket backend or P2P state channel. Immutable kind-30100
+              lobbies carry core metadata; every join/ready/move/card play/public coin-or-guess commitment/atomic reveal/
+              draw/resign/spectator action is an immutable signed kind-1080 event in a linear sequence/predecessor/state-hash
+              chain. Clients replay deterministically and resolve same-sequence conflicts by lowest event ID. Private
+              invitations (kind 1081), Sueca hands and Moedinha private submissions/disclosures (kind 1082) travel only as
+              NIP-44/NIP-59 gift-wrapped rumors (kind 1059); public events contain only salted commitments until a single
+              post-submission atomic reveal. Trust limits are explicit: Chess clocks are display-only, Sueca's dealer is
+              trusted for shuffle fairness and follow-suit is honest-client enforced, Moedinha pauses without a server
+              timeout, and no betting/real money exists. Full details:
+              <a class="text-link" href="https://github.com/hdlopesrocha/nostr-pub/blob/main/docs/GAMES.md" target="_blank" rel="noopener">docs/GAMES.md</a>.
+            </div>
           </div>
         </section>
 
@@ -1431,10 +1603,12 @@ function onDocsClick(ev: MouseEvent): void {
           <CodeBlock :code="quickStore" language="js" title="Stores, images, BTC pricing, cart & seller Public Pubs" />
           <CodeBlock :code="quickCatalog" language="js" title="Product catalog — all stores, categories, recent & distance sorting" />
           <CodeBlock :code="quickReports" language="js" title="Community reports — hide spam, unavailable & stale listings (NIP-56 kind 1984)" />
-          <CodeBlock :code="quickMessenger" language="js" title="Messenger — your mates, NIP-04 DMs & Private Pub invitations" />
+          <CodeBlock :code="quickMessenger" language="js" title="Messenger — NIP-17 default DMs, contacts &amp; Private Pub invitations" />
+          <CodeBlock :code="quickSocial" language="js" title="Interoperable social client — feeds, search, lists, articles, zaps, relays &amp; signer" />
           <CodeBlock :code="quickLocation" language="js" title="Live location — real-time encrypted sharing in chat (both peers)" />
           <CodeBlock :code="quickCalls" language="js" title="Call mode — call a Nostr contact & incoming call screen" />
           <CodeBlock :code="quickDating" language="js" title="Dating — privacy-first profiles, ZK 18+, E2E match chat, sealed reports & moderation" />
+          <CodeBlock :code="quickGames" language="js" title="Games — Chess, Portuguese Damas, Sueca &amp; Moedinha over signed Nostr events" />
           <CodeBlock :code="quickEscrow" language="js" title="Self escrow — 2-of-2 multisig payment workflow for a store order" />
           <div class="callout">
             <Info :size="16" />
@@ -1463,11 +1637,13 @@ function onDocsClick(ev: MouseEvent): void {
               </thead>
               <tbody>
                 <tr><td><code>version</code>, <code>protocol</code>, <code>protocolVersion</code></td><td>App version, protocol id <code>"nostr-webrtc/1"</code> and numeric version <code>1</code>.</td></tr>
-                <tr><td><code>kinds</code></td><td><code>{ NOTE: 1, CONTACTS: 3, DM: 4, DELETE: 5, ANSWER: 1069, ESCROW_ACTION: 1074, AUDIO_CONTROL: 1075, DATING_MODERATION_ACTION: 1076, REPORT: 1984, SIGNAL: 20069, AUDIO_PRESENCE: 20070, OFFER: 30069, STORE: 30070, STORE_IMAGE: 30071, STORE_ORDER: 30072, ESCROW_CONTRACT: 30073, CATEGORY: 30074, ARBITRATOR: 30075, ARBITRATOR_REVIEW: 30076, SOCIAL_MEDIA: 30077, APP_DATA: 30078, AUDIO_ROOM: 30079, DONATION: 30080, DATING_PROFILE: 30090, DATING_PRIVATE: 30091, DATING_PHOTO_CHUNK: 30092, DATING_REPORT: 30094, DATING_GOVERNANCE: 30095, DATING_MODERATION_NOTE: 30097, DATING_EVIDENCE_CHUNK: 30098, DATING_APPEAL: 30099 }</code>.</td></tr>
+                <tr><td><code>kinds</code></td><td>All protocol kind constants from <code>src/lib/protocol.ts</code>: existing room/marketplace/audio/donation/moderation/Dating kinds plus <code>REPOST: 6</code>, <code>REACTION: 7</code>, <code>SEAL: 13</code>, <code>PRIVATE_DM: 14</code>, <code>FILE_DM: 15</code>, <code>GENERIC_REPOST: 16</code>, <code>GIFT_WRAP: 1059</code>, <code>GAME_ACTION: 1080</code>, <code>GAME_INVITE_RUMOR: 1081</code>, <code>GAME_PRIVATE_RUMOR: 1082</code>, <code>GAME_LOBBY: 30100</code>, <code>MUTE_LIST: 10000</code>, <code>PINNED_NOTES: 10001</code>, <code>RELAY_LIST: 10002</code>, <code>BOOKMARKS: 10003</code>, <code>DM_RELAYS: 10050</code>, <code>CUSTOM_LIST: 30000</code>, <code>ARTICLE: 30023</code>, <code>ZAP_REQUEST: 9734</code>, <code>ZAP_RECEIPT: 9735</code>, <code>AUTH: 22242</code>, <code>HTTP_AUTH: 27235</code> and <code>ANONYMOUS_GOVERNANCE: 1077</code>.</td></tr>
                 <tr><td><code>identity.getPublicKey()</code></td><td>Hex public key of the local identity.</td></tr>
                 <tr><td><code>identity.getNpub()</code></td><td>Bech32 <code>npub1…</code> of the local identity.</td></tr>
                 <tr><td><code>identity.exportNsec()</code></td><td>Returns the local secret key as <code>nsec1…</code>.</td></tr>
                 <tr><td><code>identity.importKey(key)</code></td><td>Imports an <code>nsec1…</code> or 64-char hex key, persists it in localStorage and returns the new npub. Throws while hosting a room or attending a session.</td></tr>
+                <tr><td><code>identity.exportNcryptsec(password, logn?)</code> / <code>identity.importNcryptsec(ncryptsec, password)</code></td><td>NIP-49 explicit-password key export/import (<code>ncryptsec1…</code>), preserving the local identity; requires the local identity signer and never logs key material.</td></tr>
+                <tr><td><code>identity.connectNip07()</code> / <code>disconnectNip07()</code> / <code>signerKind()</code> / <code>nip07Available()</code></td><td>Optional NIP-07 extension signer for standard public events and NIP-42 AUTH; explicit connect/disconnect. NIP-44/NIP-17/DM encryption and NIP-49 export still need the local key (public-event signing only).</td></tr>
                 <tr><td><code>config.get()</code></td><td>Returns <code>{ relays, hashtag, iceServers }</code>.</td></tr>
                 <tr><td><code>config.set(patch)</code></td><td>Updates any of <code>relays</code> (string[]), <code>hashtag</code> (string), <code>iceServers</code> (RTCIceServer[]), persists and returns the new config. The feed re-subscribes automatically. Changing <code>relays</code> or <code>hashtag</code> throws while hosting/attending.</td></tr>
                 <tr><td><code>offers.list()</code></td><td>Current open <strong>public</strong> single-use offer slots as plain summaries: <code>offerId, roomId, address, eventId, pubkey, npub, isMine, isPrivate, title, hostName, mode, caps, storeId, createdAt, expiresAt, event</code>. Private/invite-only rooms are never returned here.</td></tr>
@@ -1564,11 +1740,13 @@ function onDocsClick(ev: MouseEvent): void {
                 <tr><td><code>reports.submit(storeAddress, { category, productId?, note? })</code></td><td>Publishes a signed NIP-56 report for the store or one of its products; rejects reporting your own store or flipping an unknown product. Returns the report summary.</td></tr>
                 <tr><td><code>reports.isStoreHidden(address)</code> / <code>reports.isProductHidden(address, productId)</code></td><td>True when the active hide rules apply for the current identity (own report, unique reporter threshold, or stale + seller_inactive).</td></tr>
                 <tr><td><code>reports.hiddenStores()</code> / <code>reports.reportCount(storeAddress, productId?)</code></td><td>Store summaries currently hidden by reports, and the number of unique reporters for a store/product.</td></tr>
-                <tr><td><code>messenger.contacts()</code></td><td>Contact records <code>{ pubkey, npub, name }</code> (localStorage + kind-3 sync).</td></tr>
-                <tr><td><code>messenger.addContact(pubkeyOrNpub, name?)</code> / <code>removeContact(pubkeyOrNpub)</code></td><td>Updates contacts locally and publishes a kind-3 contact list.</td></tr>
+                <tr><td><code>messenger.contacts()</code></td><td>Computed from the canonical NIP-02 kind-3 graph: contact records <code>{ pubkey, npub, name }</code> (legacy local contacts migrate on load).</td></tr>
+                <tr><td><code>messenger.addContact(pubkeyOrNpub, name?)</code> / <code>removeContact(pubkeyOrNpub)</code></td><td>Follow/unfollow via the canonical kind-3 list (shared with Social Subscriptions); unknown tags/relay-map content preserved.</td></tr>
                 <tr><td><code>messenger.conversations()</code></td><td>Threads sorted by latest message: <code>{ peerPubkey, peerNpub, name, lastMessage, lastTs, unread }</code>.</td></tr>
-                <tr><td><code>messenger.messages(peerPubkeyOrNpub)</code></td><td>Decrypted thread messages with one peer, oldest first: <code>{ id, peerPubkey, peerNpub, fromMe, kind: 'text' | 'invite' | 'location', text, invite?, location?, ts, status: 'sending' | 'sent' | 'failed' }</code>. Call invites appear as <code>invite</code> messages with <code>invite.purpose === 'call'</code>; call control signals are kept separately and not shown in the thread. Live-location cards collapse all updates for a <code>sessionId</code> per author into the latest <code>location</code> summary.</td></tr>
-                <tr><td><code>messenger.sendMessage(peer, text)</code></td><td>Encrypts with NIP-04, publishes kind 4 and returns the message summary. The peer receives it in the Messenger tab.</td></tr>
+                <tr><td><code>messenger.messages(peerPubkeyOrNpub)</code></td><td>Decrypted thread messages with one peer, oldest first: <code>{ id, peerPubkey, peerNpub, fromMe, kind: 'text' | 'file' | 'invite' | 'location', text, invite?, location?, attachments?, replyTo?, subject?, transport?: 'nip17' | 'nip4', ts, status: 'sending' | 'sent' | 'failed' }</code>. NIP-17 messages are keyed by unsigned rumor id; legacy kind-4 messages by event id. Call invites appear as <code>invite</code> messages with <code>invite.purpose === 'call'</code>; call control signals are kept separately and not shown in the thread. Live-location cards collapse all updates for a <code>sessionId</code> per author into the latest <code>location</code> summary.</td></tr>
+                <tr><td><code>messenger.sendMessage(peer, text, opts?)</code></td><td><strong>Defaults to NIP-17</strong>: creates a kind-14 rumor (optional <code>{ replyTo?, subject? }</code>) sealed with NIP-44/NIP-59 and gift-wrapped as kind 1059 to the recipient and a sender copy, routed via recipient kind-10050 DM relays or configured write relays. Requires the local identity key. Pass <code>{ transport: 'nip4' }</code> for explicit legacy NIP-04 kind-4 send. Returns the message summary with <code>transport</code>.</td></tr>
+                <tr><td><code>messenger.sendFileMessage(peer, attachment, opts?)</code></td><td>NIP-17 kind-15 file message with <code>{ url, mime, size?, sha256?, alt?, … }</code> and optional <code>{ text?, replyTo?, subject? }</code>; attachment URLs normally come from a configured Blossom server.</td></tr>
+                <tr><td><code>messenger.loadOlder(peer, limit?)</code></td><td>Fetches and indexes older legacy kind-4 and NIP-17 kind-1059 events for a conversation (best effort).</td></tr>
                 <tr><td><code>messenger.sendInvite(peer, invite)</code></td><td>Sends a prepared <code>RoomInvite</code> JSON inside an encrypted DM.</td></tr>
                 <tr><td><code>messenger.inviteToRoom(peer, options?)</code></td><td>Creates a private room with a generated strong password (or reuses the active private room) and sends the invite via DM → <code>{ invite, reusedRoom }</code>. Options: <code>{ title, mode, caps, poolSize, hostName, password? }</code>.</td></tr>
                 <tr><td><code>messenger.acceptInvite(invite, options?)</code></td><td>Waits briefly for the room's offers, then joins the private room with <code>invite.password</code>; returns a <code>SessionHandle</code>.</td></tr>
@@ -1576,6 +1754,39 @@ function onDocsClick(ev: MouseEvent): void {
                 <tr><td><code>messenger.sendLocation(peer, input)</code></td><td>Sends one encrypted NIP-04 <code>live-location</code> update and returns the message card: <code>{ lat, lng, sessionId?, accuracy?, label?, active?, updatedAt? }</code>. Omit <code>sessionId</code> for a one-off point.</td></tr>
                 <tr><td><code>messenger.stopLocation(peer, sessionId?)</code></td><td>Sends an encrypted <code>active:false</code> update for the latest outgoing location share (or the given session id).</td></tr>
                 <tr><td><code>location.start(peer, options?)</code> / <code>location.stop(peer)</code></td><td>Starts/stops browser <code>geolocation.watchPosition</code> live sharing in a Messenger chat. Options: <code>{ label?, sessionId? }</code>. <code>location.sharing()</code> lists active outgoing sessions.</td></tr>
+              </tbody>
+            </table>
+          </div>
+
+          <h3>Interoperable social, profile, lists, search, zap, media &amp; relay API</h3>
+          <div class="table-wrap">
+            <table class="api-table">
+              <thead>
+                <tr><th>Member</th><th>Description</th></tr>
+              </thead>
+              <tbody>
+                <tr><td><code>social.activeFeed()</code> / <code>setActiveFeed(feed)</code></td><td>Active Social feed: <code>'following'</code> (Subscriptions, the default) or <code>'global'</code> (explicit opt-in). Persists <code>nw.v1.social.feed.active.v1</code>.</td></tr>
+                <tr><td><code>social.globalFeed()</code> / <code>followingFeed()</code> / <code>feedState()</code></td><td>Post summaries for Global and Subscriptions (following) feeds plus loading/cursor/error/count state.</td></tr>
+                <tr><td><code>social.loadOlder(feed?)</code> / <code>refreshGlobal()</code> / <code>refreshFollowing()</code></td><td>Independent bounded pagination and refresh for either feed.</td></tr>
+                <tr><td><code>social.thread(eventId)</code> / <code>loadEvent(eventId)</code></td><td>Fetches NIP-10 replies for an event or loads a specific event (including by id from search/entity resolution).</td></tr>
+                <tr><td><code>social.react(eventId, content, opts?)</code> / <code>removeReaction(eventId)</code> / <code>reactionSummary(eventId)</code> / <code>reactions(eventId)</code></td><td>NIP-25 kind-7 reactions (<code>+</code>/<code>-</code>/emoji) with optional <code>{ targetAuthor?, targetKind? }</code>; latest per author replaces earlier, removal publishes NIP-09; per-user summaries.</td></tr>
+                <tr><td><code>social.repost(eventId, opts?)</code> / <code>unrepost(eventId)</code> / <code>repostSummary(eventId)</code> / <code>reportsBy(pubkey)</code></td><td>NIP-18 kind-6 (kind-1) / kind-16 generic reposts with <code>e</code>/<code>p</code>/<code>k</code> tags; duplicate prevention; unrepost publishes NIP-09.</td></tr>
+                <tr><td><code>social.nip56Report(input)</code></td><td>Publishes a standard NIP-56 kind-1984 social report (<code>p</code>/<code>e</code>/<code>report</code> type, optional note) distinct from marketplace moderation reports.</td></tr>
+                <tr><td><code>profile.get(pubkey)</code> / <code>displayName(pubkey, fallback?)</code> / <code>ensure(pubkeys)</code> / <code>fetch(pubkey)</code> / <code>publish(input)</code></td><td>Sanitized kind-0 profile metadata cache/lookup/publication (name, display_name, about, picture, banner, website, nip05, lud16).</td></tr>
+                <tr><td><code>profile.verifyNip05(id, pubkey)</code> / <code>nip05Result(id, pubkey)</code> / <code>nip05Verified(id, pubkey)</code></td><td>NIP-05 <code>/.well-known/nostr.json</code> verification with bounded cache; only an exact pubkey match is verified.</td></tr>
+                <tr><td><code>profile.followers(pubkey?)</code> / <code>following(pubkey?)</code> / <code>counts(pubkey)</code> / <code>graphState(pubkey?)</code> / <code>loadGraph(pubkey, force?)</code></td><td>NIP-02 kind-3 single-source-of-truth graph: own or any user's following/follower lists and counts, reactive <code>{ following, followers, counts, loading, loaded, hasEvent, error }</code> profile graph state, latest validated replaceable Kind-3 resolution and on-demand relay loading.</td></tr>
+                <tr><td><code>profile.follow(pubkey, petname?)</code> / <code>unfollow(pubkey)</code> / <code>setPetname(pubkey, name)</code> / <code>isFollowing(pubkey)</code> / <code>mutual(pubkey)</code></td><td>Canonical kind-3 follow list mutations/lookups shared across public profiles, Messenger contacts, Subscriptions feed, search and Games: fetches latest Kind 3, serializes updates, preserves unrelated contacts/relay hints/petnames/extra tags/content, signs with active identity, publishes via relay pool, rolls back state on failure.</td></tr>
+                <tr><td><code>profile.shareUri(pubkey)</code> / <code>profile.resolve(entity)</code> / <code>search.resolve(input)</code></td><td>NIP-19/NIP-21 share URI and entity resolution (<code>npub</code>, <code>nprofile</code>, <code>note</code>, <code>nevent</code>, <code>naddr</code>, <code>nsec</code>/<code>ncryptsec</code> rejected).</td></tr>
+                <tr><td><code>lists.status()</code> / <code>bookmarks()</code> / <code>pinned()</code> / <code>customLists()</code> / <code>mutedPubkeys()</code> / <code>mutedHashtags()</code> / <code>mutedWords()</code></td><td>NIP-51 list state: mutes (kind 10000), pins (kind 10001), bookmarks (kind 10003), custom lists (kind 30000).</td></tr>
+                <tr><td><code>lists.bookmark/unbookmark</code> / <code>pin/unpin</code> / <code>mutePubkey/unmutePubkey</code> / <code>muteEvent/unmuteEvent</code> / <code>muteHashtag/unmuteHashtag</code> / <code>muteWord/unmuteWord</code></td><td>Publish updated NIP-51 lists preserving unknown tags; optional <code>{ private: true }</code> stores entries in NIP-44 self-encrypted standard JSON tag arrays. Pins only own notes; <code>isBookmarked</code>/<code>isPinned</code>/<code>isMuted</code>/<code>isDeleted</code> read state.</td></tr>
+                <tr><td><code>lists.createCustomList(input)</code> / <code>updateCustomList(identifier, patch)</code> / <code>deleteCustomList(identifier)</code> / <code>deleteOwnEvent(eventId)</code></td><td>Addressable NIP-51 lists with public and optional private entries; delete publishes NIP-09 address/event deletion (author ownership enforced).</td></tr>
+                <tr><td><code>articles.publish(input)</code> / <code>get(pubkey, identifier)</code> / <code>getByEventId(eventId)</code> / <code>byAuthor(pubkey)</code> / <code>delete(identifier)</code> / <code>resolve(uri)</code></td><td>NIP-23 kind-30023 articles (<code>d</code>, <code>title</code>, <code>summary</code>, <code>image</code>, <code>published_at</code>, <code>t</code> hashtags), edit by newer addressable version, NIP-09 address deletion, <code>naddr</code>/<code>nevent</code> resolution.</td></tr>
+                <tr><td><code>search.query(q, opts?)</code> / <code>results()</code> / <code>clear()</code></td><td>Unified search: local cached posts/articles/profiles, NIP-19/NIP-05 entities, hashtag fallback and NIP-50 relay filters only when advertised via NIP-11; secret inputs rejected. Returns <code>{ query, empty, posts, articles, users, entities, sources, warnings, tookMs }</code>.</td></tr>
+                <tr><td><code>zaps.resolveLnurl(pubkey)</code> / <code>createInvoice(input)</code> / <code>payWithWebLn(invoice)</code> / <code>receiptsForEvent(eventId)</code> / <code>receiptsForProfile(pubkey)</code> / <code>summaryForEvent(eventId)</code> / <code>summaryForProfile(pubkey)</code> / <code>verifyReceipt(receipt, recipient)</code></td><td>NIP-57 zap flow: kind-0 lud16/lud06 → LNURL-pay, signed kind-9734 request, BOLT11 invoice, WebLN or <code>lightning:</code> link, and validated kind-9735 receipts (embedded request, bolt11 amount, target/author tags, LNURL <code>nostrPubkey</code>). Confirmed sats require a valid receipt.</td></tr>
+                <tr><td><code>blossom.servers()</code> / <code>addServer(url)</code> / <code>removeServer(url)</code> / <code>setServers(urls)</code> / <code>uploadFile(file, opts?)</code> / <code>uploadDataUrl(dataUrl, opts?)</code></td><td>NIP-B7/BUD-02 media uploads to user-configured HTTPS Blossom servers (HTTP localhost only) with NIP-98 kind-27235 auth and SHA-256 verification; upload failure falls back to chunked kind-30077 media in the Social composer.</td></tr>
+                <tr><td><code>relays.list()</code> / <code>add(url)</code> / <code>remove(url)</code> / <code>update(url, patch)</code> / <code>test(url)</code> / <code>refreshInfo(url?)</code> / <code>state(url?)</code></td><td>Relay manager: per-relay <code>read</code>/<code>write</code>/<code>enabled</code> permissions, runtime connection/auth/latency state, active tests and NIP-11 information fetch.</td></tr>
+                <tr><td><code>relays.nip65.get(pubkey)</code> / <code>publish()</code> / <code>relays.dm.get(pubkey)</code> / <code>publish(urls)</code></td><td>NIP-65 kind-10002 and NIP-17 kind-10050 relay list discovery/publication (unknown tags preserved; DM routing uses 10050 with write-relay fallback).</td></tr>
+                <tr><td><code>socialNotifications.list()</code> / <code>unread()</code> / <code>markRead(id)</code> / <code>markAllRead()</code> / <code>clear()</code></td><td>Central social notifications (replies, mentions, reactions, reposts, new followers, DMs, zap receipts), deduplicated/persisted and merged with existing notifications in the bell UI.</td></tr>
               </tbody>
             </table>
           </div>
@@ -1628,11 +1839,11 @@ function onDocsClick(ev: MouseEvent): void {
                 <tr><th>Member</th><th>Description</th></tr>
               </thead>
               <tbody>
-                <tr><td><code>dating.status()</code></td><td>Readiness, profile summary, active enforcement, governance, blocked list, match/card counts, configured roots/age issuers.</td></tr>
+                <tr><td><code>dating.status()</code></td><td>Readiness, profile summary, active enforcement, governance, blocked list, match/outgoing Love/card counts, configured roots/age issuers.</td></tr>
                 <tr><td><code>dating.saveProfile(input)</code> / <code>profile()</code> / <code>setVisibility(v)</code> / <code>deleteProfile()</code></td><td>Create/update private profile and encrypted discoverable card/tombstone (DOB + ZK proof + optional issuer credential, visibility and field visibility), or delete profile with best-effort NIP-09 deletion requests.</td></tr>
                 <tr><td><code>dating.addPhoto(file, vis?)</code> / <code>updatePhoto</code> / <code>setMainPhoto</code> / <code>reorderPhotos</code> / <code>deletePhoto</code> / <code>photoUrl(owner, id, variant?)</code></td><td>Validate/re-encode image (metadata stripped), AES-256-GCM encrypt and chunk to kind 30092, manage public/matches/private visibility and decrypt photo previews/thumbs for permitted viewers.</td></tr>
                 <tr><td><code>dating.discover({ query?, limit?, offset?, preferences? })</code> / <code>card(pk)</code> / <code>fetchCard(pk)</code></td><td>Local search/filter/compatibility over decrypted cards (age, location, coarse geo, languages, interests/hobbies/lifestyle, any/all/at-least modes), excluding blocked/passed/enforced with optional preference overrides.</td></tr>
-                <tr><td><code>dating.incomingLikes()</code> / <code>like(pk)</code> / <code>pass(pk)</code> / <code>block(pk)</code> / <code>unblock(pk)</code></td><td>NIP-44 encrypted likes and mutual match creation (returns <code>{ matched, match }</code>), private pass/block lists, incoming likes respecting inbox privacy.</td></tr>
+                <tr><td><code>dating.incomingLikes()</code> / <code>receivedLoves()</code> / <code>receivedLovesCount()</code> / <code>outgoingLoves()</code> / <code>loveState(pk)</code> / <code>like(pk)</code> / <code>unlike(pk)</code> / <code>pass(pk)</code> / <code>block(pk)</code> / <code>unblock(pk)</code></td><td>NIP-44 encrypted Love and mutual match creation (returns <code>{ matched, match, likeId }</code>), idempotent Love sends, real encrypted <code>unlike</code> withdrawal with stable <code>likeId</code>/<code>unlikeId</code> and tombstone ordering, private active outgoing Love list, Received Loves respecting inbox privacy, and private pass/block lists. Unlike removes only active Love and never ends a Match or conversation.</td></tr>
                 <tr><td><code>dating.matches()</code> / <code>match(id)</code> / <code>messages(id)</code> / <code>sendMessage(id, text, attachment?)</code> / <code>rotateMatchKey(id)</code> / <code>unmatch(id)</code></td><td>Matches with encrypted peer cards, match message history, double-encrypted messages/attachments inside NIP-44 DMs, key epoch rotation and unmatch.</td></tr>
                 <tr><td><code>dating.preferences()</code> / <code>updatePreferences(patch)</code> / <code>settings()</code> / <code>updateSettings(patch)</code></td><td>Self-encrypted discovery preferences and inbox/notification settings.</td></tr>
                 <tr><td><code>dating.submitReport(input)</code> / <code>myReports()</code> / <code>submitAppeal(input)</code> / <code>myAppeals()</code> / <code>enforcement(pk)</code> / <code>myDecisions()</code></td><td>Sealed reports with optional selected messages and encrypted screenshot evidence, own status lists, sealed appeals, derived enforcement state and own moderation decisions.</td></tr>
@@ -1641,6 +1852,30 @@ function onDocsClick(ev: MouseEvent): void {
                 <tr><td><code>disputes.quorum(orderId, type?)</code> / <code>approveQuorum(orderId, decision, reason?)</code></td><td>Escrow/dispute governance quorum status (<code>eligibleModerators</code>, <code>requiredApprovals = ceil(N/2)</code>, valid approvals/counts, finalized outcome) and moderator quorum approval.</td></tr>
               </tbody>
             </table>
+          <h3>Games API (<code>window.NostrPub.games</code>)</h3>
+          <div class="table-wrap">
+            <table class="api-table">
+              <thead>
+                <tr><th>Member</th><th>Description</th></tr>
+              </thead>
+              <tbody>
+                <tr><td><code>games.listGames(filter?)</code></td><td>Indexed game summaries for views <code>discover | global | following | mine | invitations | active | spectating | history</code> with optional <code>gameType, status, ruleset, availableOnly, includePrivate</code> filters. Following uses the canonical NIP-02 kind-3 graph.</td></tr>
+                <tr><td><code>games.getGame(gameId)</code> / <code>refreshGame(gameId)</code> / <code>refresh()</code></td><td>Refresh from relays and return the game summary (or <code>null</code>); resync one game or all indexed games from signed history.</td></tr>
+                <tr><td><code>games.createGame(input)</code></td><td>Publish an immutable kind-30100 lobby: <code>{ gameType, title?, visibility?: 'public'|'private', minPlayers?, maxPlayers?, spectatorPolicy?: 'allowed'|'none', timeControl?: {initialMs,incrementMs}|null, invitees?, inviteMessage?, rematchOf?, swapSides? }</code>. Optionally sends encrypted kind-1081 invitations to invitees.</td></tr>
+                <tr><td><code>games.joinGame(gameId, opts?)</code> / <code>leaveGame(gameId)</code> / <code>readyGame(gameId, ready?)</code> / <code>cancelGame(gameId)</code></td><td>Publish lifecycle actions: join (<code>{ invitationId? }</code>, required for private games), leave before start, ready/unready (all filled + ready auto-starts), cancel (creator before start). Active players resign instead of leaving.</td></tr>
+                <tr><td><code>games.invitePlayer(gameId, recipient, opts?)</code> / <code>acceptInvitation(idOrGameId)</code> / <code>declineInvitation(idOrGameId)</code> / <code>revokeInvitation(idOrGameId)</code> / <code>getInvitations()</code></td><td>Send encrypted NIP-44/NIP-59 kind-1081 invitations (<code>{ message? }</code>) and accept/decline/revoke them; local invitation records include direction, status, payload metadata and expiry (default 7 days).</td></tr>
+                <tr><td><code>games.getGameState(gameId)</code> / <code>getGameHistory(gameId)</code></td><td>Full deterministic state + summary + accepted/rejected action metadata + only the caller's own <code>privateHand</code> (Sueca); history returns accepted signed actions with action IDs/seq/hashes, rejected reasons and conflict count.</td></tr>
+                <tr><td><code>games.watchGame(gameId)</code> / <code>unwatchGame(gameId)</code> / <code>resign(gameId)</code> / <code>drawOffer / drawAccept / drawDecline</code></td><td>Join/leave public spectator mode (rejected when spectators disabled) or local watch list; submit signed resignation or Chess/Damas draw offer/response.</td></tr>
+                <tr><td><code>games.requestRematch(gameId)</code> / <code>shareReference(gameId)</code> / <code>shareToSocial(gameId)</code> / <code>shareResult(gameId)</code></td><td>Create a new rematch game ID/history (reversed Chess/Damas colour for requester, previous players invited); copy <code>nostr:nevent</code> reference; publish public kind-1 share note; publish completed final result (Moedinha complete first-to-last standings with final-duel score and history).</td></tr>
+                <tr><td><code>games.getAvailableGameTypes()</code> / <code>getRules(gameType)</code> / <code>types()</code></td><td>Static game metadata/rulesets/rules for Chess, Portuguese Damas (FPD), Sueca (partida to 4) and Moedinha (private submissions + ranking + first-to-3 final duel).</td></tr>
+                <tr><td><code>games.submitChessMove(gameId, { from, to, promotion? })</code> / <code>chessLegalMoves(gameId, from?)</code></td><td>Submit/query legal Chess moves (full standard rules via chess.js; display-only clocks from signed timestamps, no timeout claim).</td></tr>
+                <tr><td><code>games.submitDamasMove(gameId, move)</code> / <code>damasLegalMoves(gameId)</code></td><td>Query/submit Portuguese Damas moves (mandatory maximum capture, king-quality tie-break, flying kings, promotion ends move, draws).</td></tr>
+                <tr><td><code>games.dealSueca(gameId, { deck? }?)</code> / <code>suecaLegalCards(gameId)</code> / <code>getPrivateHand(gameId)</code> / <code>submitSuecaCard(gameId, cardId)</code></td><td>Dealer-only encrypted deal (optional deterministic test deck), own decrypted 10-card hand, legal cards by led suit and play with salt + Merkle proof. Spectators/other players never receive hidden hands.</td></tr>
+                <tr><td><code>games.coinCommit(gameId, coins)</code> / <code>coinGuess(gameId, guess)</code> / <code>coinReveal(gameId)</code> / <code>getMyCoinChoice(gameId)</code></td><td>Moedinha phase actions: first-round 1–3 / subsequent 0–3 coins (self-wrapped secret + public salted commitment), any-order unique private guess commitment (wraps to active participants only; no public guess value), best-effort atomic reveal after all coin+guess commitments; <code>getMyCoinChoice</code> returns only caller's own coins/guess/status.</td></tr>
+                <tr><td><code>games.coinGuessAvailability(gameId)</code> / <code>coinRevealStatus(gameId)</code></td><td>For active participants only: <code>{ minGuess, maxGuess, taken[], myGuess, canGuess }</code> unavailable totals derived from private guess wraps (empty for spectators), and <code>{ ready, missing[] }</code> reveal disclosure readiness.</td></tr>
+              </tbody>
+            </table>
+          </div>
           <h3>Unified platform moderation API (<code>window.NostrPub.moderation</code>)</h3>
           <p class="small muted">
             Shared by the web and Android app. Protected methods re-check the current scoped governance state on every
@@ -1711,15 +1946,24 @@ function onDocsClick(ev: MouseEvent): void {
         <section id="kinds" class="doc-section">
           <h2><FileCode2 :size="20" /> Event kinds</h2>
           <p>
-            Thirty-one event kinds are used. Kinds are chosen in ranges defined by NIP-01 / NIP-16 so relay behavior is
-            standard: addressable offers, stores, product images, orders, escrow contracts, audio room metadata,
-            social media and donation records live in the 30000 range; regular answers, audio permission controls,
-            escrow actions, NIP-56 reports and encrypted direct messages in the 1000s / kind 4; ephemeral signals,
-            audio presence and relay metrics in the 20000 range; contacts use NIP-02 kind 3; and deletions use kind 5.
-            Escrow actions use kind <code class="inline-code">1074</code> and audio control events kind
-            <code class="inline-code">1075</code> so multiple immutable events per author are stored rather than
-            replaced. Audio conversations reuse the existing ephemeral kind <code class="inline-code">20069</code>
-            for NIP-04 encrypted WebRTC signaling (tagged <code class="inline-code">nostr-audio-signal</code>).
+            Over forty event kinds are used. Proprietary Nostr Pub events are chosen in ranges defined by NIP-01 /
+            NIP-16 so relay behavior is standard: addressable offers, stores, product images, orders, escrow
+            contracts, audio room metadata, social media, articles and donation records live in the 30000 range;
+            regular answers, audio permission controls, escrow actions, NIP-56 reports and encrypted direct messages in
+            the 1000s / kind 4; ephemeral signals, audio presence and relay metrics in the 20000 range. Standard
+            interoperability kinds include NIP-02 kind 3 contacts/follows, NIP-04 legacy kind 4 DMs, NIP-17 kind-14/15
+            rumors inside NIP-59 kind-13 seals and kind-1059 gift wraps, NIP-25 kind 7 reactions, NIP-18 kind 6/16
+            reposts, NIP-51 kinds 10000/10001/10003/30000, NIP-65 kind 10002, NIP-17 kind 10050 DM relays, NIP-23
+            kind 30023 articles, NIP-57 kinds 9734/9735 zaps, NIP-42 kind 22242 AUTH, NIP-98 kind 27235 HTTP auth and
+            kind 0 profiles. Escrow actions use kind <code class="inline-code">1074</code> and audio control events
+            kind <code class="inline-code">1075</code> so multiple immutable events per author are stored rather than
+            replaced. Games use addressable kind <code class="inline-code">30100</code> lobbies and immutable
+            kind <code class="inline-code">1080</code> action chains, with encrypted kind-1081/1082 game rumors inside
+            NIP-59 kind-1059 gift wraps. Audio conversations reuse the existing ephemeral kind
+            <code class="inline-code">20069</code> for
+            NIP-04 encrypted WebRTC signaling (tagged <code class="inline-code">nostr-audio-signal</code>). Standard
+            social reads (Subscriptions/Global kind-1, kind-0, kind-3, legacy kind-4, kind-1059 gift wraps, NIP-51,
+            NIP-23, NIP-65/10050) do not require the app hashtag.
           </p>
           <div class="table-wrap">
             <table class="api-table">
@@ -1781,7 +2025,7 @@ function onDocsClick(ev: MouseEvent): void {
                   <td><strong>Delete</strong></td>
                   <td>NIP-09 deletion request; relays honor it only for events authored by the same pubkey.</td>
                   <td>Event author</td>
-                  <td>Carries <code>e</code>/<code>a</code>/<code>k</code> tags plus the app hashtag so feed subscribers see removals through the same <code>#t</code> filter.</td>
+                  <td>Carries standard <code>e</code>/<code>a</code>/<code>k</code> tags; legacy Nostr Pub deletions may also include the app hashtag, while standard social/list/reaction/article deletions work without it (FeedService also subscribes to kind-5 without a hashtag filter).</td>
                 </tr>
                 <tr>
                   <td><code>30070</code></td>
@@ -1823,21 +2067,21 @@ function onDocsClick(ev: MouseEvent): void {
                   <td><strong>Report</strong></td>
                   <td>Regular, stored (NIP-56).</td>
                   <td>Any other identity (never the store owner)</td>
-                  <td>Marketplace moderation report. Tags <code>t hashtag</code> + <code>t nostr-hall-report</code>, <code>p</code> seller, <code>e</code> store event id, <code>a 30070:…</code>, NIP-56 <code>report spam|other</code>, <code>category spam|unavailable|seller_inactive|other</code> and optional <code>product &lt;productId&gt;</code>; content is an optional ≤500-char note. Clients dedupe reporters and hide listings by rule; relays cannot delete another author's events.</td>
+                  <td>Marketplace moderation report (legacy public rules above) and standard social NIP-56 reports for posts/profiles (<code>p</code>/<code>e</code> + <code>report</code> type). Marketplace events add <code>t hashtag</code> + <code>t nostr-hall-report</code>, <code>a 30070:…</code>, <code>category</code> and optional <code>product</code>; clients dedupe reporters and hide listings by rule; relays cannot delete another author's events.</td>
                 </tr>
                 <tr>
                   <td><code>3</code></td>
                   <td><strong>Contacts</strong></td>
                   <td>Replaceable (NIP-02), one per author pubkey.</td>
                   <td>Identity owner</td>
-                  <td><code>p</code> tags list contacts (4th element = petname), tagged with the app hashtag. Republished on add/remove; synced from relays on startup and cached in localStorage.</td>
+                  <td>Canonical NIP-02 <code>p</code> tags list contacts/follows (4th element = petname); shared by the Following feed and Messenger contacts. Reads do not require the app hashtag; published events keep a legacy <code>t</code> tag. Unknown tags/relay-map <code>content</code> preserved; local legacy contacts migrate on load.</td>
                 </tr>
                 <tr>
                   <td><code>4</code></td>
                   <td><strong>Direct message</strong></td>
-                  <td>Regular, stored (NIP-04).</td>
+                  <td>Regular, stored (legacy NIP-04 or NIP-44).</td>
                   <td>Sender</td>
-                  <td><code>p</code> tags the recipient; <code>content</code> is NIP-04 encrypted (<code>AES-256-CBC</code> + <code>?iv=</code>) and decrypts to text, a <code>RoomInvite</code> JSON (optionally <code>purpose:'call'</code> / <code>media</code>), a <code>call-signal</code> JSON or an <code>escrow-request</code> JSON. Tagged with the app hashtag and <code>nostr-dm</code>. Dating also uses kind-4 events carrying <strong>NIP-44</strong> encrypted <code>dating-envelope</code> JSON letters (like, match-profile, message, key-rotate, unmatch), routed to Dating and hidden from ordinary Messenger threads.</td>
+                  <td><code>p</code> tags the recipient; <code>content</code> is legacy NIP-04 encrypted (<code>AES-256-CBC</code> + <code>?iv=</code>) or legacy NIP-44 ciphertext, decrypted without requiring the app hashtag. Plain text or structured JSON (<code>RoomInvite</code> optionally <code>purpose:'call'</code>/<code>media</code>, <code>call-signal</code>, <code>escrow-request</code>, order/dispute messages, <code>live-location</code>); new ordinary text/file DMs default to NIP-17 instead. Dating also uses kind-4 events carrying <strong>NIP-44</strong> <code>dating-envelope</code> JSON letters (like, match-profile, message, key-rotate, unmatch), routed to Dating and hidden from ordinary Messenger threads.</td>
                 </tr>
                 <tr>
                   <td><code>30090</code></td>
@@ -1895,6 +2139,111 @@ function onDocsClick(ev: MouseEvent): void {
                   <td>Active scoped moderator / governance root</td>
                   <td>Unified signed action JSON: Dating actions (assign, request-info, dismiss, warning, suspend with expiresAt, remove, restrict, reopen, appeal-claim/decision) plus platform 1-of-N <code>approve</code>/<code>reject</code>/<code>remove</code>/<code>restore</code>/<code>edit</code> content actions, store publishing <code>store-ban</code>/<code>store-unban</code>, governance <code>moderator-role-change</code>, and <code>quorum-approve</code> for escrow/dispute <code>ceil(N/2)</code> decisions. Original decisions are never edited; clients derive enforcement deterministically and audit includes eligible moderators/threshold for quorum.</td>
                 </tr>
+                <tr>
+                  <td><code>30100</code></td>
+                  <td><strong>Game lobby</strong></td>
+                  <td>Parameterized replaceable (addressable), <code>d = gameId</code>.</td>
+                  <td>Game creator</td>
+                  <td>Immutable core metadata <code>GameLobbyPayload</code> (<code>v:1, protocol:'nostr-pub-games/1', type:'game-lobby', gameId, gameType: chess|damas|sueca|moedinha, title, creator, ruleset, rulesetVersion, visibility, minPlayers, maxPlayers, spectatorPolicy, timeControl, rematchOf, swapSides, createdAt, expiresAt</code>) with markers <code>nostr-pub-games</code>, <code>nostr-pub-game-lobby</code>, <code>game-&lt;type&gt;</code>. Roster/lifecycle derive from signed actions; the creator never mutates them by replaceable updates. Private lobbies are hidden from discovery unless involved/invited.</td>
+                </tr>
+                <tr>
+                  <td><code>1080</code></td>
+                  <td><strong>Game action</strong></td>
+                  <td>Regular, stored (immutable).</td>
+                  <td>Acting identity</td>
+                  <td>Signed <code>GameActionContent</code>: <code>actionType, actionId, seq, prevEventId, prevStateHash, actor, payload, stateHash, boardHash, createdAt</code>; tags <code>g gameId</code>, <code>e lobbyEventId</code>, markers <code>nostr-pub-games</code>/<code>nostr-pub-game-action</code>. Actions: join/leave/ready/unready/cancel/resign, spectator-join, draw offer/accept/decline, Chess/Damas move, Sueca deal/play (Merkle proof), Coin commit/guess/reveal. Verified signatures/hashes/turn legality; deterministic lowest-event-ID conflict resolution; stale/orphan events rejected.</td>
+                </tr>
+                <tr>
+                  <td><code>1081</code></td>
+                  <td><strong>Game invitation rumor</strong></td>
+                  <td>Inner NIP-59 rumor inside kind-13 seal + kind-1059 gift wrap.</td>
+                  <td>Inviter / responder</td>
+                  <td>Encrypted <code>game-invite</code> (game metadata/inviter/recipient/optional message/expiry) and <code>game-invite-response</code> (<code>accepted|declined|revoked</code>); never clear on relays; private joins require the invitation id. Delivered via recipient DM relays with fallback.</td>
+                </tr>
+                <tr>
+                  <td><code>1082</code></td>
+                  <td><strong>Game private rumor</strong></td>
+                  <td>Inner NIP-59 rumor inside kind-13 seal + kind-1059 gift wrap.</td>
+                  <td>Sueca dealer</td>
+                  <td>Encrypted <code>sueca-hand</code> with deal/seat/handRoot and 10 <code>{id, salt}</code> cards delivered only to its owner. Public <code>deal</code> action carries Merkle roots only; played cards carry salt + Merkle proof. Never appears in public events, logs, notifications or spectator snapshots.</td>
+                </tr>
+                <tr>
+                  <td><code>0</code></td>
+                  <td><strong>Profile metadata</strong></td>
+                  <td>Replaceable (NIP-01/NIP-24).</td>
+                  <td>Identity owner</td>
+                  <td>Standard JSON fields (<code>name</code>, <code>display_name</code>, <code>about</code>, <code>picture</code>, <code>banner</code>, <code>website</code>, <code>nip05</code>, <code>lud16</code>/<code>lud06</code>); URL/field sanitization, newest-event ingestion and cache; NIP-05 only shown verified after domain JSON check.</td>
+                </tr>
+                <tr>
+                  <td><code>1</code></td>
+                  <td><strong>Social note / reply</strong></td>
+                  <td>Regular, stored.</td>
+                  <td>Any author</td>
+                  <td>Standard kind-1 text note; plaintext body compatible with other clients. Optional Nostr Pub tags (<code>title</code>, <code>media</code>, <code>music</code>, <code>room</code>, <code>donation</code>, <code>imeta</code>, NIP-10 marked <code>e</code>/<code>p</code>) are additive; Subscriptions (default feed) and opt-in Global feeds read kind-1 without requiring the app hashtag.</td>
+                </tr>
+                <tr>
+                  <td><code>6</code> / <code>16</code></td>
+                  <td><strong>Repost / generic repost</strong></td>
+                  <td>Regular, stored (NIP-18).</td>
+                  <td>Reposter</td>
+                  <td><code>e</code> target, optional <code>p</code> target author, <code>k</code> target kind; kind 6 for kind-1 notes, kind 16 for other kinds; unrepost publishes NIP-09; summaries dedupe per author.</td>
+                </tr>
+                <tr>
+                  <td><code>7</code></td>
+                  <td><strong>Reaction</strong></td>
+                  <td>Regular, stored (NIP-25).</td>
+                  <td>Any reactor</td>
+                  <td><code>e</code> target, <code>p</code> target author, <code>k</code> target kind; content <code>+</code>, <code>-</code> or emoji; latest reaction per author replaces earlier one in summaries; removal publishes NIP-09.</td>
+                </tr>
+                <tr>
+                  <td><code>13</code> / <code>14</code> / <code>15</code></td>
+                  <td><strong>NIP-59 seal / NIP-17 rumor / file message</strong></td>
+                  <td>Inner events (rumor unsigned; seal signed by sender).</td>
+                  <td>Sender</td>
+                  <td>Rumor kind 14 text or kind 15 file message (<code>p</code> recipients, optional reply <code>e</code>, <code>subject</code>, file <code>url</code>/<code>file-type</code>/<code>x</code>/<code>size</code>/<code>dim</code>/<code>blurhash</code>/encryption metadata); sealed with NIP-44 and wrapped.</td>
+                </tr>
+                <tr>
+                  <td><code>1059</code></td>
+                  <td><strong>NIP-17/NIP-59 gift wrap</strong></td>
+                  <td>Regular, stored.</td>
+                  <td>Ephemeral random wrap key</td>
+                  <td>Gift wrap addressed to each recipient and a sender copy (<code>p</code> tag, NIP-44 encrypted seal, NIP-59 randomized timestamp). Relays store ciphertext only; subscription via kind 1059 <code>#p</code>; sending routes through kind-10050 DM relays with configured-relay fallback; unwrap validates signature/rumor id/recipient and dedupes by rumor id.</td>
+                </tr>
+                <tr>
+                  <td><code>9734</code> / <code>9735</code></td>
+                  <td><strong>NIP-57 zap request / receipt</strong></td>
+                  <td>Request signed locally; receipt regular, stored.</td>
+                  <td>Zapper / LNURL provider</td>
+                  <td>Kind-9734 request (<code>p</code> recipient, <code>amount</code> msats, optional <code>e</code>/<code>a</code>/<code>relays</code>/<code>lnurl</code>, comment); kind-9735 receipt validated against embedded signed request, bolt11 amount, target/author tags and LNURL <code>nostrPubkey</code>; confirmed sats only from valid receipts.</td>
+                </tr>
+                <tr>
+                  <td><code>10000</code> / <code>10001</code> / <code>10003</code></td>
+                  <td><strong>NIP-51 mute / pinned / bookmark lists</strong></td>
+                  <td>Replaceable (one per author).</td>
+                  <td>Identity owner</td>
+                  <td>Mutes (<code>p</code>/<code>e</code>/<code>t</code>/<code>word</code>), pinned notes (own <code>e</code> ids), bookmarks (<code>e</code>/<code>a</code>); public plus optionally NIP-44 self-encrypted private entries stored as standard JSON tag arrays (legacy forms readable); unknown tags preserved.</td>
+                </tr>
+                <tr>
+                  <td><code>10002</code> / <code>10050</code></td>
+                  <td><strong>NIP-65 relay list / NIP-17 DM relays</strong></td>
+                  <td>Replaceable (one per author).</td>
+                  <td>Identity owner</td>
+                  <td>NIP-65 <code>r</code> tags with optional <code>read</code>/<code>write</code> markers (unknown tags preserved; followed authors' read relays discovered for Following); NIP-17 DM relay list uses <code>relay</code> tags (also accepts <code>r</code>).</td>
+                </tr>
+                <tr>
+                  <td><code>22242</code> / <code>27235</code></td>
+                  <td><strong>NIP-42 AUTH / NIP-98 HTTP auth</strong></td>
+                  <td>Sent on relay challenge / HTTP request.</td>
+                  <td>Identity owner</td>
+                  <td>NIP-42 kind 22242 with <code>relay</code> + <code>challenge</code> tags signed automatically on relay challenge; NIP-98 kind 27235 with <code>u</code>, <code>method</code> and optional <code>payload</code> SHA-256 sent as <code>Authorization: Nostr &lt;base64&gt;</code> for Blossom PUT uploads.</td>
+                </tr>
+                <tr>
+                  <td><code>30000</code> / <code>30023</code></td>
+                  <td><strong>NIP-51 custom list / NIP-23 article</strong></td>
+                  <td>Addressable (<code>d = identifier</code>).</td>
+                  <td>Identity owner / author</td>
+                  <td>Custom lists carry <code>name</code>/<code>description</code> + public/private entries and delete via NIP-09 address tag; articles carry <code>title</code>, <code>summary</code>, <code>image</code>, <code>published_at</code>, <code>t</code> hashtags and plaintext content, edit by newer addressable version, delete via NIP-09 address tag.</td>
+                </tr>
               </tbody>
             </table>
           </div>
@@ -1902,33 +2251,49 @@ function onDocsClick(ev: MouseEvent): void {
 
         <!-- ============================ FILTERS ============================ -->
         <section id="filters" class="doc-section">
-          <h2><Hash :size="20" /> Hashtag &amp; filters</h2>
+          <h2><Hash :size="20" /> Hashtags &amp; filters</h2>
           <p>
-            Every event carries <code class="inline-code">["t", hashtag]</code>. The hashtag defaults to
-            <code class="inline-code">nostr-pub</code>, is normalized to lowercase <code>[a-z0-9_-]</code> and can be
-            changed in Settings (or via <code class="inline-code">config.set({ hashtag })</code>) to isolate a private
-            signaling namespace. Additional single-letter tags narrow events inside the system:
+            <strong>Proprietary Nostr Pub events use one configurable hashtag.</strong> WebRTC offers/answers/signals,
+            audio metadata/control/presence, marketplace events and chunked kind-30077 media carry
+            <code class="inline-code">["t", hashtag]</code> (default <code class="inline-code">nostr-pub</code>,
+            normalized lowercase <code class="inline-code">[a-z0-9_-]</code>, changeable in Settings or
+            <code class="inline-code">config.set({ hashtag })</code>) plus protocol marker tags. This isolates
+            proprietary signaling namespaces on relays.
+          </p>
+          <p>
+            <strong>Standard social interoperability does not require the app hashtag.</strong> The default
+            <strong>Subscriptions</strong> feed reads kind-1 notes authored by your canonical NIP-02 kind-3 follow list
+            (batched author filters); the <strong>Global</strong> tab is an opt-in view that reads public kind-1 notes
+            without any <code class="inline-code">#t</code> filter. Kind-0 profiles, kind-3 follows, legacy kind-4 DMs,
+            NIP-17 kind-1059 gift wraps, NIP-25 reactions, NIP-18 reposts, NIP-51 lists (10000/10001/10003/30000),
+            NIP-65/10050 relay lists, NIP-23 articles and NIP-57 receipts are also read with standard NIP filters.
           </p>
           <div class="tag-cloud">
-            <span class="badge badge-violet">t · hashtag</span>
+            <span class="badge badge-violet">t · hashtag (proprietary events)</span>
             <span class="badge badge-cyan">webrtc-offer</span>
             <span class="badge badge-cyan">webrtc-answer</span>
             <span class="badge badge-cyan">webrtc-signal</span>
             <span class="badge badge-amber">webrtc-private / webrtc-public</span>
             <span class="badge">mode-duplex / mode-broadcast / mode-relay</span>
-            <span class="badge">d · offerId</span>
-            <span class="badge">p · recipient</span>
+            <span class="badge">d · event / list / article identifier</span>
+            <span class="badge">p · recipient / author / participant</span>
             <span class="badge">a · 30069:pubkey:offerId</span>
             <span class="badge">e · event id</span>
-            <span class="badge">k · deleted kind</span>
+            <span class="badge">k · target / deleted kind</span>
             <span class="badge">expiration · unix sec</span>
             <span class="badge badge-violet">store · storeId</span>
             <span class="badge badge-violet">nostr-store / nostr-store-image / nostr-store-order</span>
             <span class="badge badge-violet">nostr-store-public / nostr-store-private</span>
             <span class="badge badge-cyan">nostr-dm</span>
             <span class="badge badge-cyan">store-room</span>
+            <span class="badge badge-cyan">imeta · NIP-92 media</span>
+            <span class="badge badge-violet">r / relay · NIP-65 / NIP-17 relay lists</span>
+            <span class="badge">search · NIP-50 only when advertised</span>
+            <span class="badge">d / title / summary / published_at · NIP-23</span>
+            <span class="badge">e / k / p · NIP-10, NIP-18, NIP-25, NIP-56</span>
+            <span class="badge">amount / lnurl / bolt11 / description · NIP-57</span>
           </div>
-          <CodeBlock :code="filterSamples" language="js" title="Filters used by the app" />
+          <CodeBlock :code="filterSamples" language="js" title="Filters used by the app (proprietary vs standard NIP reads)" />
           <ul class="doc-list">
             <li>
               <strong>Why separate answer and signal subscriptions?</strong> The host subscribes to answers and signals
@@ -1941,9 +2306,21 @@ function onDocsClick(ev: MouseEvent): void {
               signal subscriptions before publishing any offer.
             </li>
             <li>
-              <strong>Deletions share the hashtag.</strong> Kind-5 events include <code class="inline-code">["t", hashtag]</code>,
-              so the offer feed's subscription <code class="inline-code">{ kinds: [5], "#t": [hashtag] }</code> receives
-              removals immediately without extra filters.
+              <strong>Proprietary deletions keep the hashtag; standard deletions do not need it.</strong> Legacy
+              WebRTC/marketplace kind-5 events include <code class="inline-code">["t", hashtag]</code> so the offer feed
+              sees removals through its <code class="inline-code">#t</code> filter. Social/FeedService also subscribes to
+              kind-5 without a hashtag filter and accepts deletions only when signed by the deleted event's author.
+            </li>
+            <li>
+              <strong>Feeds default to Subscriptions.</strong> On load the active feed is
+              <code class="inline-code">'following'</code> (NIP-02 kind-3 authors); global public kind-1 notes are fetched
+              only for the explicit Global tab / refresh and are never shown in the default Subscriptions view.
+            </li>
+            <li>
+              <strong>Bounded queries.</strong> Global uses <code class="inline-code">{ kinds: [1], limit: 40 }</code>
+              (configurable <code class="inline-code">?feedLimit=5..200</code>); Following batches up to 80 authors per
+              filter over at most 24 filters and discovers NIP-65 read relays for a bounded prefix of followed authors
+              when available, failing open to configured read relays.
             </li>
             <li>
               <strong>Addresses survive renewals.</strong> Answers reference the stable offer address
@@ -2527,68 +2904,168 @@ function onDocsClick(ev: MouseEvent): void {
 
         <!-- ============================ MESSENGER ============================ -->
         <section id="messenger-events" class="doc-section">
-          <h2><MessagesSquare :size="20" /> Your Mates &amp; direct messages · kind 3 / 4</h2>
+          <h2><MessagesSquare :size="20" /> Your Mates &amp; direct messages · kind 3 / 4 / 17</h2>
           <p>
-            The <strong>Messenger</strong> tab is a complete Nostr DM client on top of standard events:
-            <code class="inline-code">kind 3</code> (NIP-02 replaceable contact list) and
-            <code class="inline-code">kind 4</code> (NIP-04 encrypted direct messages). It shows contacts, conversations,
-            unread badges, encrypted threads and Private Pub invitation cards. Your mates are cached locally and synced to relays
-            as your kind-3 event.
+            The <strong>Messenger</strong> tab is a complete interoperable Nostr DM client.
+            <code class="inline-code">kind 3</code> (canonical NIP-02 replaceable contact/follow list, shared with the
+            Social Subscriptions feed) stores contacts; new ordinary text/file messages default to
+            <strong>NIP-17 private DMs</strong> (kind-14/15 rumors sealed with NIP-44 and NIP-59, gift-wrapped as
+            kind 1059 to each recipient and a sender copy); legacy <code class="inline-code">kind 4</code>
+            <strong>NIP-04</strong> and NIP-44 DMs remain readable and structured app control messages remain on NIP-04.
+            The UI shows contacts, conversations, unread badges, transport badges, encrypted threads, replies, copy,
+            load-older, file attachments, cached profile avatars and Private Pub invitation cards.
           </p>
-          <CodeBlock :code="contactSample" language="json" title="Contact list — kind 3" />
-          <CodeBlock :code="dmSample" language="json" title="Direct message — kind 4 (NIP-04)" />
+          <CodeBlock :code="contactSample" language="json" title="Contact / follow list — canonical NIP-02 kind 3" />
+          <CodeBlock :code="nip17Sample" language="json" title="New default — NIP-17 rumor + NIP-59 seal / kind-1059 gift wrap" />
+          <CodeBlock :code="dmSample" language="json" title="Legacy direct message — kind 4 (NIP-04 / NIP-44)" />
           <div class="callout">
             <Info :size="16" />
             <span>
-              <strong>Two encryption schemes coexist.</strong> Room offers/answers/signals and stores use the app's
-              PBKDF2 + AES-256-GCM password envelope (anyone with the password can decrypt). Direct messages use
-              <strong>NIP-04</strong> (ECDH shared secret between sender and recipient keys, AES-256-CBC with
-              <code class="inline-code">?iv=</code>), so only the two identities can read them. Do not confuse the two
-              envelopes when implementing a client.
+              <strong>Three encryption layers coexist.</strong> Room offers/answers/signals and stores use the app's
+              PBKDF2 + AES-256-GCM password envelope (anyone with the password can decrypt). New ordinary DMs use
+              <strong>NIP-17</strong>: NIP-44 v2 authenticated encryption inside NIP-59 seals and ephemeral-key kind-1059
+              gift wraps addressed to the recipient and sender copy. Legacy direct messages use <strong>NIP-04</strong>
+              (ECDH shared secret, AES-256-CBC with <code class="inline-code">?iv=</code>) or NIP-44 inside kind 4
+              (including Dating envelopes and structured app control messages). Do not confuse the envelopes when
+              implementing a client.
             </span>
           </div>
           <ul class="doc-list">
             <li>
-              <strong>Subscriptions.</strong> Incoming: <code class="inline-code">{ kinds: [4], "#p": [me], "#t": [hashtag] }</code>;
-              outgoing: <code class="inline-code">{ kinds: [4], authors: [me], "#t": [hashtag] }</code>; contacts:
-              <code class="inline-code">{ kinds: [3], authors: [me], "#t": [hashtag] }</code>. Events are decrypted with
-              the peer's pubkey (event author for incoming, <code class="inline-code">p</code> recipient for outgoing).
+              <strong>Subscriptions.</strong> NIP-17: <code class="inline-code">{ kinds: [1059], "#p": [me], limit: 250 }</code>
+              on configured read relays plus your own kind-10050 DM relays; legacy incoming:
+              <code class="inline-code">{ kinds: [4], "#p": [me], limit: 200 }</code>; own legacy copies:
+              <code class="inline-code">{ kinds: [4], authors: [me], limit: 200 }</code>; contacts:
+              <code class="inline-code">{ kinds: [3], authors: [me] }</code> (no <code class="inline-code">#t</code>
+              filter required). Legacy kind-4 plaintext is decrypted with NIP-04 when it contains
+              <code class="inline-code">?iv=</code>, otherwise NIP-44 is attempted. NIP-17 unwrapping validates wrap
+              signature, NIP-44 decrypt, rumor kind/id/p-tags and local recipient/sender, and deduplicates by rumor id.
             </li>
             <li>
-              <strong>Message model.</strong> A message is indexed by its event id, with optimistic status
-              <code class="inline-code">sending → sent</code> (or <code class="inline-code">failed</code> when no relay
-              accepts it). On relay acceptance the same event id updates to <code class="inline-code">sent</code>.
-              Unread state and last-read timestamps are stored locally in
-              <code class="inline-code">nw.v1.messenger.read.&lt;pubkey&gt;</code>; opening a thread marks its messages
-              read.
+              <strong>Game wraps on the same kind-1059 channel.</strong> The game platform reuses NIP-44/NIP-59 gift
+              wraps for encrypted kind-1081 game invitations/responses and kind-1082 Sueca hands; unwrapping validates
+              the wrap signature, NIP-44 decryption, rumor kind/schema and recipient identity, and game services ignore
+              ordinary kind-14/15 DM rumors while Messenger ignores game rumor kinds.
             </li>
             <li>
-              <strong>Structured payloads inside DMs.</strong> Plain text is sent as-is; room invitations are JSON
+              <strong>Sending &amp; relay routing.</strong> <code class="inline-code">messenger.sendMessage(peer, text)</code>
+              defaults to NIP-17; pass <code class="inline-code">{ transport: 'nip4' }</code> for an explicit legacy
+              NIP-04 kind-4 send. NIP-17 consults the recipient's kind-10050 DM relay list first and falls back to the
+              configured write relays; a sender copy wrap is published to the sender identity and shown in the local
+              thread. NIP-17/NIP-44 require the local identity secret key (NIP-07-only mode cannot encrypt/decrypt DMs).
+              Optional reply/subject metadata and kind-15 file messages
+              (<code class="inline-code">url</code>/<code class="inline-code">file-type</code>/<code class="inline-code">x</code>/<code class="inline-code">size</code>/<code class="inline-code">dim</code>/<code class="inline-code">blurhash</code>/<code class="inline-code">alt</code>)
+              use <code class="inline-code">sendFileMessage()</code> (uploads need a configured Blossom server).
+            </li>
+            <li>
+              <strong>Message model.</strong> NIP-17 messages are indexed by rumor id, legacy messages by event id, with
+              optimistic status <code class="inline-code">sending → sent</code> (or <code class="inline-code">failed</code>
+              when no relay accepts it) and <code class="inline-code">transport: 'nip17' | 'nip4'</code>. Unread state and
+              last-read timestamps are stored locally in
+              <code class="inline-code">nw.v1.messenger.read.&lt;pubkey&gt;</code>; opening a thread marks messages read.
+              <code class="inline-code">loadOlder(peer)</code> fetches older legacy kind-4 and kind-1059 events.
+            </li>
+            <li>
+              <strong>Structured payloads inside legacy DMs.</strong> Plain text is sent as-is; room invitations are JSON
               objects (<code class="inline-code">{ v:1, type:"room-invite", …, purpose?: "call", media?: "audio" | "video" }</code>)
               serialized inside the NIP-04 plaintext. Call control signals
               (<code class="inline-code">{ v:1, type:"call-signal", callId, roomId, status:"declined" | "busy" | "cancelled" | "ended" }</code>)
-              are encrypted DMs too but are tracked separately and never rendered as chat bubbles. Self-escrow requests
-              (<code class="inline-code">{ v:1, type:"escrow-request", … }</code>) are also encrypted DMs tracked
-              separately from the thread. Live location updates
+              are encrypted DMs too but tracked separately and never rendered as chat bubbles. Self-escrow requests
+              (<code class="inline-code">{ v:1, type:"escrow-request", … }</code>), order snapshots/updates and dispute
+              messages are also tracked separately. Live location updates
               (<code class="inline-code">{ v:1, type:"live-location", sessionId, lat, lng, accuracy?, label?, active, updatedAt }</code>)
               render as map cards; all updates for one author + session replace the same card in place. Any JSON
-              starting with <code class="inline-code">{</code> that is not a valid room invite, call signal, escrow
-              request or live-location update is shown as ordinary text.
+              starting with <code class="inline-code">{</code> that is not a recognized structured type is shown as
+              ordinary text.
             </li>
             <li>
-              <strong>Contact sync.</strong> <code class="inline-code">p</code> tags carry the contact hex pubkey; the
-              optional 4th tag element is the petname. On load the newest relay kind-3 event wins when it is at least as
-              new as the local record (<code class="inline-code">nw.v1.contacts.&lt;pubkey&gt;</code>); adding/removing
-              contacts publishes a new kind-3 event with a strictly increasing <code class="inline-code">created_at</code>.
-              If no relay accepts the contact list it is still kept locally.
+              <strong>Contact sync &amp; canonical follows.</strong> <code class="inline-code">p</code> tags carry the
+              contact hex pubkey; the optional 4th tag element is the petname. Unknown tags and relay-map
+              <code class="inline-code">content</code> are preserved on update. The newest valid relay kind-3 event wins;
+              legacy local contacts in <code class="inline-code">nw.v1.contacts.&lt;pubkey&gt;</code> migrate into the
+              canonical graph when needed. Adding/removing contacts or follows publishes a new kind-3 event with a
+              strictly increasing <code class="inline-code">created_at</code> (still including a legacy app <code class="inline-code">t</code>
+              tag for older Nostr Pub clients; readers do not require it).
             </li>
             <li>
-              <strong>Privacy caveat.</strong> NIP-04 encrypts message content but leaves sender pubkey, recipient
-              <code class="inline-code">p</code> tag, timestamps, hashtag and ciphertext length public to relays; it has
-              no forward secrecy and no deniability. Treat metadata as observable. Invitation passwords travel inside
-              this encrypted DM, not on relays in plaintext.
+              <strong>Privacy caveat.</strong> NIP-17 hides message content from relays and prevents sender/recipient
+              correlation through the gift-wrap ephemeral key and randomized timestamp, but relays still observe
+              wrap volume/timing and recipient <code class="inline-code">p</code> tags; the sender copy is a real wrap to
+              the sender identity. Legacy NIP-04 encrypts content but leaves sender pubkey, recipient
+              <code class="inline-code">p</code> tag, timestamps, hashtag and ciphertext length public, with no forward
+              secrecy/deniability. Invitation passwords always travel inside the encrypted DM, never in plaintext on
+              relays.
             </li>
           </ul>
+        </section>
+
+        <!-- ============================ INTEROPERABLE SOCIAL / NOSTR ============================ -->
+        <section id="social-nostr" class="doc-section">
+          <h2><Globe :size="20" /> Interoperable social client — feeds, NIPs, NIP-17, relays, search &amp; zaps</h2>
+          <p>
+            The <strong>Social</strong> tab is a standard Nostr client over the existing identity and relay layer.
+            <strong>Subscriptions</strong> is the default feed: kind-1 notes from the canonical NIP-02 kind-3 follow
+            list (also the Messenger contact list), batched into author filters of 80 (at most 24 filters), with
+            NIP-65-discovered read relays merged for a bounded prefix when available. <strong>Global</strong> public
+            kind-1 notes are <strong>not shown by default</strong>; the Global tab is an explicit opt-in that reads
+            public notes with no hashtag required. Both feeds use bounded queries, signature verification, dedupe,
+            local cache (<code class="inline-code">nw.v1.social.feed.cache.v1</code>), live updates, independent
+            <code class="inline-code">until</code>/<code class="inline-code">limit</code> pagination and NIP-09/NIP-51/
+            platform-moderation filtering.
+          </p>
+          <CodeBlock :code="quickSocial" language="js" title="Social client — feeds, search, follows, lists, articles, zaps, relays &amp; signer" />
+          <h3>Implemented NIP matrix and honest limits</h3>
+          <div class="table-wrap">
+            <table class="api-table">
+              <thead>
+                <tr><th>NIP</th><th>Implemented behavior</th><th>Limits / notes</th></tr>
+              </thead>
+              <tbody>
+                <tr><td>NIP-01</td><td>Events, signatures, filters, replaceable/addressable semantics, pagination.</td><td>Relay coverage varies.</td></tr>
+                <tr><td>NIP-02</td><td>Canonical kind-3 follows/contacts with petname (4th <code>p</code> element); followers indexed from others' kind-3 events; unknown tags/<code>content</code> preserved.</td><td>Reads require no hashtag; published kind-3 keeps legacy <code>t</code> tag.</td></tr>
+                <tr><td>NIP-04</td><td>Legacy kind-4 DMs (<code>AES-256-CBC</code> + <code>?iv=</code>) decrypted and shown; explicit <code>{ transport: 'nip4' }</code> sending; structured app control messages.</td><td>No forward secrecy/deniability; relays see metadata.</td></tr>
+                <tr><td>NIP-05</td><td><code>name@domain</code> lookup against <code>https://domain/.well-known/nostr.json</code>; exact pubkey match; cached 24h verified / 10min failure.</td><td>Depends on domain CORS/availability; failures shown unverified.</td></tr>
+                <tr><td>NIP-07</td><td>Explicit connect/disconnect; async public-event signing; signature + pubkey consistency checks; local identity preserved; NIP-42 AUTH signing.</td><td>Public-event signing only: no NIP-44/NIP-04 encryption/decryption, no NIP-17, no NIP-49 export; legacy sync paths and Dating/marketplace still need local key. NIP-46/NIP-55 not implemented.</td></tr>
+                <tr><td>NIP-09</td><td>Kind-5 deletion for own notes/reactions/reposts/lists/articles; author-checked filtering; deletion ownership enforced.</td><td>Best effort — relays may retain events.</td></tr>
+                <tr><td>NIP-10</td><td>Marked root/reply <code>e</code> tags + <code>p</code> tags; parser also understands legacy positional replies; thread modal queries <code>#e</code>.</td><td>Legacy unmarked replies interpreted best-effort.</td></tr>
+                <tr><td>NIP-11</td><td>Relay info fetch (name/description/<code>supported_nips</code>/limitations); stored per relay; used for NIP-50 detection and Settings status.</td><td>Relay must expose CORS/NIP-11; dev relay does not.</td></tr>
+                <tr><td>NIP-17 / NIP-44 / NIP-59</td><td>New ordinary text/file DMs: kind-14/15 rumor → NIP-44 kind-13 seal → kind-1059 gift wrap to recipient + sender copy; kind-10050 relay routing with write-relay fallback; rumor-id dedupe; legacy kind-4 NIP-04/NIP-44 reads.</td><td>Requires local key; relays observe wrap volume/timing and recipient <code>p</code> tags; sender copy is a real wrap to sender. No multi-device remote signing.</td></tr>
+                <tr><td>NIP-18</td><td>Kind-6 repost for kind-1 notes, kind-16 generic repost, unrepost via NIP-09, per-author dedupe.</td><td>Summaries client-derived.</td></tr>
+                <tr><td>NIP-19 / NIP-21</td><td><code>npub</code>, <code>nprofile</code>, <code>note</code>, <code>nevent</code>, <code>naddr</code> parsing/encoding and <code>nostr:</code> share URIs; entity search.</td><td>Secret keys (<code>nsec</code>/<code>ncryptsec</code>) are rejected and never displayed/searched.</td></tr>
+                <tr><td>NIP-23</td><td>Kind-30023 articles (<code>d</code>, <code>title</code>, <code>summary</code>, <code>image</code>, <code>published_at</code>, <code>t</code> tags); publish/edit/resolve/list/delete; <code>ArticleModal</code>.</td><td>Address deletion is best effort; edits require own identity.</td></tr>
+                <tr><td>NIP-25</td><td>Kind-7 reactions (<code>+</code>/<code>-</code>/emoji, <code>e</code>/<code>p</code>/<code>k</code>); latest per author replaces earlier; removal publishes NIP-09.</td><td>Totals are client-side.</td></tr>
+                <tr><td>NIP-42 / NIP-98</td><td>Kind-22242 AUTH signed automatically on relay challenge (<code>relay</code>/<code>challenge</code>); kind-27235 HTTP auth (<code>u</code>/<code>method</code>/<code>payload</code>) for Blossom PUT uploads.</td><td>Relay must challenge; local key or NIP-07 required.</td></tr>
+                <tr><td>NIP-49</td><td>Explicit-password <code>ncryptsec1…</code> export/import; preserves local identity; no automatic export/logging.</td><td>Local identity signer only; password strength is user responsibility.</td></tr>
+                <tr><td>NIP-50</td><td>Search filter sent only to relays advertising NIP-50 via NIP-11; local cached posts/articles/profiles plus hashtag relay fallback always used.</td><td>No global full-text search when no relay advertises NIP-50.</td></tr>
+                <tr><td>NIP-51</td><td>Kind-10000 mutes, kind-10001 pins (own notes), kind-10003 bookmarks, kind-30000 custom lists; public and private entries; private entries are standard JSON tag arrays encrypted with NIP-44 (legacy forms readable); unknown tags preserved.</td><td>Private entries need local key; enforcement client-side.</td></tr>
+                <tr><td>NIP-56</td><td>Standard kind-1984 social reports from posts/profiles (<code>p</code>/<code>e</code>/<code>report</code>) distinct from legacy marketplace moderation rules.</td><td>Public immutable events; client-side hiding only.</td></tr>
+                <tr><td>NIP-57</td><td>Kind-0 <code>lud16</code>/<code>lud06</code> → LNURL-pay; signed kind-9734 request; BOLT11 invoice; WebLN/external wallet; kind-9735 receipt validation (signature, embedded request, bolt11 amount, tags, LNURL <code>nostrPubkey</code>).</td><td>Invoice ≠ payment; confirmed sats only after valid receipt; LNURL provider sees client query/IP.</td></tr>
+                <tr><td>NIP-65 / NIP-17 DM lists</td><td>Kind-10002 <code>r</code> read/write markers (unknown tags preserved) + relay discovery for Following; kind-10050 <code>relay</code> tags for NIP-17 inbox routing.</td><td>Advisory; disabled local relays stay excluded; dev relay does not serve NIP-11.</td></tr>
+                <tr><td>NIP-92</td><td><code>imeta</code> parsing/publishing (<code>url</code>, <code>m</code>, <code>dim</code>, <code>alt</code>, <code>x</code>, <code>blurhash</code>) and safe content media URLs; http(s)-only validation.</td><td>Scripts/SVG/data URLs rejected; remote media loads reveal IP to host.</td></tr>
+                <tr><td>NIP-B7 / NIP-98</td><td>User-configured HTTPS Blossom servers (HTTP localhost only); <code>PUT /upload</code> with NIP-98 auth + <code>X-SHA-256</code>; SHA-256/URL safety checks; fallback to chunked kind-30077 media.</td><td>No hardcoded server; no encrypted Blossom uploads/BUD extras.</td></tr>
+              </tbody>
+            </table>
+          </div>
+          <h3>Profiles, search, notifications &amp; media</h3>
+          <ul class="doc-list">
+            <li><strong>Profiles:</strong> kind-0 metadata is sanitized (bounded fields, http(s) URLs only, lowercase <code>lud16</code>), newest valid event wins, avatars/names fall back to shortened npub; NIP-05 badge only after exact domain verification.</li>
+            <li><strong>Search:</strong> local cached posts/articles/profiles, NIP-19/NIP-21 entity resolution, NIP-05 resolution, hashtag queries and NIP-50 relay search when advertised, with visible fallback warnings. Secret inputs are rejected.</li>
+            <li><strong>Notifications:</strong> replies, mentions, reactions, reposts, new followers (baseline on EOSE), validated zap receipts and incoming NIP-17/legacy DMs are deduplicated/persisted per identity, filtered by mutes/deletions and merged into the bell modal alongside existing speaking/donation/order/Dating/moderation alerts.</li>
+            <li><strong>Media:</strong> posts support standard NIP-92 <code>imeta</code>, safe content URLs, existing chunked kind-30077 media and optional Blossom uploads; image sizes are limited and MIME/type validated; unsafe URL schemes are dropped.</li>
+            <li><strong>Key safety:</strong> secret keys are never automatically logged/exported/search-indexed; <code>exportNsec</code>/<code>exportNcryptsec</code> run only on explicit calls; the local nsec stays in <code>localStorage</code> (browser profile = trust boundary).</li>
+          </ul>
+          <div class="callout callout-warn">
+            <TriangleExclamationPoint :size="16" />
+            <span>
+              <strong>Interoperability boundaries:</strong> NIP-07 signs public events only; NIP-17/NIP-44, NIP-49 export,
+              marketplace, Dating and anonymous-governance cryptography still need the local identity key. NIP-46/NIP-55
+              are not implemented. NIP-11/NIP-42/NIP-50 depend on relay support; the bundled dev relay implements none of
+              them, so search falls back to local/hashtag results. A zap invoice is not a confirmed payment until a valid
+              kind-9735 receipt matching the LNURL <code>nostrPubkey</code> is verified. NIP-17 hides content and
+              sender/recipient correlation in wraps but relays still observe volume/timing and recipient tags; legacy
+              NIP-04 lacks forward secrecy/deniability.
+            </span>
+          </div>
         </section>
 
         <!-- ============================ LIVE LOCATION ============================ -->
@@ -3186,9 +3663,124 @@ function onDocsClick(ev: MouseEvent): void {
               metadata (authors, timestamps, DM pairs, event sizes, public moderation actions) remains visible.
               Decentralized enforcement depends on honest clients; a modified client can ignore suspensions/removals.
               The ZK proof is self-attested unless a trusted issuer is configured, issuer credentials inherit issuer
-              trust, and there is no server-side timer or remote wipe for already-downloaded data. Current auth uses
-              the local nsec key (NIP-07/46/55 not implemented), and this custom protocol has not had an independent
-              security audit.
+              trust, and there is no server-side timer or remote wipe for already-downloaded data. Dating encryption and
+              sync signing paths still require the local nsec key; the optional NIP-07 signer covers standard public
+              social/relay events only, and NIP-46/NIP-55 signers are not implemented. This custom protocol has not had
+              an independent security audit.
+            </span>
+          </div>
+        </section>
+
+        <!-- ============================ GAMES ============================ -->
+        <section id="games" class="doc-section">
+          <h2><Gamepad2 :size="20" /> Games — Chess, Portuguese Damas, Sueca &amp; Moedinha</h2>
+          <p>
+            The <strong>Games</strong> tab (<code class="inline-code">#/games</code>) is a complete relay-only games
+            platform implementing protocol <strong>nostr-pub-games/1</strong> (version 1): no game server, central
+            database, WebSocket backend or direct peer-to-peer game-state channel. The creator publishes an immutable
+            addressable kind-<code class="inline-code">30100</code> lobby; every subsequent state transition is an
+            immutable signed kind-<code class="inline-code">1080</code> action. Private invitations (kind
+            <code class="inline-code">1081</code> rumor) and hidden Sueca hands (kind <code class="inline-code">1082</code>
+            rumor) travel only inside NIP-44/NIP-59 kind-<code class="inline-code">1059</code> gift wraps. Full
+            specification, rules, trust model and API examples:
+            <a class="text-link" href="https://github.com/hdlopesrocha/nostr-pub/blob/main/docs/GAMES.md" target="_blank" rel="noopener">docs/GAMES.md</a>.
+          </p>
+          <div class="principles">
+            <div class="principle">
+              <strong>Immutable lobby + deterministic action chain.</strong>
+              Kind 30100 carries core metadata (game type, title, creator, ruleset/version, visibility, min/max players,
+              spectator policy, optional Chess time control, rematch link, expiry). Kind 1080 actions carry
+              <code class="inline-code">actionType, actionId, seq, prevEventId, prevStateHash, actor, payload, stateHash,
+              boardHash, createdAt</code>, tagged <code class="inline-code">g &lt;gameId&gt;</code> and
+              <code class="inline-code">e &lt;lobbyEventId&gt;</code>. Every client verifies signature/schema, chain
+              predecessor, actor/turn/legality and recomputed hashes, then replays in sequence order. Valid actions
+              competing for the same sequence resolve deterministically by <strong>lowest event ID</strong>; stale,
+              orphaned, duplicate, illegal or hash-mismatched actions are rejected and counted.
+            </div>
+            <div class="principle">
+              <strong>Four complete games with selected rulesets.</strong>
+              <strong>Chess</strong> uses chess.js (standard FIDE-style rules, castling, en passant, promotion,
+              checkmate/stalemate, threefold, fifty-move, insufficient material, agreement/resignation; optional clocks
+              are display-only with no trustless timeout claim). <strong>Portuguese Damas (FPD)</strong>: 8×8 dark
+              squares, 12 men each, white first, forward-only men moves/captures, mandatory maximum capture (lei da
+              quantidade), kings preferred on ties (lei da qualidade), promotion ends the turn, flying kings with
+              non-adjacent capture rule, threefold/20-move/Forçada draws. <strong>Sueca</strong>: 4 players in two
+              partnership teams, 40-card French-suit deck, anticlockwise deal, dealer's last card is trump, A&gt;7&gt;K&gt;J&gt;Q&gt;6..2,
+              follow led suit if able, 120 points, partida to 4 games with 61–90=1, 91–119=2, all 10 tricks=4
+              (bandeira), 120 without 10 tricks=2, 60–60 tie +1 carry. <strong>Coin Game (Moedinha, v2)</strong>:
+              2–6 players; first round 1–3 coins, every subsequent round/final game 0–3; coin choices self-wrap, guesses
+              travel encrypted only to active participants (unique totals, unavailable markers), public actions carry
+              only salted commitments; after all submit both commitments active players exchange encrypted disclosures
+              and one atomic reveal publishes all hands/guesses/nonces after verification. Exact guessers immediately
+              secure the next ranking place (1st, 2nd, …) and leave active play as qualified spectators; no-correct repeats
+              the round. Last two active players enter a separate first-to-3-wins final duel; unresolved games replay
+              without changing score, a 2–2 score continues, the series winner finishes penultimate and loser last.
+            </div>
+            <div class="principle">
+              <strong>Private data never enters public events.</strong>
+              Private invitations (<code class="inline-code">game-invite</code>/<code class="inline-code">game-invite-response</code>)
+              and Sueca hands (<code class="inline-code">sueca-hand</code>) are unsigned kind-1081/1082 rumors sealed with
+              NIP-44 inside NIP-59 kind-13 seals and kind-1059 wraps to each recipient (DM relays/fallback). Private game
+              joins require the invitation ID in the join action. Sueca deal actions publish only Merkle hand roots;
+              each player's 10-card hand + salts is encrypted only to its owner; played cards publish a salt and Merkle
+              proof of hand membership. Moedinha coin choices are self-wrapped (<code class="inline-code">moedinha-coin-secret</code>),
+              guesses use <code class="inline-code">moedinha-guess</code> wraps only to active participants, and active
+              participants exchange <code class="inline-code">moedinha-disclosure</code> wraps during revealing; only
+              the single atomic <code class="inline-code">coin-reveal</code> exposes all active hands/guesses/nonces
+              together after verification. Local secret/hand/disclosure records live encrypted at rest in
+              <code class="inline-code">nw.v1.games.private.&lt;pubkey&gt;</code> (NIP-44 self-encryption); relays store
+              the recipient/self wraps for recovery.
+            </div>
+            <div class="principle">
+              <strong>Spectators, reconnect recovery and integration.</strong>
+              The UI provides Discover, Global Games, Following Games (canonical NIP-02 kind-3 follow graph), My Games,
+              Invitations, Active Games, Spectating and Game History plus create/join/watch/unwatch/share/invite/accept/
+              decline/revoke/ready/resign/draw/rematch flows. Spectators receive public state/history only and their
+              actions are rejected by the reducer/service. Clients resubscribe/refetch on reconnect, reload, relay or
+              identity change, merge duplicates, keep orphans pending and converge to the same final state hash. Local
+              cache <code class="inline-code">nw.v1.games.cache.v1</code> never overrides signed relay history.
+              Notifications use existing local notifications (<code class="inline-code">kind: 'game'</code>).
+            </div>
+            <div class="principle">
+              <strong>Honest trust and fairness boundaries.</strong>
+              No server timeout exists: missing Chess/Damas turns, Sueca plays or Coin commits/guesses/reveals pause the
+              game until that identity reconnects or signs resignation. Sueca's dealer is trusted for shuffle fairness
+              and full deck composition; Merkle roots prove hand membership, not randomness, and follow-suit is enforced
+              by honest clients because opponents cannot see hidden hands — this is not trustless mental poker.
+              Relays observe public lobby/action metadata and gift-wrap recipient/timing metadata even when content is
+              encrypted. Moedinha active participants can decrypt guess wraps by design to enforce uniqueness (public
+              relays and spectators cannot), coins stay hidden from other players until reveal disclosures, and missing
+              players pause phases without a server timeout. Coin Game uses no betting/real money. NIP-07 public-only
+              signing cannot encrypt/decrypt private game invitations/hands/coin/guess wraps (local identity key
+              required). Not independently security-audited.
+            </div>
+          </div>
+          <h3>Game events, actions and filters</h3>
+          <div class="table-wrap">
+            <table class="api-table">
+              <thead>
+                <tr><th>Event / item</th><th>Format / rule</th></tr>
+              </thead>
+              <tbody>
+                <tr><td><code>kind 30100</code> GameLobby</td><td>Addressable <code>d = gameId</code>; tags <code>t nostr-pub-games</code>, <code>t nostr-pub-game-lobby</code>, <code>t game-&lt;type&gt;</code>, <code>p creator</code>, <code>client</code>; content JSON <code>{ v:1, protocol:'nostr-pub-games/1', version:1, type:'game-lobby', gameId, gameType, title, creator, ruleset, rulesetVersion, visibility, minPlayers, maxPlayers, spectatorPolicy, timeControl, rematchOf, swapSides, createdAt, expiresAt }</code>. Immutable metadata only; roster/lifecycle are derived from actions.</td></tr>
+                <tr><td><code>kind 1080</code> GameAction</td><td>Regular immutable event; tags <code>g gameId</code>, <code>e lobbyEventId</code>, <code>t nostr-pub-games</code>, <code>t nostr-pub-game-action</code>, <code>t game-&lt;type&gt;</code>, <code>p actor</code>; content <code>{ v:1, protocol:'nostr-pub-games/1', version:1, type:'game-action', gameId, gameType, actionType, actionId, seq, prevEventId, prevStateHash, actor, payload, stateHash, boardHash, createdAt }</code>. Actions: <code>player-join/leave/ready/unready</code>, <code>game-cancel</code>, <code>spectator-join</code>, <code>draw-offer/accept/decline</code>, <code>player-resign</code>, <code>move</code>, <code>deal</code>, <code>play</code>, <code>coin-commit/guess/reveal</code>.</td></tr>
+                <tr><td><code>kind 1081</code> invitation rumor</td><td>Unsigned inner rumor inside signed kind-13 seal and kind-1059 gift wrap. <code>game-invite</code> carries game/lobby IDs, type, title, ruleset/version, visibility, inviter, recipient, player bounds, optional message and expiry (default 7 days); <code>game-invite-response</code> carries <code>accepted | declined | revoked</code>. Never published in clear.</td></tr>
+                <tr><td><code>kind 1082</code> private game rumor</td><td>Unsigned inner rumor inside kind-13/1059. <code>sueca-hand</code> carries gameId, dealId, dealNumber, seat, pubkey, handRoot, 10 card <code>{ id, salt }</code> entries, dealer and timestamp — addressed only to seat owner. Moedinha: <code>moedinha-coin-secret</code> (self-wrap coin count+nonce, never sent to others during selection), <code>moedinha-guess</code> (guess+nonce to active participants only), <code>moedinha-disclosure</code> (coin/guess factors to active participants during revealing). Public <code>deal</code> exposes hand roots only; public <code>play</code> exposes cardId/salt/Merkle proof; public Moedinha actions expose only salted commitments until one atomic reveal.</td></tr>
+                <tr><td>Filters</td><td><code>{ kinds:[30100], "#t":["nostr-pub"] }</code> public lobbies; <code>{ kinds:[1080], "#g":[gameId] }</code> one game's full chain; <code>{ kinds:[1080], "#t":["nostr-pub","nostr-pub-game-action"], limit:250 }</code> recent action feed; <code>{ kinds:[1059], "#p":[me], limit:250 }</code> encrypted NIP-17 DMs and game invitation/hand/Moedinha wraps (rumor kind 1081/1082 selected after unwrapping).</td></tr>
+                <tr><td>Moedinha commitments</td><td>Coin: <code>SHA-256("nostr-pub-games/1|moedinha-commit|" + gameId + "|" + roundId + "|" + pubkey + "|" + coins + "|" + nonce)</code> (round 1 1–3 coins; later 0–3). Guess: <code>SHA-256("nostr-pub-games/1|moedinha-guess|" + gameId + "|" + roundId + "|" + pubkey + "|" + guess + "|" + nonce)</code> (unique integer in possible range). Atomic <code>coin-reveal</code> payload carries all active <code>{coins, coinNonce, guess, guessNonce}</code> after all commitments, verified before ranking/final resolution.</td></tr>
+                <tr><td>Result / history</td><td><code>summary.result</code> carries <code>{ outcome: win|draw|cancelled, winnerPubkeys, winnerTeam?, reason, detail? }</code>; <code>getGameHistory()</code> returns accepted actions (event/action IDs, seq, actor, payload, hashes) plus rejected reasons and conflict count. Rematch creates a new gameId/history and reverses Chess/Damas sides for the new creator.</td></tr>
+              </tbody>
+            </table>
+          </div>
+          <div class="callout callout-warn">
+            <TriangleExclamationPoint :size="16" />
+            <span>
+              <strong>Games privacy and fairness limits.</strong> Relay operators still observe public lobby metadata
+              (creator, game type/title, visibility, timing), public moves/card plays/results and kind-1059 wrap
+              recipients/timing/sizes. Sueca dealer shuffle fairness/deck composition is trusted; follow-suit relies on
+              honest clients. Chess clocks cannot be enforced trustlessly from relays. Missing players pause Sueca/Coin
+              rounds (and turns generally) until reconnect or signed resignation. Local browser storage is a trust
+              boundary even though private hands/coin secrets are NIP-44-encrypted at rest.
             </span>
           </div>
         </section>
@@ -3332,6 +3924,30 @@ function onDocsClick(ev: MouseEvent): void {
             <li>
               <strong>Requirements:</strong> WebCrypto is only available in secure contexts (HTTPS or
               <code class="inline-code">http://localhost</code>).
+            </li>
+            <li>
+              <strong>NIP-17 private direct messages (new DM default):</strong> a kind-14 text or kind-15 file rumor
+              (unsigned, with <code class="inline-code">p</code> recipients and optional reply/subject/file metadata) is
+              sealed with <strong>NIP-44 v2</strong> authenticated ChaCha20+HMAC encryption inside a signed kind-13
+              seal, then wrapped as a <strong>kind-1059</strong> NIP-59 gift wrap using a fresh ephemeral key and
+              randomized timestamp per wrap. One wrap is addressed to each recipient and a sender copy to the sender
+              identity. Unwrapping verifies the wrap signature, decrypts NIP-44, checks rumor kind/id/recipient/p-tags
+              and deduplicates by rumor id. Kind-10050 DM relay lists route wraps, falling back to configured write
+              relays. Legacy NIP-04 kind-4 and NIP-44 kind-4 DMs remain readable; structured app control messages stay
+              on NIP-04. NIP-17/NIP-44 require the local identity key (not NIP-07-only).
+            </li>
+            <li>
+              <strong>NIP-51 private list entries:</strong> private mutes/bookmarks/pins/custom-list entries are
+              serialized as standard JSON tag arrays and encrypted to self with <strong>NIP-44 v2</strong>. Legacy
+              NIP-04/array/object private forms remain readable; public list tags and unknown tags are preserved.
+            </li>
+            <li>
+              <strong>Game privacy encryption:</strong> private invitations/responses (kind 1081) and Sueca hands
+              (kind 1082) are custom rumors sealed with <strong>NIP-44 v2</strong> inside NIP-59 kind-13 seals and
+              kind-1059 gift wraps, one wrap per recipient, using the existing DM relay routing. Local private game
+              records/hands/coin secrets are encrypted to self with NIP-44 in
+              <code class="inline-code">nw.v1.games.private.&lt;pubkey&gt;</code>; public kind-1080 actions carry only
+              Merkle roots/proofs or coin commitments until signed reveal.
             </li>
             <li>
               <strong>Dating encryption:</strong> private state uses self-addressed <strong>NIP-44</strong>
@@ -3672,9 +4288,22 @@ function onDocsClick(ev: MouseEvent): void {
                 <tr><td>NIP-12 / NIP-24</td><td>Generic hashtag queries on the <code>t</code> tag; <code>subject</code> tag for the public room title.</td></tr>
                 <tr><td>NIP-16</td><td>Ephemeral events in the 20000–29999 range for renegotiation signals.</td></tr>
                 <tr><td>NIP-40</td><td><code>expiration</code> tag on offers and answers as the cleanup backstop.</td></tr>
-                <tr><td>NIP-02</td><td>Kind-3 replaceable contact list with <code>p</code> tags (optional petname in the 4th element) for Messenger contacts.</td></tr>
-                <tr><td>NIP-04</td><td>Kind-4 encrypted direct messages (<code>p</code> recipient, AES-256-CBC content with <code>?iv=</code>) used by Messenger, room/call invitations, encrypted call control signals and escrow request DMs.</td></tr>
-                <tr><td>NIP-44</td><td>Authenticated ChaCha20+HMAC ECDH encryption used for Dating private state, likes/match letters, match message wrapping and sealed report/appeal/note key wrapping inside kind-4 DMs.</td></tr>
+                <tr><td>NIP-02</td><td>Canonical kind-3 replaceable contact/follow list with <code>p</code> tags (optional petname in the 4th element), shared by the default Subscriptions feed and Messenger contacts; unknown tags/relay-map content preserved; followers indexed from others' kind-3 events. Reads do not require the app hashtag.</td></tr>
+                <tr><td>NIP-04</td><td>Legacy kind-4 direct messages (<code>p</code> recipient, AES-256-CBC content with <code>?iv=</code>) decrypted/readable and available via explicit <code>{ transport: 'nip4' }</code>; structured app control messages (room/call invitations, call signals, escrow/order/dispute DMs, live location) remain on NIP-04.</td></tr>
+                <tr><td>NIP-05</td><td><code>name@domain</code> verification against <code>https://domain/.well-known/nostr.json</code>; exact pubkey match required before verified badge; bounded cache; failures shown unverified.</td></tr>
+                <tr><td>NIP-07 / NIP-49</td><td>Optional explicitly-connected NIP-07 browser signer for asynchronous public-event signing + NIP-42 AUTH (with pubkey/signature validation); NIP-49 explicit-password <code>ncryptsec1…</code> export/import preserving the local identity. No automatic key export/logging. NIP-07 is public-event-only (no NIP-44/NIP-17/DM encryption or NIP-49 export); NIP-46/NIP-55 not implemented.</td></tr>
+                <tr><td>NIP-10</td><td>Marked root/reply <code>e</code> tags + <code>p</code> tags for threaded replies; parser accepts marked and legacy positional replies.</td></tr>
+                <tr><td>NIP-11 / NIP-42</td><td>Relay information fetch (<code>supported_nips</code>/limits) shown in Settings and used for NIP-50 capability detection; kind-22242 AUTH (<code>relay</code>/<code>challenge</code>) signed automatically on relay challenge.</td></tr>
+                <tr><td>NIP-17 / NIP-44 / NIP-59</td><td>Default ordinary text/file DMs: kind-14/15 rumor sealed with NIP-44 and gift-wrapped (kind 1059) to each recipient + sender copy; kind-10050 relay routing with configured write-relay fallback; rumor-id dedupe. NIP-44/NIP-59 also carry sealed game invitation (kind 1081) and Sueca hand (kind 1082) rumors, protect NIP-51 private entries, self-encrypt local game secrets and wrap Dating/report keys. Legacy NIP-44 kind-4 DMs remain readable. Requires local identity key.</td></tr>
+                <tr><td>NIP-18 / NIP-25</td><td>Kind-6/16 reposts and kind-7 reactions on kind-1 notes; per-author latest reaction replaces earlier one; per-author repost dedupe; unrepost/reaction removal via NIP-09.</td></tr>
+                <tr><td>NIP-19 / NIP-21</td><td><code>npub</code>, <code>nprofile</code>, <code>note</code>, <code>nevent</code>, <code>naddr</code> parsing/encoding and <code>nostr:</code> share URIs; <code>nsec</code>/<code>ncryptsec</code> rejected and never searched/displayed.</td></tr>
+                <tr><td>NIP-23</td><td>Kind-30023 long-form articles (<code>d</code>, <code>title</code>, <code>summary</code>, <code>image</code>, <code>published_at</code>, <code>t</code> hashtags); publish/edit/list/fetch/delete/resolve <code>naddr</code>/<code>nevent</code>.</td></tr>
+                <tr><td>NIP-50</td><td>Search filter sent only to relays advertising NIP-50 via NIP-11; local cached posts/articles/profiles and hashtag fallback with visible warnings otherwise.</td></tr>
+                <tr><td>NIP-51</td><td>Kind-10000 mutes, kind-10001 pins (own notes), kind-10003 bookmarks, kind-30000 custom lists; public + NIP-44 self-encrypted private entries (standard JSON tag arrays, legacy forms readable); unknown tags preserved.</td></tr>
+                <tr><td>NIP-56</td><td>Kind-1984 public reports for marketplace stores/products (legacy rules) and standard social posts/profiles (<code>p</code>/<code>e</code>/<code>report</code>); client-side hiding/aggregation rules.</td></tr>
+                <tr><td>NIP-57</td><td>LNURL-pay invoice flow with signed kind-9734 request and WebLN/external wallet; kind-9735 receipts validated against embedded request, bolt11 amount, target/author tags and LNURL <code>nostrPubkey</code>; confirmed sats only from valid receipts.</td></tr>
+                <tr><td>NIP-65 / NIP-17 DM list</td><td>Kind-10002 <code>r</code> read/write relay list (unknown tags preserved, followed authors' read relays discovered for Subscriptions feed); kind-10050 <code>relay</code> tags for NIP-17 inbox routing.</td></tr>
+                <tr><td>NIP-92 / NIP-B7 / NIP-98</td><td>NIP-92 <code>imeta</code> + safe content media URLs; user-configured HTTPS Blossom uploads (BUD-02 <code>PUT /upload</code>) authenticated with NIP-98 kind-27235 HTTP auth (<code>u</code>/<code>method</code>/<code>payload</code>), with chunked kind-30077 fallback.</td></tr>
                 <tr><td>BIP-174 (PSBT) / BIP-143</td><td>Partially Signed Bitcoin Transactions exchanged as base64 inside escrow actions; native SegWit P2WSH 2-of-2 multisig escrow built with <code>@scure/btc-signer</code>.</td></tr>
               </tbody>
             </table>
@@ -3684,16 +4313,20 @@ function onDocsClick(ev: MouseEvent): void {
           <ul class="doc-list">
             <li>Store regular events (including immutable kind-1074 escrow actions) and parameterized replaceable events (kinds 30069, 30070, 30071, 30072, 30073) with <code class="inline-code">d</code>-tag replacement, plus replaceable kinds 3 and 0.</li>
             <li>Index tags used in filters: <code class="inline-code">t</code>, <code class="inline-code">p</code>, <code class="inline-code">e</code>, <code class="inline-code">a</code>, and <code class="inline-code">d</code> for on-demand store image queries (<code class="inline-code">#d</code>), and replaceable escrow contracts per author (<code class="inline-code">30073</code> + <code class="inline-code">d = orderId</code>).</li>
-            <li>Store kind-3 contact lists and kind-4 direct messages and deliver them via <code class="inline-code">authors</code>, <code class="inline-code">#p</code> and <code class="inline-code">#t</code> filters.</li>
+            <li>Store canonical kind-3 contact lists and legacy kind-4 DMs; deliver them via <code class="inline-code">authors</code> and <code class="inline-code">#p</code> filters <strong>without requiring a hashtag filter</strong>. Also store/deliver kind-1059 NIP-17 gift wraps on <code class="inline-code">#p</code>, kind-0 profiles, kind-6/7/16 interactions, kind-5 deletions without hashtag, kind-9735 zap receipts, replaceable kinds 10000/10001/10002/10003/10050 and addressable kind-30000/30023 events with <code class="inline-code">d</code> replacement.</li>
             <li>Forward ephemeral events (kind 20069) to live subscriptions without storing them.</li>
+            <li>Relays supporting NIP-50 should advertise it in NIP-11 <code class="inline-code">supported_nips</code>; NIP-42 AUTH challenges are handled automatically when offered. The bundled dev relay implements none of NIP-11/NIP-42/NIP-50.</li>
             <li>Store Dating addressable kinds 30090/30091/30092/30094/30095/30097/30098/30099 with <code class="inline-code">d</code>-tag replacement, immutable kind-1076 actions, and deliver on-demand chunk events by <code class="inline-code">ids</code>. Respect NIP-40 <code class="inline-code">expiration</code> tags on evidence chunks when possible.</li>
+            <li>Store games addressable kind-30100 lobbies (<code>d = gameId</code>) and immutable kind-1080 actions with <code>g</code>, <code>e</code>, <code>p</code> and <code>t</code> tags indexed; deliver kind-1059 game invite/hand wraps on <code>#p</code> without requiring an app hashtag, and keep the full action history so reconnecting/late clients can reconstruct the chain deterministically.</li>
             <li>Process kind-5 deletions for same-author events (offers, answers, stores, images, orders) and honor <code class="inline-code">expiration</code> tags where possible.</li>
           </ul>
           <p>
-            The bundled <code class="inline-code">scripts/dev-relay.mjs</code> implements exactly this subset for local
-            development and tests (<code class="inline-code">npm run relay</code> → <code class="inline-code">ws://127.0.0.1:7777</code>).
-            Public relays vary in which custom kinds and ephemeral events they accept; point Settings at relays that
-            support them.
+            The bundled <code class="inline-code">scripts/dev-relay.mjs</code> implements the storage/filter subset for
+            local development and tests (<code class="inline-code">npm run relay</code> → <code class="inline-code">ws://127.0.0.1:7777</code>),
+            including gift wraps, lists, profiles, articles and NIP-65/10050 relay lists, but it does <strong>not</strong>
+            implement NIP-11 relay info, NIP-42 AUTH or NIP-50 search — the client detects that and falls back to
+            configured relays/local search. Public relays vary in which custom kinds and ephemeral events they accept;
+            point Settings at relays that support them.
           </p>
 
           <h3>Security model</h3>
@@ -3715,12 +4348,14 @@ function onDocsClick(ev: MouseEvent): void {
             <li>The host file system lives unencrypted (files base64-encoded) in <code class="inline-code">localStorage</code> under <code class="inline-code">nw.v1.fs.tree</code> / <code class="inline-code">nw.v1.fs.blob.&lt;id&gt;</code>. Base64 is an encoding, not encryption: any script running on the same origin can read it. Only effectively shared files can be requested, and deleted files have their blob keys removed. Guests cannot upload files into the host's system in v1.</li>
             <li>Guests cannot tamper with the shared tree: the host only ever sends metadata to guests and validates every download request against its own file system and effective sharing rules.</li>
             <li>The UI supports one hosted room or one guest session per tab; the API enforces the same and throws a descriptive error otherwise.</li>
-            <li>Store and Messenger caches live in <code class="inline-code">localStorage</code>: <code class="inline-code">nw.v1.store.draft.&lt;pubkey&gt;</code> (payload, images, password for own private auto-unlock), <code class="inline-code">nw.v1.cart.meta.&lt;pubkey&gt;</code> (product snapshot fallback), <code class="inline-code">nw.v1.contacts.&lt;pubkey&gt;</code>, <code class="inline-code">nw.v1.messenger.read.&lt;pubkey&gt;</code> and <code class="inline-code">nw.v1.geo.user</code> (the reader's chosen reference location for distance sorting; never published). Treat the browser profile as the trust boundary. Orders and public stores (including categories, product timestamps and GPS location) are visible on relays; private store content and NIP-04 DM content are not readable without the password or the private keys. Escrow Bitcoin keys and the default self-custodial wallet are deterministically derived from the Nostr secret key and order id — anyone who obtains the nsec can also derive those Bitcoin keys, so protect the nsec accordingly. Escrow contract/action events (kinds 30073/1074) are public plaintext JSON.</li>
+            <li>Store, social and Messenger caches live in <code class="inline-code">localStorage</code>: <code class="inline-code">nw.v1.store.draft.&lt;pubkey&gt;</code> (payload, images, password for own private auto-unlock), <code class="inline-code">nw.v1.cart.meta.&lt;pubkey&gt;</code> (product snapshot fallback), <code class="inline-code">nw.v1.contacts.&lt;pubkey&gt;</code>, <code class="inline-code">nw.v1.messenger.read.&lt;pubkey&gt;</code>, <code class="inline-code">nw.v1.social.feed.cache.v1</code>, <code class="inline-code">nw.v1.social.feed.active.v1</code>, NIP-05 cache, NIP-51/relay list caches and <code class="inline-code">nw.v1.geo.user</code> (the reader's chosen reference location for distance sorting; never published). Treat the browser profile as the trust boundary. Orders and public stores (including categories, product timestamps and GPS location) are visible on relays; private store content and NIP-17/legacy DM content are not readable without the password or the private keys. Escrow Bitcoin keys and the default self-custodial wallet are deterministically derived from the Nostr secret key and order id — anyone who obtains the nsec can also derive those Bitcoin keys, so protect the nsec accordingly. Escrow contract/action events (kinds 30073/1074) are public plaintext JSON.</li>
             <li>Store GPS coordinates and live location are sensitive: a public store's <code class="inline-code">location</code> is plaintext on relays (use a private encrypted store if the location should not be public), while live-location updates are encrypted NIP-04 DMs whose timing/metadata stays visible to relays and are retained as encrypted DMs. Geolocation requires browser permission; OpenStreetMap tiles and Nominatim place search contact third-party servers with your IP and viewed/search area. Never enter a home/work location you do not want exposed; use a coarse label or a nearby public point for stores that need distance sorting.</li>
             <li>Self escrow (2-of-2 P2WSH multisig) has <strong>no third-party custodian or arbitrator, no timeout/CSV refund path, and no platform recovery</strong>. Release/refund require both buyer and seller signatures via PSBT exchange; an unresponsive party or lost key can leave funds locked indefinitely. Fixed fee is 1,000 sats by default and outputs must exceed dust; the chain API (Esplora) sees addresses, UTXO queries and broadcasts; broadcasting raw transactions is irreversible. Verify contract terms, escrow address, network, amount, fee and payout/refund addresses before sending BTC; use testnet for experiments.</li>
             <li>Community reports (NIP-56 kind 1984) are public, immutable plaintext events. Nostr Pub hides reported stores/products by deterministic client rules (self-report immediate, <code class="inline-code">reportThreshold</code> unique reporters default 2, or stale store + <code class="inline-code">seller_inactive</code> after <code class="inline-code">staleDays</code> default 30). Hiding is client-side: relays still hold the reported store/product events and only their authors can publish accepted kind-5 deletions. Permissionless identities allow Sybil reports in theory; use trusted relays or local moderation for stronger guarantees, and avoid putting private information in report notes.</li>
             <li>Orders are buyer-authored and unauthenticated reservations: anyone can publish an order naming any store/product, and no funds move in-app. Verify payment and delivery with the counterparty (for example via encrypted Nostr messages) before fulfilling. Store owners must keep their hosting tab open for Public Pubs; guest invitations require the seller's host tab to remain online while the buyer joins.</li>
             <li>Dating data is encrypted end-to-end where privacy is promised, but metadata remains visible: relays see Dating event kinds, author pubkeys, timestamps, hashtags, DM sender/recipient pairs/sizes and public kind-1076 moderation action targets/reasons/expiry. Discoverable cards are directory-encrypted only to hide them from generic clients; Dating clients can read them. Private profiles/matches/messages/matches-only photos/reports/evidence/notes use NIP-44/AES keys unavailable to relays and non-recipient moderators. Self-attested age proofs are not document verification; trusted issuer credentials inherit issuer trust. Client-side enforcement (suspensions/removals/restrictions/appeals and evidence retention) can be ignored by modified clients, and tombstones/NIP-09/NIP-40 deletion/expiry are best effort — already-downloaded data cannot be erased. Local caches: <code class="inline-code">nw.v1.dating.private.&lt;pubkey&gt;</code> (NIP-44 envelope), <code class="inline-code">nw.v1.dating.governanceRoots</code>, <code class="inline-code">nw.v1.dating.ageIssuers</code>. Nostr timestamps are self-asserted: honest clients reject actions after a moderator's removal and require action payload time to match signed event time, but a removed key holder could forge backdated events claiming action before removal. The Dating protocol has not been independently audited; see docs/DATING.md for the full threat model.</li>
+            <li><strong>Nostr interoperability limits:</strong> NIP-07 signs public events only — NIP-17/NIP-44 encryption/decryption, NIP-49 export, marketplace, Dating and anonymous-governance cryptography still need the local identity key. NIP-46/NIP-55 are not implemented. NIP-50 search only queries relays advertising it via NIP-11 and otherwise falls back to local/hashtag results; NIP-05 depends on the domain's CORS endpoint; NIP-42 depends on relay challenges; the dev relay lacks NIP-11/42/50. NIP-17 gift wraps protect content and hide sender/recipient correlation but relays still observe wrap volume/timing and recipient <code class="inline-code">p</code> tags; the sender copy is a real wrap addressed to the sender identity. Legacy NIP-04 DMs expose sender/recipient/timing/size and have no forward secrecy/deniability. NIP-57 invoices are not confirmed payments until a valid kind-9735 receipt matching the LNURL <code class="inline-code">nostrPubkey</code> is verified. Blossom uploads require a user-configured HTTPS server (HTTP localhost only), add NIP-98 auth and fall back to chunked kind-30077 media on failure. Profile/media URLs are loaded from third-party hosts (revealing viewer IP); unsafe URL schemes/scripts are rejected. Search rejects <code class="inline-code">nsec</code>/<code class="inline-code">ncryptsec</code> and private keys are never logged or exported automatically.</li>
+            <li><strong>Games trust &amp; privacy:</strong> public lobbies/actions (kinds 30100/1080) and game results are visible on relays and to spectators; hidden information (private invitations, Sueca hands, unrevealed coin choices) is protected by NIP-44/NIP-59 wraps or commit-reveal, and public state snapshots never include other players' hands. Sueca dealer shuffle fairness/deck composition is trusted; Merkle proofs prove card ownership only; follow-suit is honest-client enforced. Chess clocks are display-only and no trustless server timeout exists — missing actors pause the game until reconnect or signed resignation. Coin Game uses local identity key secrets and no betting/real money; private game secrets stored locally are encrypted to self but the browser profile remains the trust boundary. Rematches create new game IDs/history.</li>
             <li>Pub and call invitation passwords are generated with <code class="inline-code">crypto.getRandomValues</code> (24 chars, ≈144 bits) and delivered inside NIP-04 encrypted DMs. Anyone who obtains the DM plaintext (the invited buyer/contact, or anyone with the relevant secret key) can join while an offer slot is open; private offers still expire via NIP-40 if the host disappears. Private Pubs — including call-mode Pubs — are hidden from the Pubs Open Now UI/API, but relays still see their encrypted kind-30069 offer events (author, offer id, timing, ciphertext size) and encrypted DM/call-signal metadata — hiding is at the app/UI/API layer, not relay-level invisibility. Call mode rings only while the recipient's app is online and the call invite is within <code class="inline-code">callRingTimeoutMs</code>; stale stored invites are ignored.</li>
           </ul>
         </section>
@@ -3729,15 +4364,25 @@ function onDocsClick(ev: MouseEvent): void {
           <CircleCheck :size="15" />
           <span>
             Nostr Pub protocol <code class="inline-code">nostr-webrtc/1</code> · event kinds 30069 / 1069 / 20069 / 5 /
-            30070 / 30071 / 30072 / 3 / 4 / 30073 / 1074 / 1984 / 30090 / 30091 / 30092 / 30094 / 30095 / 30097 / 30098 / 30099 / 1076 · source lives in
+            30070 / 30071 / 30072 / 3 / 4 / 0 / 1 / 6 / 7 / 13 / 14 / 15 / 16 / 1059 / 1080 / 1081 / 1082 / 30100 / 9734 / 9735 / 10000 / 10001 / 10002 / 10003 / 10050 /
+            22242 / 27235 / 30000 / 30023 / 30073 / 1074 / 1984 / 30090 / 30091 / 30092 / 30094 / 30095 / 30097 / 30098 / 30099 / 1076 / 1077 · source lives in
             <code class="inline-code">src/lib/protocol.ts</code>, <code class="inline-code">storeProtocol.ts</code>,
             <code class="inline-code">catalog.ts</code>, <code class="inline-code">geo.ts</code>,
             <code class="inline-code">reportProtocol.ts</code>, <code class="inline-code">reportService.ts</code>,
             <code class="inline-code">version.ts</code>, <code class="inline-code">escrowProtocol.ts</code>, <code class="inline-code">messengerProtocol.ts</code>,
+            <code class="inline-code">nip17Protocol.ts</code>, <code class="inline-code">feedService.ts</code>,
+            <code class="inline-code">socialGraphService.ts</code>, <code class="inline-code">listService.ts</code>,
+            <code class="inline-code">socialInteractionService.ts</code>, <code class="inline-code">relayListService.ts</code>,
+            <code class="inline-code">searchService.ts</code>, <code class="inline-code">zapService.ts</code>,
+            <code class="inline-code">blossomService.ts</code>, <code class="inline-code">articleService.ts</code>,
             <code class="inline-code">liveLocation.ts</code>, <code class="inline-code">hostRoom.ts</code>,
             <code class="inline-code">guestSession.ts</code>, <code class="inline-code">datingProtocol.ts</code>,
             <code class="inline-code">datingCrypto.ts</code>, <code class="inline-code">datingZk.ts</code>,
-            <code class="inline-code">datingGovernance.ts</code> and <code class="inline-code">datingService.ts</code>.
+            <code class="inline-code">datingGovernance.ts</code>, <code class="inline-code">datingService.ts</code>,
+            <code class="inline-code">gameRules.ts</code>, <code class="inline-code">gamesProtocol.ts</code>,
+            <code class="inline-code">chessEngine.ts</code>, <code class="inline-code">damasEngine.ts</code>,
+            <code class="inline-code">suecaEngine.ts</code>, <code class="inline-code">coinGameEngine.ts</code>,
+            <code class="inline-code">gamesReducer.ts</code> and <code class="inline-code">gamesService.ts</code>.
           </span>
         </footer>
       </main>
