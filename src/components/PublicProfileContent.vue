@@ -394,8 +394,8 @@ async function sendLove(): Promise<void> {
   loveBusy.value = true
   loveError.value = ''
   try {
-    const res = await datingService.like(target.value)
-    toast(res.matched ? 'It’s a mutual match! Your Love was sent privately.' : 'Love sent privately and encrypted.', 'success')
+    await datingService.like(target.value)
+    toast('Love saved privately. Only a mutual Love creates a match.', 'success')
   } catch (err) {
     loveError.value = describeError(err)
     toast(loveError.value, 'error')
@@ -411,7 +411,7 @@ async function removeLove(): Promise<void> {
   try {
     const res = await datingService.unlike(target.value)
     if (res.withdrawn) {
-      toast('Love removed. Existing matches and conversations were kept.', 'success')
+      toast('Love removed privately. Any active Match with this member is ended.', 'success')
     }
   } catch (err) {
     loveError.value = describeError(err)
@@ -560,10 +560,11 @@ onBeforeUnmount(() => {
     <div v-if="!isMe" class="love-panel panel" data-testid="profile-love-panel">
       <div class="love-copy">
         <span class="field-label">Dating Love</span>
-        <strong v-if="loveState.loved">You have sent Love to {{ profile?.displayName || profile?.name || shortNpub(target, 12, 4) }}</strong>
-        <strong v-else>Express interest privately with Dating Love</strong>
+        <strong v-if="loveState.loved">You have sent private Love to {{ profile?.displayName || profile?.name || shortNpub(target, 12, 4) }}</strong>
+        <strong v-else>Send private Love</strong>
         <span class="muted small">
-          Love is delivered using the existing NIP-44 encrypted Dating messaging protocol. Only you and the recipient can read it; withdrawing Love is a signed protocol-level Unlike and does not end an existing Match.
+          Love uses RFC 9497 OPRF private set membership over anonymous NIP-59 gift wraps. A recipient is never
+          notified of a unilateral Love; a Match is revealed only when both users independently Love each other.
         </span>
       </div>
       <div class="love-actions">
@@ -600,21 +601,20 @@ onBeforeUnmount(() => {
           <MessageSquare :size="13" /> Open conversation
         </a>
         <span v-if="loveState.reason && !loveState.loved" class="muted small" data-testid="profile-love-reason">{{ loveState.reason }}</span>
-        <a v-if="!loveState.hasDatingProfile" class="text-link" :href="profileHref(me, 'dating')" data-testid="profile-create-dating-link">Create your Dating profile to send Love</a>
         <a v-if="!loveState.loved && loveState.matched" class="text-link" :href="`#/dating?tab=messages&match=${loveState.matched ? loveState.matchId : ''}`">Open existing match</a>
       </div>
       <div v-if="loveError" class="banner banner-error" data-testid="profile-love-error">{{ loveError }}</div>
     </div>
 
-    <!-- Dedicated Dating section integrated into every public profile -->
-    <section id="profile-dating" ref="datingSection" class="profile-dating-section panel" data-testid="profile-dating-section">
+    <!-- Optional Dating-specific information only (normal profiles do not need it) -->
+    <section v-if="isMe || datingCard" id="profile-dating" ref="datingSection" class="profile-dating-section panel" data-testid="profile-dating-section">
       <div class="dating-section-head">
         <div>
-          <h3><Heart :size="16" /> Dating</h3>
+          <h3><Heart :size="16" /> {{ isMe ? 'Optional Dating information' : 'Dating' }}</h3>
           <p class="muted small">
             {{ isMe
-              ? 'Create or edit your Dating profile here. Only the fields and photos you publish according to your privacy settings are visible to others.'
-              : 'Public Dating profile information shown according to the owner’s privacy settings. Hidden, matches-only and private fields/photos are never shown here.' }}
+              ? 'Optional extra Dating details for discovery. Love and mutual matching work with your normal Nostr profile without enabling anything here; delete or disable this info at any time without affecting your Nostr profile.'
+              : 'Public optional Dating information shown according to the owner’s privacy settings. Hidden, matches-only and private fields/photos are never shown here.' }}
           </p>
         </div>
         <span v-if="isMe && datingProfile" class="badge" data-testid="profile-dating-visibility">{{ datingProfile.visibility }}</span>
@@ -633,11 +633,6 @@ onBeforeUnmount(() => {
           Dating photos and fields shown here are the public discoverable subset chosen by the owner. Matches-only and private photos require an active Match.
         </p>
       </template>
-      <div v-else class="dating-unavailable">
-        <Heart :size="18" />
-        <strong>No public Dating profile</strong>
-        <span class="muted small">This member has no discoverable Dating card, or their Dating profile is hidden, unavailable or inactive. Private Dating data is never exposed here.</span>
-      </div>
     </section>
 
     <div v-if="activeGames.length" class="profile-games" data-testid="profile-games">

@@ -32,7 +32,6 @@ import DatingProfileEditor from './DatingProfileEditor.vue'
 import DatingReportModal from './DatingReportModal.vue'
 import { datingService, type DatingDiscoveryItem, type DatingMatchView, type DatingMessage } from '../lib/datingService'
 import {
-  DATING_INBOX_LABELS,
   DATING_LIMITS,
   DATING_REPORT_STATUS_LABELS,
   DATING_VISIBILITY_LABELS,
@@ -41,7 +40,6 @@ import {
   computeDatingCompatibility,
   defaultDatingPreferences,
   type DatingDiscoverableCard,
-  type DatingInboxVisibility,
   type DatingInterestMode,
   type DatingPhotoEntry,
   type DatingReportCategory,
@@ -54,7 +52,7 @@ import { navigateToProfile, profileHref } from '../lib/profileNavigation'
 import { npubEncode } from 'nostr-tools/nip19'
 import { describeError, toast } from '../lib/ui'
 
-type Tab = 'discover' | 'likes' | 'loves' | 'matches' | 'messages' | 'profile' | 'settings' | 'moderation'
+type Tab = 'discover' | 'loves' | 'matches' | 'messages' | 'profile' | 'settings' | 'moderation'
 
 const service = datingService
 const activeTab = ref<Tab>('discover')
@@ -366,7 +364,7 @@ async function likePubkey(pubkey: string): Promise<void> {
       activeTab.value = 'messages'
       await service.markMatchRead(res.match.matchId)
     } else {
-      toast('Love sent privately (NIP-44 encrypted).', 'success')
+      toast('Love saved privately. Only a mutual Love creates a match.', 'success')
     }
   } catch (err) {
     actionError.value = describeError(err)
@@ -395,53 +393,6 @@ async function blockPubkey(pubkey: string): Promise<void> {
     await service.block(pubkey)
     toast('Member blocked. They are removed from discovery and messaging.', 'success')
     if (detailPubkey.value === pubkey) closeDetail()
-  } catch (err) {
-    actionError.value = describeError(err)
-  } finally {
-    actionBusy.value = ''
-  }
-}
-
-// ---------------------------------------------------------------------------
-// Received Loves (incoming)
-// ---------------------------------------------------------------------------
-
-const incomingLikesView = computed(() => {
-  void service.clock.value
-  void service.privateState.value
-  void service.cards.value
-  void service.moderationState.value
-  return service.receivedLoves()
-})
-
-const incomingLikeCount = computed(() => {
-  void service.clock.value
-  void service.privateState.value
-  void service.cards.value
-  void service.moderationState.value
-  return service.receivedLovesCount()
-})
-
-watch(
-  () => incomingLikesView.value.map((l) => `${l.fromPubkey}|${l.card?.updatedAt ?? 0}|${l.matched}`).join(','),
-  () => {
-    for (const item of incomingLikesView.value) {
-      if (item.card) ensureThumb(item.card)
-      else if (!actionBusy.value) void service.fetchProfileCard(item.fromPubkey).catch(() => undefined)
-    }
-  },
-  { immediate: true },
-)
-
-async function likeIncoming(pubkey: string): Promise<void> {
-  await likePubkey(pubkey)
-}
-
-async function dismissIncoming(pubkey: string): Promise<void> {
-  actionError.value = ''
-  actionBusy.value = `dismiss:${pubkey}`
-  try {
-    await service.dismissIncomingLike(pubkey)
   } catch (err) {
     actionError.value = describeError(err)
   } finally {
@@ -925,11 +876,9 @@ function saveAgeIssuers(): void {
 }
 
 function setSettingsTabVisibility<K extends keyof DatingSettings>(key: K, ev: Event): void {
-  const target = ev.target as HTMLInputElement | HTMLSelectElement
-  if (target instanceof HTMLInputElement && target.type === 'checkbox') {
+  const target = ev.target as HTMLInputElement
+  if (target instanceof HTMLInputElement) {
     void saveSetting(key, target.checked as DatingSettings[K])
-  } else {
-    void saveSetting(key, target.value as DatingSettings[K])
   }
 }
 
@@ -940,7 +889,6 @@ function setSettingsTabVisibility<K extends keyof DatingSettings>(key: K, ev: Ev
 const tabs = computed(() => {
   const list: Array<{ id: Tab; label: string; icon: unknown; badge?: number }> = [
     { id: 'discover', label: 'Discover', icon: Sparkles },
-    { id: 'likes', label: 'Received Loves', icon: Heart, badge: incomingLikeCount.value || undefined },
     { id: 'loves', label: 'My Loves', icon: Heart, badge: outgoingLovesAll.value.length || undefined },
     { id: 'matches', label: 'Matches', icon: Users, badge: activeMatches.value.length || undefined },
     { id: 'messages', label: 'Messages', icon: MessageSquare, badge: totalUnread.value || undefined },
@@ -956,15 +904,6 @@ function selectTab(tab: Tab): void {
   activeTab.value = tab
 }
 
-watch(
-  () => service.profile.value,
-  (p, prev) => {
-    if (!p && prev && activeTab.value !== 'settings' && activeTab.value !== 'profile') {
-      activeTab.value = 'profile'
-    }
-  },
-)
-
 function parseDatingLocation(): void {
   try {
     const hash = location.hash
@@ -973,7 +912,7 @@ function parseDatingLocation(): void {
     if (q < 0) return
     const params = new URLSearchParams(hash.slice(q + 1))
     const tabParam = params.get('tab')
-    const valid: Tab[] = ['discover', 'likes', 'loves', 'matches', 'messages', 'profile', 'settings', 'moderation']
+    const valid: Tab[] = ['discover', 'loves', 'matches', 'messages', 'profile', 'settings', 'moderation']
     if (tabParam && (valid as string[]).includes(tabParam) && (tabParam !== 'moderation' || isModerator.value)) {
       activeTab.value = tabParam as Tab
     }
@@ -1014,9 +953,9 @@ watch(isModerator, (value) => {
         <span class="eyebrow"><Heart :size="13" /> Privacy-first Dating on Nostr</span>
         <h1>Nostr Pub <span class="grad-text">Dating</span></h1>
         <p class="dating-lead">
-          Meet people using your existing Nostr identity. Encrypted profiles, private likes, mutual matches,
-          end-to-end match messages, and sealed reports handled by signed moderation governance — no central server
-          and no separate account.
+          Meet people using your existing Nostr identity. Unilateral Loves stay private and only a mutual Love
+          reveals a match through RFC 9497 OPRF private set membership. Optional Dating info, end-to-end match
+          messages and sealed reports handled by signed moderation governance — no central server or separate account.
         </p>
         <div class="dating-trust-chips">
           <span class="badge badge-violet"><LockKeyhole :size="12" /> 18+ ZK age proof</span>
@@ -1029,18 +968,18 @@ watch(isModerator, (value) => {
         <div class="dating-hero-row">
           <span class="row-icon"><UserRound :size="16" /></span>
           <div>
-            <strong>{{ profile ? profile.displayName : 'No Dating profile yet' }}</strong>
+            <strong>{{ profile ? profile.displayName : 'Optional Dating info not set' }}</strong>
             <span v-if="profile">
               {{ DATING_VISIBILITY_LABELS[profile.visibility] }} · {{ profile.photos.length }} photo{{ profile.photos.length === 1 ? '' : 's' }}
             </span>
-            <span v-else>Create a profile to start discovering and matching.</span>
+            <span v-else>Your normal Nostr profile works for Love and matches. Add optional info only if you want discovery details.</span>
           </div>
         </div>
         <div class="dating-hero-row">
           <span class="row-icon"><Heart :size="16" /></span>
           <div>
-            <strong>{{ incomingLikeCount }} incoming like{{ incomingLikeCount === 1 ? '' : 's' }}</strong>
-            <span>{{ activeMatches.length }} active match{{ activeMatches.length === 1 ? '' : 'es' }} · {{ totalUnread }} unread message{{ totalUnread === 1 ? '' : 's' }}</span>
+            <strong>{{ activeMatches.length }} active match{{ activeMatches.length === 1 ? '' : 'es' }}</strong>
+            <span>{{ totalUnread }} unread message{{ totalUnread === 1 ? '' : 's' }} · unilateral Loves are never disclosed</span>
           </div>
         </div>
         <div class="dating-hero-row">
@@ -1097,18 +1036,6 @@ watch(isModerator, (value) => {
 
       <!-- Discover -->
       <section v-if="activeTab === 'discover'" class="dating-section" data-testid="dating-discover">
-        <div v-if="!profile" class="panel onboarding-card">
-          <Heart :size="24" />
-          <h2>Meet someone new on Nostr</h2>
-          <p>
-            Browse encrypted Dating profiles with your existing Nostr identity, or create your own profile first to
-            like, match and message. Your date of birth never leaves your self-encrypted state.
-          </p>
-          <button type="button" class="btn btn-primary" data-testid="dating-onboarding-create" @click="selectTab('profile')">
-            <UserRound :size="15" /> Create your Dating profile
-          </button>
-        </div>
-
         <div class="discover-toolbar panel">
           <div class="search-box">
             <Search :size="16" />
@@ -1245,7 +1172,7 @@ watch(isModerator, (value) => {
                 <button
                   type="button"
                   class="btn btn-primary btn-sm"
-                  :disabled="actionBusy === `like:${item.card.pubkey}` || !profile"
+                  :disabled="actionBusy === `like:${item.card.pubkey}`"
                   data-testid="dating-like-btn"
                   @click="likePubkey(item.card.pubkey)"
                 >
@@ -1293,96 +1220,6 @@ watch(isModerator, (value) => {
             Load more profiles ({{ discoverResult.items.length }} of {{ discoverResult.total }})
           </button>
         </div>
-      </section>
-
-      <!-- Received Loves -->
-      <section v-if="activeTab === 'likes'" class="dating-section" data-testid="dating-likes">
-        <div v-if="settings.showIncomingLikes === 'hidden'" class="empty-state panel">
-          <EyeOff :size="22" />
-          <div>
-            <strong>Incoming Loves are hidden</strong>
-            <p>Your Dating settings hide received Loves. Change this under Settings → Inbox privacy.</p>
-          </div>
-          <button type="button" class="btn btn-soft btn-sm" @click="selectTab('settings')">Open Settings</button>
-        </div>
-        <div v-else-if="settings.showIncomingLikes === 'count-only'" class="empty-state panel">
-          <Heart :size="22" />
-          <div>
-            <strong>{{ incomingLikeCount }} received Love{{ incomingLikeCount === 1 ? '' : 's' }}</strong>
-            <p>You chose to show only the count of received Loves. Change this under Settings → Inbox privacy to see who sent Love.</p>
-          </div>
-          <button type="button" class="btn btn-soft btn-sm" @click="selectTab('settings')">Change privacy</button>
-        </div>
-        <template v-else>
-          <div class="section-intro">
-            <h2>Received Loves</h2>
-            <p class="muted">
-              Loves arrive as NIP-44 encrypted letters. Send Love back to create a mutual Match, dismiss unwanted
-              attention, block or report the sender, or open their public profile.
-            </p>
-          </div>
-          <div v-if="incomingLikesView.length" class="discover-grid" data-testid="dating-incoming-likes">
-            <article v-for="item in incomingLikesView" :key="item.likeId" class="dating-card panel" data-testid="dating-discover-card" :data-like-id="item.likeId" :data-matched="item.matched ? 'true' : 'false'">
-              <button type="button" class="card-photo-btn" :title="`Open ${item.card?.displayName ?? 'sender'}'s public profile`" @click="openPublicProfile(item.fromPubkey)">
-                <img v-if="cardThumb(item.card)" :src="cardThumb(item.card)" :alt="item.card?.displayName || 'Profile'" class="card-photo" />
-                <span v-else class="card-photo placeholder"><UserRound :size="42" /></span>
-              </button>
-              <div class="card-body">
-                <div class="card-title-row">
-                  <h3>{{ item.card?.displayName ?? shortNpubHex(item.fromPubkey) }}<span v-if="item.card?.age">, {{ item.card.age }}</span></h3>
-                  <span v-if="item.matched" class="badge badge-green">Matched</span>
-                </div>
-                <span class="card-meta"><Clock :size="12" /> Sent Love {{ formatWhen(item.createdAt) }}</span>
-                <p v-if="item.card?.bio" class="card-bio">{{ item.card.bio.slice(0, 140) }}{{ item.card.bio.length > 140 ? '…' : '' }}</p>
-                <p v-else-if="!item.card" class="muted small">Profile card not loaded yet — hidden profiles cannot be displayed.</p>
-                <div class="card-actions">
-                  <button
-                    v-if="!item.matched"
-                    type="button"
-                    class="btn btn-primary btn-sm"
-                    :disabled="actionBusy === `like:${item.fromPubkey}` || !profile"
-                    data-testid="dating-like-back"
-                    @click="likeIncoming(item.fromPubkey)"
-                  >
-                    <Heart :size="14" /> Send Love back
-                  </button>
-                  <button
-                    v-if="item.matched && item.matchId"
-                    type="button"
-                    class="btn btn-primary btn-sm"
-                    data-testid="dating-received-open-chat"
-                    @click="openChat(item.matchId)"
-                  >
-                    <MessageSquare :size="14" /> Open chat
-                  </button>
-                  <button
-                    type="button"
-                    class="btn btn-outline btn-sm"
-                    :disabled="actionBusy === `dismiss:${item.fromPubkey}`"
-                    data-testid="dating-dismiss-love"
-                    @click="dismissIncoming(item.fromPubkey)"
-                  >
-                    Dismiss
-                  </button>
-                  <button type="button" class="btn btn-ghost btn-sm" data-testid="dating-received-public-profile" @click="openPublicProfile(item.fromPubkey)">Public profile</button>
-                  <button type="button" class="btn btn-ghost btn-sm" data-testid="dating-received-detail" @click="openProfile(item.fromPubkey)">Dating details</button>
-                  <button type="button" class="btn btn-ghost btn-sm" :disabled="actionBusy === `block:${item.fromPubkey}`" data-testid="dating-received-block" @click="blockPubkey(item.fromPubkey)">Block</button>
-                  <button type="button" class="btn btn-ghost btn-sm card-report-btn" title="Report sender" aria-label="Report sender" data-testid="dating-received-report" @click="openReport(item.fromPubkey, item.card?.displayName ?? shortNpubHex(item.fromPubkey))">
-                    <Flag :size="13" />
-                  </button>
-                </div>
-              </div>
-            </article>
-          </div>
-          <div v-else class="empty-state panel">
-            <Heart :size="22" />
-            <div>
-              <strong>No received Loves right now</strong>
-              <p>When someone sends you Love, their encrypted letter appears here according to your inbox privacy.</p>
-            </div>
-            <button type="button" class="btn btn-soft btn-sm" @click="selectTab('discover')">Go to Discover</button>
-          </div>
-        </template>
       </section>
 
       <!-- My Loves (outgoing, private) -->
@@ -1531,7 +1368,7 @@ watch(isModerator, (value) => {
           <Heart :size="22" />
           <div>
             <strong>No matches yet</strong>
-            <p>Like profiles in Discover. When someone likes you back, you match and can message privately.</p>
+            <p>Send Love from any public Nostr profile or Discover. A match is revealed only when both sides independently Love each other privately.</p>
           </div>
           <button type="button" class="btn btn-soft btn-sm" @click="selectTab('discover')">Find people</button>
         </div>
@@ -1784,19 +1621,10 @@ watch(isModerator, (value) => {
 
         <div class="panel settings-card">
           <h2><ShieldCheck :size="17" /> Privacy &amp; notifications</h2>
-          <div class="field">
-            <label class="field-label" for="st-inbox-visibility">Incoming likes visibility</label>
-            <select
-              id="st-inbox-visibility"
-              class="select"
-              :value="settings.showIncomingLikes"
-              data-testid="dating-setting-inbox"
-              @change="setSettingsTabVisibility('showIncomingLikes', $event)"
-            >
-              <option v-for="(label, value) in DATING_INBOX_LABELS" :key="value" :value="value">{{ label }}</option>
-            </select>
-            <span class="field-hint">Controls how incoming likes are displayed in the Likes tab.</span>
-          </div>
+          <p class="muted small">
+            Unilateral Loves are never disclosed to their recipient. There is no incoming Love list, count or
+            visibility option: a match appears only when both users independently Love each other.
+          </p>
           <div class="setting-toggles">
             <label class="switch-row">
               <span>Notify me about new matches</span>
@@ -2149,11 +1977,11 @@ watch(isModerator, (value) => {
           <button
             type="button"
             class="btn btn-primary"
-            :disabled="actionBusy === `like:${detailCard.pubkey}` || !profile"
+            :disabled="actionBusy === `like:${detailCard.pubkey}`"
             data-testid="dating-detail-like"
             @click="likePubkey(detailCard.pubkey)"
           >
-            <Heart :size="15" /> Like
+            <Heart :size="15" /> Love
           </button>
         </template>
         <template v-else>

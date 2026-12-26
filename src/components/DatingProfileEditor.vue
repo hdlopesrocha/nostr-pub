@@ -236,7 +236,7 @@ async function save(): Promise<void> {
       fieldVisibility: { ...form.fieldVisibility },
       ...(ageCredential ? { ageCredential } : {}),
     })
-    toast('Dating profile saved and encrypted for the selected audience.', 'success')
+    toast('Optional Dating info saved and encrypted for the selected audience.', 'success')
     emit('saved')
   } catch (err) {
     error.value = describeError(err)
@@ -346,7 +346,7 @@ async function removeProfile(): Promise<void> {
   busy.value = true
   try {
     await datingService.deleteProfile()
-    toast('Dating profile deleted. A tombstone hides it; encrypted chunks were sent for best-effort deletion.', 'success')
+    toast('Optional Dating info deleted. A tombstone hides it; encrypted chunks were sent for best-effort deletion. Your normal profile, Loves and Matches are preserved.', 'success')
     loadForm()
     emit('saved')
   } catch (err) {
@@ -371,10 +371,11 @@ function toggleLifestyle(tag: string): void {
   <div class="profile-editor" data-testid="dating-profile-editor">
     <div class="editor-head">
       <div>
-        <span class="eyebrow"><Heart :size="13" /> My Dating profile</span>
-        <h2>{{ profile ? 'Edit your profile' : 'Create your Dating profile' }}</h2>
+        <span class="eyebrow"><Heart :size="13" /> Optional Dating info</span>
+        <h2>{{ profile ? 'Edit optional Dating info' : 'Add optional Dating info' }}</h2>
         <p class="muted">
-          Uses your existing Nostr identity — no separate Dating account. Your date of birth stays in your
+          Completely optional extra details for Dating discovery. Love, mutual matching and match messages work
+          with your normal Nostr profile without enabling anything here. Your date of birth stays in your
           self-encrypted state; only a zero-knowledge proof and selected card fields are shared.
         </p>
       </div>
@@ -593,7 +594,7 @@ function toggleLifestyle(tag: string): void {
             />
           </label>
         </div>
-        <div v-if="!profile" class="field-hint">Save your profile once before uploading photos.</div>
+        <div v-if="!profile" class="field-hint">Save your optional Dating info once before uploading photos.</div>
         <div v-if="profile?.photos.length" class="photo-grid">
           <div v-for="(photo, index) in profile.photos" :key="photo.id" class="photo-item" data-testid="dating-photo-item">
             <div class="photo-thumb">
@@ -685,7 +686,7 @@ function toggleLifestyle(tag: string): void {
         <div class="danger-zone">
           <button type="button" class="btn btn-danger btn-sm" :disabled="busy" data-testid="dating-delete-profile" @click="removeProfile">
             <Trash2 :size="14" />
-            {{ deleteArmed ? 'Click again to confirm profile deletion' : 'Delete Dating profile' }}
+            {{ deleteArmed ? 'Click again to delete optional Dating info' : 'Delete optional Dating info' }}
           </button>
           <span class="field-hint">
             Publishes a tombstone, clears matches locally and sends best-effort deletion requests for encrypted photo
@@ -703,7 +704,7 @@ function toggleLifestyle(tag: string): void {
       <button type="button" class="btn btn-primary btn-lg" :disabled="busy" data-testid="dating-profile-save" @click="save">
         <LoaderCircle v-if="busy" :size="16" class="spin" />
         <Save v-else :size="16" />
-        {{ busy ? 'Encrypting & publishing…' : profile ? 'Save profile' : 'Create profile' }}
+        {{ busy ? 'Encrypting & publishing…' : 'Save optional info' }}
       </button>
       <span class="field-hint">
         <LockKeyhole :size="14" /> Profile state is NIP-44 encrypted to your own key; only permitted card fields go to discovery.
