@@ -17,6 +17,7 @@ import {
   normalizeAppealPayload,
   normalizeDatingCard,
   normalizeDatingLetter,
+  legacyOutgoingLikeId,
   normalizeDatingMessagePayload,
   normalizeEvidenceFile,
   normalizeGovernancePayload,
@@ -547,6 +548,107 @@ describe('Dating state schema normalization / future migrations', () => {
     expect(empty.profile).toBeNull()
     expect(empty.preferences.ageMin).toBe(18)
     expect(empty.settings.showIncomingLikes).toBe('visible')
+  })
+})
+
+describe('Dating Love withdrawal protocol and legacy state migration', () => {
+  it('normalizes unlike letters and rejects malformed ids', () => {
+    const unlike = normalizeDatingLetter({
+      v: 1,
+      type: 'dating-envelope',
+      kind: 'unlike',
+      unlikeId: 'dunlike_abc123',
+      likeId: 'dlike_abc123',
+      fromPubkey: alicePk,
+      toPubkey: bobPk,
+      createdAt: NOW,
+    })
+    expect(unlike).toMatchObject({
+      kind: 'unlike',
+      unlikeId: 'dunlike_abc123',
+      likeId: 'dlike_abc123',
+      fromPubkey: alicePk,
+      toPubkey: bobPk,
+      createdAt: NOW,
+    })
+    expect(() =>
+      normalizeDatingLetter({
+        v: 1,
+        type: 'dating-envelope',
+        kind: 'unlike',
+        unlikeId: 'bad id!',
+        likeId: 'dlike_abc123',
+        fromPubkey: alicePk,
+        toPubkey: bobPk,
+        createdAt: NOW,
+      }),
+    ).toThrow(ProtocolError)
+    expect(() =>
+      normalizeDatingLetter({
+        v: 1,
+        type: 'dating-envelope',
+        kind: 'some-future-letter',
+        fromPubkey: alicePk,
+        toPubkey: bobPk,
+        createdAt: NOW,
+      }),
+    ).toThrow(ProtocolError)
+  })
+
+  it('migrates legacy liked pubkeys into stable outgoing Love records', () => {
+    const migrated = normalizePrivateState({ liked: [bobPk, carolPk, bobPk], updatedAt: 1234 })
+    expect(migrated.liked).toEqual([bobPk, carolPk])
+    expect(migrated.outgoingLikes).toHaveLength(2)
+    expect(migrated.outgoingLikes.find((r) => r.peerPubkey === bobPk)).toMatchObject({
+      likeId: legacyOutgoingLikeId(bobPk),
+      status: 'active',
+      peerPubkey: bobPk,
+    })
+    expect(migrated.outgoingLikes.every((r) => r.status === 'active')).toBe(true)
+  })
+
+  it('keeps withdrawn legacy Loves withdrawn even when an old liked list is still present', () => {
+    const legacyId = legacyOutgoingLikeId(bobPk)
+    const state = normalizePrivateState({
+      liked: [bobPk],
+      outgoingLikes: [
+        { likeId: legacyId, peerPubkey: bobPk, sentAt: 100, status: 'withdrawn', withdrawnAt: 200, unlikeId: 'dunlike_old1' },
+      ],
+    })
+    expect(state.liked).toEqual([])
+    expect(state.outgoingLikes).toHaveLength(1)
+    expect(state.outgoingLikes[0]).toMatchObject({ likeId: legacyId, status: 'withdrawn', unlikeId: 'dunlike_old1' })
+  })
+
+  it('deduplicates active outgoing Loves per peer keeping the newest record', () => {
+    const state = normalizePrivateState({
+      outgoingLikes: [
+        { likeId: 'dlike_old111', peerPubkey: bobPk, sentAt: 100, status: 'active' },
+        { likeId: 'dlike_new222', peerPubkey: bobPk, sentAt: 200, status: 'active' },
+        { likeId: 'dlike_bad id', peerPubkey: carolPk, sentAt: 300, status: 'active' },
+      ],
+    })
+    expect(state.liked).toEqual([bobPk])
+    expect(state.outgoingLikes.find((r) => r.likeId === 'dlike_old111')?.status).toBe('withdrawn')
+    expect(state.outgoingLikes.find((r) => r.likeId === 'dlike_new222')?.status).toBe('active')
+  })
+
+  it('normalizes incoming like tombstones and drops malformed entries', () => {
+    const state = normalizePrivateState({
+      incomingLikeTombstones: [
+        { likeId: 'dlike_x1', peerPubkey: bobPk, withdrawnAt: 50, unlikeId: 'dunlike_x1' },
+        { likeId: 'dlike_x1', peerPubkey: bobPk, withdrawnAt: 60 },
+        { likeId: 'bad id!', peerPubkey: bobPk, withdrawnAt: 70 },
+        { likeId: 'dlike_x2', peerPubkey: 'not-a-key', withdrawnAt: 80 },
+      ],
+    })
+    expect(state.incomingLikeTombstones).toHaveLength(1)
+    expect(state.incomingLikeTombstones[0]).toMatchObject({
+      likeId: 'dlike_x1',
+      peerPubkey: bobPk,
+      withdrawnAt: 50,
+      unlikeId: 'dunlike_x1',
+    })
   })
 })
 

@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, nextTick, onMounted, reactive, ref, watch } from 'vue'
+import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
 import {
   Check,
   Clock,
@@ -26,6 +26,7 @@ import {
   X,
 } from '@lucide/vue'
 import BaseModal from './BaseModal.vue'
+import ProfileAvatar from './ProfileAvatar.vue'
 import DatingModerationPanel from './DatingModerationPanel.vue'
 import DatingProfileEditor from './DatingProfileEditor.vue'
 import DatingReportModal from './DatingReportModal.vue'
@@ -48,10 +49,12 @@ import {
 } from '../lib/datingProtocol'
 import type { DatingEnforcementDecision } from '../lib/datingGovernance'
 import { nostr } from '../lib/nostr'
+import { profileService } from '../lib/profileService'
+import { navigateToProfile, profileHref } from '../lib/profileNavigation'
 import { npubEncode } from 'nostr-tools/nip19'
 import { describeError, toast } from '../lib/ui'
 
-type Tab = 'discover' | 'likes' | 'matches' | 'messages' | 'profile' | 'settings' | 'moderation'
+type Tab = 'discover' | 'likes' | 'loves' | 'matches' | 'messages' | 'profile' | 'settings' | 'moderation'
 
 const service = datingService
 const activeTab = ref<Tab>('discover')
@@ -322,6 +325,10 @@ const detailCompatibility = computed(() => {
   return { compatibility: result, compatibilitySummary: compatibilitySummary(result) }
 })
 
+function openPublicProfile(pubkey: string): void {
+  navigateToProfile(pubkey)
+}
+
 async function openProfile(pubkey: string): Promise<void> {
   detailError.value = ''
   detailPhotoIndex.value = 0
@@ -359,7 +366,7 @@ async function likePubkey(pubkey: string): Promise<void> {
       activeTab.value = 'messages'
       await service.markMatchRead(res.match.matchId)
     } else {
-      toast('Like sent privately (NIP-44 encrypted).', 'success')
+      toast('Love sent privately (NIP-44 encrypted).', 'success')
     }
   } catch (err) {
     actionError.value = describeError(err)
@@ -396,7 +403,7 @@ async function blockPubkey(pubkey: string): Promise<void> {
 }
 
 // ---------------------------------------------------------------------------
-// Incoming likes
+// Received Loves (incoming)
 // ---------------------------------------------------------------------------
 
 const incomingLikesView = computed(() => {
@@ -404,20 +411,23 @@ const incomingLikesView = computed(() => {
   void service.privateState.value
   void service.cards.value
   void service.moderationState.value
-  return service.incomingLikeList().map((like) => ({
-    like,
-    card: service.getCard(like.fromPubkey) ?? null,
-  }))
+  return service.receivedLoves()
 })
 
-const incomingLikeCount = computed(() => incomingLikesView.value.length)
+const incomingLikeCount = computed(() => {
+  void service.clock.value
+  void service.privateState.value
+  void service.cards.value
+  void service.moderationState.value
+  return service.receivedLovesCount()
+})
 
 watch(
-  () => incomingLikesView.value.map((l) => `${l.like.fromPubkey}|${l.card?.updatedAt ?? 0}`).join(','),
+  () => incomingLikesView.value.map((l) => `${l.fromPubkey}|${l.card?.updatedAt ?? 0}|${l.matched}`).join(','),
   () => {
     for (const item of incomingLikesView.value) {
       if (item.card) ensureThumb(item.card)
-      else if (!actionBusy.value) void service.fetchProfileCard(item.like.fromPubkey).catch(() => undefined)
+      else if (!actionBusy.value) void service.fetchProfileCard(item.fromPubkey).catch(() => undefined)
     }
   },
   { immediate: true },
@@ -432,6 +442,95 @@ async function dismissIncoming(pubkey: string): Promise<void> {
   actionBusy.value = `dismiss:${pubkey}`
   try {
     await service.dismissIncomingLike(pubkey)
+  } catch (err) {
+    actionError.value = describeError(err)
+  } finally {
+    actionBusy.value = ''
+  }
+}
+
+// ---------------------------------------------------------------------------
+// My Loves (outgoing)
+// ---------------------------------------------------------------------------
+
+const lovesQuery = ref('')
+const lovesSort = ref<'recent' | 'oldest'>('recent')
+const lovesFilter = ref<'all' | 'matched' | 'unmatched'>('all')
+const lovesLimit = ref(12)
+const confirmRemoveLove = ref('')
+let confirmRemoveLoveTimer: ReturnType<typeof setTimeout> | null = null
+
+const outgoingLovesAll = computed(() => {
+  void service.clock.value
+  void service.privateState.value
+  void service.cards.value
+  void service.matches.value
+  return service.outgoingLoves().map((item) => ({
+    ...item,
+    name: item.card?.displayName ?? profileService.displayName(item.peerPubkey, shortNpubHex(item.peerPubkey)),
+    bio: item.card?.bio ?? '',
+  }))
+})
+
+const outgoingLovesFiltered = computed(() => {
+  const q = lovesQuery.value.trim().toLowerCase()
+  let list = outgoingLovesAll.value.filter((item) => {
+    if (lovesFilter.value === 'matched' && !item.matched) return false
+    if (lovesFilter.value === 'unmatched' && item.matched) return false
+    if (!q) return true
+    return (
+      item.name.toLowerCase().includes(q) ||
+      item.bio.toLowerCase().includes(q) ||
+      item.peerPubkey.toLowerCase().includes(q) ||
+      shortNpubHex(item.peerPubkey).toLowerCase().includes(q)
+    )
+  })
+  list = [...list].sort((a, b) =>
+    lovesSort.value === 'recent'
+      ? b.sentAt - a.sentAt || a.peerPubkey.localeCompare(b.peerPubkey)
+      : a.sentAt - b.sentAt || a.peerPubkey.localeCompare(b.peerPubkey),
+  )
+  return list
+})
+
+const outgoingLovesView = computed(() => outgoingLovesFiltered.value.slice(0, lovesLimit.value))
+const outgoingLovesHasMore = computed(() => outgoingLovesFiltered.value.length > outgoingLovesView.value.length)
+
+watch(
+  () => outgoingLovesAll.value.map((l) => `${l.peerPubkey}|${l.card?.updatedAt ?? 0}`).join(','),
+  () => {
+    const pks = outgoingLovesAll.value.map((l) => l.peerPubkey)
+    if (pks.length) profileService.ensureProfiles(pks)
+    for (const item of outgoingLovesAll.value) {
+      if (item.card) ensureThumb(item.card)
+      else void service.fetchProfileCard(item.peerPubkey).catch(() => undefined)
+    }
+  },
+  { immediate: true },
+)
+
+watch([lovesQuery, lovesSort, lovesFilter], () => {
+  lovesLimit.value = 12
+})
+
+async function removeOutgoingLove(pubkey: string): Promise<void> {
+  if (confirmRemoveLove.value !== pubkey) {
+    confirmRemoveLove.value = pubkey
+    if (confirmRemoveLoveTimer) clearTimeout(confirmRemoveLoveTimer)
+    confirmRemoveLoveTimer = setTimeout(() => {
+      confirmRemoveLove.value = ''
+      confirmRemoveLoveTimer = null
+    }, 4500)
+    return
+  }
+  confirmRemoveLove.value = ''
+  if (confirmRemoveLoveTimer) clearTimeout(confirmRemoveLoveTimer)
+  confirmRemoveLoveTimer = null
+  actionError.value = ''
+  actionBusy.value = `unlove:${pubkey}`
+  try {
+    const res = await service.unlike(pubkey)
+    if (res.withdrawn) toast('Love removed. Existing matches and conversations were kept.', 'success')
   } catch (err) {
     actionError.value = describeError(err)
   } finally {
@@ -841,7 +940,8 @@ function setSettingsTabVisibility<K extends keyof DatingSettings>(key: K, ev: Ev
 const tabs = computed(() => {
   const list: Array<{ id: Tab; label: string; icon: unknown; badge?: number }> = [
     { id: 'discover', label: 'Discover', icon: Sparkles },
-    { id: 'likes', label: 'Likes', icon: Heart, badge: incomingLikeCount.value || undefined },
+    { id: 'likes', label: 'Received Loves', icon: Heart, badge: incomingLikeCount.value || undefined },
+    { id: 'loves', label: 'My Loves', icon: Heart, badge: outgoingLovesAll.value.length || undefined },
     { id: 'matches', label: 'Matches', icon: Users, badge: activeMatches.value.length || undefined },
     { id: 'messages', label: 'Messages', icon: MessageSquare, badge: totalUnread.value || undefined },
     { id: 'profile', label: 'My Profile', icon: UserRound },
@@ -865,10 +965,39 @@ watch(
   },
 )
 
+function parseDatingLocation(): void {
+  try {
+    const hash = location.hash
+    if (!hash.startsWith('#/dating')) return
+    const q = hash.indexOf('?')
+    if (q < 0) return
+    const params = new URLSearchParams(hash.slice(q + 1))
+    const tabParam = params.get('tab')
+    const valid: Tab[] = ['discover', 'likes', 'loves', 'matches', 'messages', 'profile', 'settings', 'moderation']
+    if (tabParam && (valid as string[]).includes(tabParam) && (tabParam !== 'moderation' || isModerator.value)) {
+      activeTab.value = tabParam as Tab
+    }
+    const matchParam = params.get('match')
+    if (matchParam) {
+      selectedMatchId.value = matchParam
+      activeTab.value = 'messages'
+    }
+  } catch {
+    /* ignore malformed hash */
+  }
+}
+
 onMounted(() => {
   loadFilterDraft()
   loadTrustDrafts()
+  parseDatingLocation()
+  window.addEventListener('hashchange', parseDatingLocation)
   if (!service.profile.value) activeTab.value = 'profile'
+})
+
+onBeforeUnmount(() => {
+  window.removeEventListener('hashchange', parseDatingLocation)
+  if (confirmRemoveLoveTimer) clearTimeout(confirmRemoveLoveTimer)
 })
 
 watch(isModerator, (value) => {
@@ -1090,7 +1219,7 @@ watch(isModerator, (value) => {
 
         <div v-if="discoveryItems.length" class="discover-grid" data-testid="dating-discover-grid">
           <article v-for="item in discoveryItems" :key="item.card.pubkey" class="dating-card panel" data-testid="dating-discover-card">
-            <button type="button" class="card-photo-btn" @click="openProfile(item.card.pubkey)">
+            <button type="button" class="card-photo-btn" :title="`Open ${item.card.displayName}'s public profile`" @click="openPublicProfile(item.card.pubkey)">
               <img v-if="cardThumb(item.card)" :src="cardThumb(item.card)" :alt="item.card.displayName" class="card-photo" />
               <span v-else class="card-photo placeholder"><UserRound :size="42" /></span>
               <span class="compat-badge">{{ item.compatibility.score }}% match</span>
@@ -1120,7 +1249,7 @@ watch(isModerator, (value) => {
                   data-testid="dating-like-btn"
                   @click="likePubkey(item.card.pubkey)"
                 >
-                  <Heart :size="14" /> Like
+                  <Heart :size="14" /> Love
                 </button>
                 <button
                   type="button"
@@ -1166,64 +1295,81 @@ watch(isModerator, (value) => {
         </div>
       </section>
 
-      <!-- Likes -->
+      <!-- Received Loves -->
       <section v-if="activeTab === 'likes'" class="dating-section" data-testid="dating-likes">
         <div v-if="settings.showIncomingLikes === 'hidden'" class="empty-state panel">
           <EyeOff :size="22" />
           <div>
-            <strong>Incoming likes are hidden</strong>
-            <p>Your Dating settings hide incoming likes. Change this under Settings → Inbox privacy.</p>
+            <strong>Incoming Loves are hidden</strong>
+            <p>Your Dating settings hide received Loves. Change this under Settings → Inbox privacy.</p>
           </div>
           <button type="button" class="btn btn-soft btn-sm" @click="selectTab('settings')">Open Settings</button>
         </div>
         <div v-else-if="settings.showIncomingLikes === 'count-only'" class="empty-state panel">
           <Heart :size="22" />
           <div>
-            <strong>{{ incomingLikeCount }} incoming like{{ incomingLikeCount === 1 ? '' : 's' }}</strong>
-            <p>You chose to show only the count of incoming likes. Change this under Settings → Inbox privacy to see who liked you.</p>
+            <strong>{{ incomingLikeCount }} received Love{{ incomingLikeCount === 1 ? '' : 's' }}</strong>
+            <p>You chose to show only the count of received Loves. Change this under Settings → Inbox privacy to see who sent Love.</p>
           </div>
           <button type="button" class="btn btn-soft btn-sm" @click="selectTab('settings')">Change privacy</button>
         </div>
         <template v-else>
           <div class="section-intro">
-            <h2>Incoming likes</h2>
+            <h2>Received Loves</h2>
             <p class="muted">
-              Likes arrive as NIP-44 encrypted envelopes. Like someone back to create a mutual match. Nobody sees who
-              you liked unless you both like each other.
+              Loves arrive as NIP-44 encrypted letters. Send Love back to create a mutual Match, dismiss unwanted
+              attention, block or report the sender, or open their public profile.
             </p>
           </div>
           <div v-if="incomingLikesView.length" class="discover-grid" data-testid="dating-incoming-likes">
-            <article v-for="item in incomingLikesView" :key="item.like.likeId" class="dating-card panel" data-testid="dating-discover-card">
-              <button type="button" class="card-photo-btn" @click="openProfile(item.like.fromPubkey)">
+            <article v-for="item in incomingLikesView" :key="item.likeId" class="dating-card panel" data-testid="dating-discover-card" :data-like-id="item.likeId" :data-matched="item.matched ? 'true' : 'false'">
+              <button type="button" class="card-photo-btn" :title="`Open ${item.card?.displayName ?? 'sender'}'s public profile`" @click="openPublicProfile(item.fromPubkey)">
                 <img v-if="cardThumb(item.card)" :src="cardThumb(item.card)" :alt="item.card?.displayName || 'Profile'" class="card-photo" />
                 <span v-else class="card-photo placeholder"><UserRound :size="42" /></span>
               </button>
               <div class="card-body">
                 <div class="card-title-row">
-                  <h3>{{ item.card?.displayName ?? shortNpubHex(item.like.fromPubkey) }}<span v-if="item.card?.age">, {{ item.card.age }}</span></h3>
+                  <h3>{{ item.card?.displayName ?? shortNpubHex(item.fromPubkey) }}<span v-if="item.card?.age">, {{ item.card.age }}</span></h3>
+                  <span v-if="item.matched" class="badge badge-green">Matched</span>
                 </div>
-                <span class="card-meta"><Clock :size="12" /> Liked you {{ formatWhen(item.like.createdAt) }}</span>
+                <span class="card-meta"><Clock :size="12" /> Sent Love {{ formatWhen(item.createdAt) }}</span>
                 <p v-if="item.card?.bio" class="card-bio">{{ item.card.bio.slice(0, 140) }}{{ item.card.bio.length > 140 ? '…' : '' }}</p>
                 <p v-else-if="!item.card" class="muted small">Profile card not loaded yet — hidden profiles cannot be displayed.</p>
                 <div class="card-actions">
                   <button
+                    v-if="!item.matched"
                     type="button"
                     class="btn btn-primary btn-sm"
-                    :disabled="actionBusy === `like:${item.like.fromPubkey}` || !profile"
+                    :disabled="actionBusy === `like:${item.fromPubkey}` || !profile"
                     data-testid="dating-like-back"
-                    @click="likeIncoming(item.like.fromPubkey)"
+                    @click="likeIncoming(item.fromPubkey)"
                   >
-                    <Heart :size="14" /> Like back
+                    <Heart :size="14" /> Send Love back
+                  </button>
+                  <button
+                    v-if="item.matched && item.matchId"
+                    type="button"
+                    class="btn btn-primary btn-sm"
+                    data-testid="dating-received-open-chat"
+                    @click="openChat(item.matchId)"
+                  >
+                    <MessageSquare :size="14" /> Open chat
                   </button>
                   <button
                     type="button"
                     class="btn btn-outline btn-sm"
-                    :disabled="actionBusy === `dismiss:${item.like.fromPubkey}`"
-                    @click="dismissIncoming(item.like.fromPubkey)"
+                    :disabled="actionBusy === `dismiss:${item.fromPubkey}`"
+                    data-testid="dating-dismiss-love"
+                    @click="dismissIncoming(item.fromPubkey)"
                   >
                     Dismiss
                   </button>
-                  <button type="button" class="btn btn-ghost btn-sm" @click="openProfile(item.like.fromPubkey)">View</button>
+                  <button type="button" class="btn btn-ghost btn-sm" data-testid="dating-received-public-profile" @click="openPublicProfile(item.fromPubkey)">Public profile</button>
+                  <button type="button" class="btn btn-ghost btn-sm" data-testid="dating-received-detail" @click="openProfile(item.fromPubkey)">Dating details</button>
+                  <button type="button" class="btn btn-ghost btn-sm" :disabled="actionBusy === `block:${item.fromPubkey}`" data-testid="dating-received-block" @click="blockPubkey(item.fromPubkey)">Block</button>
+                  <button type="button" class="btn btn-ghost btn-sm card-report-btn" title="Report sender" aria-label="Report sender" data-testid="dating-received-report" @click="openReport(item.fromPubkey, item.card?.displayName ?? shortNpubHex(item.fromPubkey))">
+                    <Flag :size="13" />
+                  </button>
                 </div>
               </div>
             </article>
@@ -1231,12 +1377,90 @@ watch(isModerator, (value) => {
           <div v-else class="empty-state panel">
             <Heart :size="22" />
             <div>
-              <strong>No incoming likes right now</strong>
-              <p>When someone likes your profile, their encrypted like appears here.</p>
+              <strong>No received Loves right now</strong>
+              <p>When someone sends you Love, their encrypted letter appears here according to your inbox privacy.</p>
             </div>
             <button type="button" class="btn btn-soft btn-sm" @click="selectTab('discover')">Go to Discover</button>
           </div>
         </template>
+      </section>
+
+      <!-- My Loves (outgoing, private) -->
+      <section v-if="activeTab === 'loves'" class="dating-section" data-testid="dating-loves">
+        <div class="section-intro">
+          <h2>My Loves</h2>
+          <p class="muted">
+            Private list of users to whom you currently have an active outgoing Love. Only you can see this list;
+            it is stored in your NIP-44 self-encrypted Dating state and never published publicly.
+          </p>
+        </div>
+        <div class="panel loves-toolbar">
+          <label class="field">
+            <span class="field-label">Search outgoing Loves</span>
+            <input v-model="lovesQuery" class="input" type="search" placeholder="Name, bio or npub…" data-testid="dating-loves-search" />
+          </label>
+          <label class="field">
+            <span class="field-label">Sort</span>
+            <select v-model="lovesSort" class="select" data-testid="dating-loves-sort">
+              <option value="recent">Most recent first</option>
+              <option value="oldest">Oldest first</option>
+            </select>
+          </label>
+          <label class="field">
+            <span class="field-label">Match status</span>
+            <select v-model="lovesFilter" class="select" data-testid="dating-loves-filter">
+              <option value="all">All active Loves</option>
+              <option value="matched">Matched only</option>
+              <option value="unmatched">Not yet matched</option>
+            </select>
+          </label>
+          <span class="muted small loves-count" data-testid="dating-loves-count">{{ outgoingLovesFiltered.length }} active Love{{ outgoingLovesFiltered.length === 1 ? '' : 's' }}</span>
+        </div>
+        <div v-if="outgoingLovesView.length" class="loves-list" data-testid="dating-loves-list">
+          <article v-for="item in outgoingLovesView" :key="item.likeId" class="love-row panel" :data-pubkey="item.peerPubkey" :data-match-id="item.matchId || ''">
+            <button type="button" class="love-avatar-btn" :title="`Open ${item.name}'s public profile`" @click="openPublicProfile(item.peerPubkey)">
+              <img v-if="cardThumb(item.card)" :src="cardThumb(item.card)" :alt="item.name" />
+              <ProfileAvatar v-else :pubkey="item.peerPubkey" :name="item.name" size="md" :link="false" />
+            </button>
+            <div class="love-copy">
+              <div class="love-title-row">
+                <strong>{{ item.name }}</strong>
+                <span v-if="item.matched" class="badge badge-green">Matched</span>
+                <span v-else class="badge">Love sent</span>
+              </div>
+              <span class="muted small mono">{{ shortNpubHex(item.peerPubkey) }}</span>
+              <p v-if="item.bio" class="muted small love-bio">{{ item.bio.slice(0, 180) }}{{ item.bio.length > 180 ? '…' : '' }}</p>
+              <span class="muted small">Love sent {{ formatWhen(item.sentAt) }}</span>
+            </div>
+            <div class="love-actions">
+              <button type="button" class="btn btn-outline btn-sm" data-testid="dating-love-public-profile" @click="openPublicProfile(item.peerPubkey)">Public profile</button>
+              <button type="button" class="btn btn-outline btn-sm" data-testid="dating-love-dating-profile" @click="openProfile(item.peerPubkey)">Dating profile</button>
+              <button v-if="item.matched && item.matchId" type="button" class="btn btn-primary btn-sm" data-testid="dating-love-open-chat" @click="openChat(item.matchId)">Open chat</button>
+              <button
+                type="button"
+                class="btn btn-ghost btn-sm love-remove"
+                :disabled="actionBusy === `unlove:${item.peerPubkey}`"
+                data-testid="dating-love-remove"
+                @click="removeOutgoingLove(item.peerPubkey)"
+              >
+                <Heart :size="13" /> {{ confirmRemoveLove === item.peerPubkey ? 'Confirm Remove Love' : 'Remove Love' }}
+              </button>
+            </div>
+          </article>
+          <div v-if="outgoingLovesHasMore" class="load-more-row">
+            <button type="button" class="btn btn-outline" data-testid="dating-loves-load-more" @click="lovesLimit += 12">
+              Load more Loves ({{ outgoingLovesView.length }} of {{ outgoingLovesFiltered.length }})
+            </button>
+          </div>
+        </div>
+        <div v-else class="empty-state panel" data-testid="dating-loves-empty">
+          <Heart :size="22" />
+          <div>
+            <strong>{{ outgoingLovesAll.length ? 'No outgoing Loves match these filters' : 'No active outgoing Loves' }}</strong>
+            <p>Send Love from any public profile or Dating discovery card. Withdrawing Love removes it from this list without deleting existing Matches or conversations.</p>
+          </div>
+          <button type="button" class="btn btn-soft btn-sm" @click="selectTab('discover')">Discover profiles</button>
+        </div>
       </section>
 
       <!-- Matches -->
@@ -1250,7 +1474,7 @@ watch(isModerator, (value) => {
         </div>
         <div v-if="activeMatches.length" class="match-grid" data-testid="dating-match-grid">
           <article v-for="item in activeMatches" :key="item.match.matchId" class="match-card panel">
-            <button type="button" class="card-photo-btn match-photo-btn" @click="openProfile(item.match.peerPubkey)">
+            <button type="button" class="card-photo-btn match-photo-btn" :title="`Open ${item.peerCard?.displayName ?? 'match'}'s public profile`" @click="openPublicProfile(item.match.peerPubkey)">
               <img v-if="cardThumb(item.peerCard)" :src="cardThumb(item.peerCard)" :alt="item.peerCard?.displayName || 'Match'" class="card-photo" />
               <span v-else class="card-photo placeholder"><Heart :size="34" /></span>
               <span v-if="item.view && item.view.unread > 0" class="unread-badge">{{ item.view.unread }}</span>
@@ -1272,7 +1496,7 @@ watch(isModerator, (value) => {
                 <button type="button" class="btn btn-primary btn-sm" data-testid="dating-open-chat" @click="openChat(item.match.matchId)">
                   <MessageSquare :size="14" /> Message
                 </button>
-                <button type="button" class="btn btn-outline btn-sm" @click="openProfile(item.match.peerPubkey)">Profile</button>
+                <button type="button" class="btn btn-outline btn-sm" @click="openPublicProfile(item.match.peerPubkey)">Profile</button>
                 <button type="button" class="btn btn-ghost btn-sm" :disabled="actionBusy === `rotate:${item.match.matchId}`" @click="rotateKey(item.match.matchId)">
                   <Repeat :size="13" /> Rotate key
                 </button>
@@ -1372,7 +1596,7 @@ watch(isModerator, (value) => {
                 </div>
               </div>
               <div class="chat-head-actions">
-                <button type="button" class="btn btn-ghost btn-sm" @click="openProfile(selectedMatchView.match.peerPubkey)">Profile</button>
+                <button type="button" class="btn btn-ghost btn-sm" @click="openPublicProfile(selectedMatchView.match.peerPubkey)">Profile</button>
                 <button
                   type="button"
                   class="btn btn-ghost btn-sm"
@@ -1912,6 +2136,7 @@ watch(isModerator, (value) => {
           >
             Block
           </button>
+          <a class="btn btn-outline btn-sm" :href="profileHref(detailCard.pubkey)" data-testid="dating-detail-public-profile">Public profile</a>
           <button
             type="button"
             class="btn btn-outline"
@@ -3166,5 +3391,33 @@ watch(isModerator, (value) => {
 .unified-moderation-note p {
   margin: 0;
   line-height: 1.5;
+}
+
+.loves-toolbar {
+  display: grid;
+  grid-template-columns: minmax(180px, 1fr) 170px 180px auto;
+  gap: 10px;
+  align-items: end;
+  padding: 12px;
+}
+.loves-toolbar .field { margin: 0; }
+.loves-count { align-self: center; justify-self: end; }
+.loves-list { display: flex; flex-direction: column; gap: 8px; }
+.love-row { display: flex; align-items: center; gap: 11px; padding: 11px; flex-wrap: wrap; }
+.love-avatar-btn { width: 56px; height: 56px; border-radius: 14px; overflow: hidden; border: 1px solid var(--border); background: rgba(255,255,255,0.04); padding: 0; cursor: pointer; display: inline-flex; align-items: center; justify-content: center; flex: none; }
+.love-avatar-btn img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.love-copy { flex: 1; min-width: 190px; display: flex; flex-direction: column; gap: 2px; }
+.love-title-row { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+.love-title-row strong { font-size: 14px; }
+.love-bio { margin: 2px 0; line-height: 1.45; }
+.love-actions { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+.love-remove { color: var(--red); }
+@media (max-width: 820px) {
+  .loves-toolbar { grid-template-columns: 1fr 1fr; }
+  .loves-count { justify-self: start; }
+}
+@media (max-width: 540px) {
+  .loves-toolbar { grid-template-columns: 1fr; }
+  .love-actions .btn { flex: 1; }
 }
 </style>

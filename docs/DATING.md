@@ -24,12 +24,14 @@ marketplace and donations. There is no separate Dating account or password.
   by `NostrService` (`src/lib/nostr.ts`), generated on first run or imported as an
   `nsec1…` key in Settings. Public key is exposed as `npub1…`/64-hex. Every Dating
   event is signed locally with that key and verified before use.
-- **Evaluated but not implemented in this client:** NIP-07 browser-extension signing,
+- **Optional public-event signer (not sufficient for Dating):** the shared
+  `NostrService` now supports an explicitly connected NIP-07 browser-extension signer
+  for standard public events (notes, follows, lists, articles, zaps, relay auth) and
+  NIP-49 encrypted key export/import. Dating still requires the local identity key:
+  its NIP-44/NIP-04 envelope construction, NIP-44 self-encrypted private state and
+  synchronous kind-4/kind-300xx signing paths use local key material directly, and
   NIP-46 remote signing (Nostr Connect/bunker) and NIP-55 Android signer intents are
-  not currently exposed by the repo's `NostrService`. They can be added behind the
-  same signing/encryption interface; the Dating payloads/events do not assume local
-  key storage, but NIP-44/NIP-04 envelope construction currently uses local key material
-  directly. Until those signers exist, Dating docs/UI must not claim they work.
+  not implemented. Dating docs/UI must not claim NIP-07-only or remote-signer support.
 - **Identity switch:** changing/importing an identity reloads Dating private state for
   the new pubkey; local cache is stored per pubkey under
   `nw.v1.dating.private.<pubkey>`.
@@ -45,7 +47,7 @@ and hashtag isolation apply. Private matching data does not go in clear event fi
 | Kind | Name | Relay behaviour | Author | Content / purpose |
 | --- | --- | --- | --- | --- |
 | `30090` | `DATING_PROFILE` | Addressable (`d = author pubkey`), replaceable | Profile owner | AES-256-GCM directory-encrypted `dating-card` or `dating-tombstone` JSON. Card contains only fields/photos permitted by visibility switches, age proof and optional issuer credential. Tombstone hides/deactivates profile. |
-| `30091` | `DATING_PRIVATE` | Addressable (`d = "private"`), replaceable | Profile owner | Self-addressed NIP-44 encrypted private state (DOB, full profile, preferences, settings, likes/passes, blocks, matches, local report/appeal summaries). |
+| `30091` | `DATING_PRIVATE` | Addressable (`d = "private"`), replaceable | Profile owner | Self-addressed NIP-44 encrypted private state (DOB, full profile, preferences, settings, durable outgoing Love records + legacy `liked` list, incoming like tombstones, passes/blocks, matches, local report/appeal summaries). |
 | `30092` | `DATING_PHOTO_CHUNK` | Addressable (`d = "<blobId>-p<index>"`), replaceable | Photo owner | AES-256-GCM encrypted photo blob split into base64 ciphertext chunks (`dating-blob-chunk` payload). Contains preview + thumbnail data URLs inside ciphertext; never plaintext image. |
 | `30094` | `DATING_REPORT` | Addressable (`d = reportId`) | Reporter | Sealed envelope (`dating-sealed`, entity `report`) encrypted to currently active moderators + governance roots. Contains category, description, optional context, selected match messages, evidence file refs + evidence AES keys. No target `p` tag. |
 | `30095` | `DATING_GOVERNANCE` | Addressable (`d = "dating-governance"`), replaceable latest-wins | Configured governance root only | Signed moderator role registry (`dating-governance`, sequence, moderator add/remove timestamps). Only root-signed events accepted. Relays normally keep only the latest addressable event; member add/remove history may only survive on archival relays/clients. |
@@ -53,7 +55,7 @@ and hashtag isolation apply. Private matching data does not go in clear event fi
 | `30098` | `DATING_EVIDENCE_CHUNK` | Addressable (`d = "<blobId>-p<index>"`), replaceable | Report/appeal author | AES-256-GCM encrypted evidence blob chunk, with optional NIP-40 `expiration` tag at retention deadline. |
 | `30099` | `DATING_APPEAL` | Addressable (`d = appealId`) | Applicant | Sealed envelope (entity `appeal`) with target decision event id, explanation and optional evidence file refs/keys encrypted to active moderators + roots. No target `p` tag. |
 | `1076` | `DATING_MODERATION_ACTION` | Regular, stored (immutable) | Active scoped moderator / governance root | Unified signed moderation/audit action: Dating/Dating-scope actions plus platform 1-of-N post/product/store/profile/account decisions, product edits, store publishing bans, governance role changes and `ceil(N/2)` escrow/dispute quorum approvals. Public audit record with reason/policy/expiry/target; original actions are never edited/deleted. |
-| `4` | Existing NIP-04 DM transport | Regular, stored | Sender | Dating carries NIP-44 encrypted `dating-envelope` JSON letters (like, match-profile, message, key-rotate, unmatch) in kind-4 events alongside ordinary DMs. Messenger routes Dating envelopes to `DatingService` and does not display them in normal threads. Older clients cannot decrypt NIP-44 envelopes as NIP-04 and ignore them. |
+| `4` | Existing NIP-04 DM transport | Regular, stored | Sender | Dating carries NIP-44 encrypted `dating-envelope` JSON letters (like, unlike, match-profile, message, key-rotate, unmatch) in kind-4 events alongside ordinary DMs. Messenger routes Dating envelopes to `DatingService` and does not display them in normal threads. Older clients cannot decrypt NIP-44 envelopes as NIP-04 and ignore them. |
 
 Dating kind constants live in `KINDS` in `src/lib/protocol.ts`; templates, parsers, validators,
 limits and compatibility helpers live in `src/lib/datingProtocol.ts`.
@@ -118,7 +120,10 @@ in localStorage per identity. It contains:
     "notifyMatches": true, "notifyMessages": true,
     "notifyModeration": true, "notifyReports": true
   },
-  "liked": ["hex pubkeys"], "passed": ["…"], "blocked": ["…"],
+  "liked": ["hex pubkeys"], // derived active outgoing Love pubkeys (legacy compatible)
+  "outgoingLikes": [{ "likeId": "dlike_…", "peerPubkey": "…", "sentAt": 0, "status": "active|withdrawn", "withdrawnAt": 0, "unlikeId": "dunlike_…" }],
+  "incomingLikeTombstones": [{ "likeId": "dlike_…", "peerPubkey": "…", "withdrawnAt": 0, "unlikeId": "dunlike_…" }],
+  "passed": ["…"], "blocked": ["…"],
   "matches": [{
     "matchId": "match_…", "peerPubkey": "…", "matchedAt": 0,
     "status": "active|unmatched", "unmatchedAt": 0, "unmatchedBy": "…",
@@ -191,13 +196,41 @@ are ignored. Private state publication failures keep local data and log a warnin
 
 ## 5. Likes, matches and match messaging
 
-### Likes
-- A like is a NIP-44 encrypted kind-4 `dating-envelope` letter
-  (`kind:"like"`, likeId, from/to pubkeys, profileUpdatedAt). Only the recipient can
-  decrypt it.
-- Recipient stores incoming likes in memory for the session; UI visibility follows
-  `showIncomingLikes` (`visible`, `count-only`, `hidden`). Dismissing adds a pass.
-- Likes are deduplicated by likeId and hidden if blocked/passed/already matched.
+### Loves
+- Love is a NIP-44 encrypted kind-4 `dating-envelope` letter
+  (`kind:"like"`, `likeId`, `fromPubkey`/`toPubkey`, `profileUpdatedAt`, `createdAt`).
+  Only the recipient can decrypt it. Public profiles expose Love / Loved / Remove Love
+  states derived from private state plus the privacy-filtered public Dating card.
+- Recipient stores incoming Loves in memory for the session; UI visibility follows
+  `showIncomingLikes` (`visible`, `count-only`, `hidden`). `receivedLoves()` returns
+  entries only in `visible` mode; `receivedLovesCount()` returns counts for visible or
+  `count-only` and `0` for hidden. Dismissing adds a pass.
+- Loves are deduplicated by `likeId`; sending Love is idempotent while an active
+  outgoing Love exists (same `likeId`, no duplicate kind-4 event), with optimistic UI
+  and rollback/retry on send failure.
+- Outgoing Loves are persisted as durable `outgoingLikes` records in kind-30091 private
+  state keyed by `likeId` with `status: active|withdrawn`, `sentAt`, `withdrawnAt` and
+  `unlikeId`. `liked` remains a derived active pubkey list for backward compatibility;
+  old states with only `liked` migrate to deterministic `dlegacy_…` records.
+
+### Encrypted Love withdrawal (`unlike`) — Unlike ≠ Unmatch
+- Withdrawing Love sends a NIP-44 encrypted kind-4 `dating-envelope` letter
+  `{ kind:"unlike", unlikeId, likeId, fromPubkey, toPubkey, createdAt }` referencing
+  the stable original `likeId`. `unlike()` is idempotent (no active Love → no event).
+- Sender optimistically marks the outgoing record `withdrawn` (persisted privately) and
+  rolls back on send failure; receiver removes its incoming Love and persists an
+  `incomingLikeTombstones` entry keyed by `likeId`.
+- Ordering safety: a delayed/replayed or out-of-order `like` whose `likeId` is
+  tombstoned is ignored; a like older than the stored incoming Love is ignored; an
+  `unlike` arriving before its `like` leaves a tombstone that blocks the delayed like.
+  For legacy records whose original id is unknown, receiver fallback accepts an
+  `unlike` when `unlike.createdAt >= existing.createdAt`. `unlike` is processed even if
+  the sender is blocked (it only removes a relationship). A later fresh `like` with a
+  new id is accepted normally.
+- **Unlike never unmatches or deletes conversations:** active Match records, keys,
+  messages and message history remain; `unmatch()` is unchanged and still marks the
+  match unmatched and disables future sends. Unknown/future Dating letter kinds are
+  rejected by normalization and ignored gracefully by the service.
 
 ### Mutual matches
 - `matchId = "match_" + SHA-256("nostr-pub/dating-match-id-v1|" + sorted(pubkeyA,pubkeyB).join("|")).slice(0,48)`
@@ -478,15 +511,23 @@ erased.
 
 Dedicated `#/dating` view (`src/components/DatingView.vue` plus
 `DatingProfileEditor.vue`, `DatingModerationPanel.vue`, `DatingReportModal.vue`) in the
-existing warm pub design:
+existing warm pub design. The same `DatingProfileEditor` is embedded on the owner's
+public profile (`#/profile/{npub}`), and every public profile (and the compatibility
+`SocialProfileModal`) renders the shared `PublicProfileContent` with a privacy-filtered
+Dating card, Love panel and Dating section; see [`docs/PUBLIC_PROFILES.md`](./PUBLIC_PROFILES.md):
 
 - **Discover**: onboarding if no profile; search + filter panel (age, location, distance,
   languages, interests/hobbies/lifestyle, interest mode/min shared, coarse geo toggle);
   cards with photo, name/age, location/distance, bio snippet, tags, shared-trait score,
-  Like/Pass/View/Report; load more; profile detail modal with photo gallery, full card,
-  compatibility breakdown, age proof/credential badges, Like/Pass/Block/Report.
-- **Likes**: respects `visible`/`count-only`/`hidden`; incoming cards with Like back /
-  Dismiss / View.
+  Love/Pass/View/Report; card photo opens the shared public profile route; load more;
+  profile detail modal with photo gallery, full card, compatibility breakdown, age
+  proof/credential badges, Public profile/Love/Pass/Block/Report.
+- **Received Loves**: respects `visible`/`count-only`/`hidden`; incoming cards with
+  Love back (hidden when already matched), Open chat, Dismiss, Public profile, Dating
+  details, Block and Report; matched state reuses deterministic match ids.
+- **My Loves**: private active outgoing Loves only, with search, recent/oldest sort,
+  all/matched/unmatched filter, progressive load-more, public profile/Dating details/
+  open chat links and confirmation Remove Love (encrypted `unlike`, Matches preserved).
 - **Matches**: active matches with photo/name, unread count, last message, key epoch,
   Message/Profile/Rotate key/Unmatch/Block/Report; ended matches list.
 - **Messages**: conversation list + chat pane; E2E text and image attachments; key
@@ -563,7 +604,7 @@ existing warm pub design:
 Also available on `window.NostrWebRTC.dating` and `window.NostrHall.dating`.
 
 - `status()` → loading/ready/isModerator/trustedRoots/ageIssuers/profile summary/
-  enforcement/governance/blocked/matches/cards.
+  enforcement/governance/blocked/matches/outgoingLoves/cards.
 - `configureGovernanceRoots(roots)`, `configureAgeIssuers(issuers)`.
 - Profile: `profile()`, `saveProfile(input)`, `setVisibility(v)`, `deactivateProfile()`,
   `deleteProfile()`.
@@ -571,10 +612,11 @@ Also available on `window.NostrWebRTC.dating` and `window.NostrHall.dating`.
   `reorderPhotos(ids)`, `deletePhoto(id)`, `photoUrl(ownerPubkey, photoId, variant?)`.
 - Discovery: `discover({ query?, limit?, offset?, preferences? })`,
   `card(pubkey)`, `fetchCard(pubkey)`.
-- Likes/matches: `incomingLikes()`, `like(pubkey)`, `pass(pubkey)`, `block(pubkey)`,
-  `unblock(pubkey)`, `dismissIncomingLike(pubkey)`, `matches()`, `match(matchId)`,
-  `messages(matchId)`, `sendMessage(matchId, text, attachment?)`, `markMatchRead(id)`,
-  `unmatch(id)`, `rotateMatchKey(id)`.
+- **Loves/matches**: `incomingLikes()`, `receivedLoves()`, `receivedLovesCount()`,
+  `outgoingLoves()`, `loveState(pubkey)`, `like(pubkey)`, `unlike(pubkey)`,
+  `pass(pubkey)`, `block(pubkey)`, `unblock(pubkey)`, `dismissIncomingLike(pubkey)`,
+  `matches()`, `match(matchId)`, `messages(matchId)`, `sendMessage(matchId, text,
+  attachment?)`, `markMatchRead(id)`, `unmatch(id)`, `rotateMatchKey(id)`.
 - Preferences/settings: `preferences()`, `updatePreferences(patch)`, `settings()`,
   `updateSettings(patch)`.
 - Enforcement & reports: `enforcement(pubkey)`, `myDecisions()`, `submitReport(input)`,
@@ -612,6 +654,12 @@ Direct protocol helpers/templates are exported from `datingProtocol.ts`,
   appeal review/overturn, original audit preserved, immediate moderator demotion + API
   denial, second report excluding demoted moderator as recipient, repeat warning/
   restriction/permanent removal, audit trail, public vs sealed data checks.
+- **E2E (`tests/e2e/public-profiles.spec.ts`):** shared `#/profile/...` route,
+  metadata/NIP-05, profile navigation (feeds/comments/search/mentions/following/DMs/
+  notifications), Love/Loved/Remove Love rollback/retry/idempotency, encrypted unlike +
+  tombstones + delayed-old-like rejection, Unlike ≠ Unmatch/conversation survival,
+  embedded editor sync to discovery, Dating card/hidden profile privacy, My Loves and
+  Received Loves management/privacy/blocking. Full report: [`docs/PUBLIC_PROFILES.md`](./PUBLIC_PROFILES.md).
 - Run: `npm run typecheck`, `npm test`, `npm run build`, `npm run test:e2e` and rebuild
   signed Android APK per repository rules.
 
@@ -647,8 +695,10 @@ Direct protocol helpers/templates are exported from `datingProtocol.ts`,
    addressable document, so relays keep only the latest snapshot; rootless mode uses
    per-sequence `d` tags to retain the validating chain, but relays may still prune
    history (clients then fail closed). Production deployments should configure roots.
-8. **Local key security.** Current auth is local nsec key; XSS/malicious extensions/
-   device compromise can access keys and decrypted state; NIP-07/46/55 not implemented yet.
+8. **Local key security.** Dating auth/encryption uses the local nsec key; XSS/malicious
+   extensions/device compromise can access keys and decrypted state. The optional NIP-07
+   signer only signs standard public events (not Dating NIP-44/NIP-04 crypto), and
+   NIP-46/NIP-55 signers are not implemented yet.
    LocalStorage cache stores encrypted private state envelope only, not raw plaintext, but
    the key lives in this client.
 9. **No report/appeal global consensus on evidence retention.** Retention uses sealed

@@ -14,6 +14,7 @@
  *   GET  /stats    counts and connection info
  *   GET  /events   stored events (?kind=30069&t=nostr-webrtc&author=<hex>)
  *   POST /reset    wipe all stored events
+ *   POST /control  test-only switches (e.g. { rejectPublishes: true }) to exercise rollback paths
  */
 import http from 'node:http'
 import { WebSocketServer } from 'ws'
@@ -30,6 +31,8 @@ const replaceIndex = new Map()
 let deletedIds = new Map()
 /** @type {Map<string, number>} deleted addresses -> deletion created_at */
 let deletedAddresses = new Map()
+/** Test-only switch: reject incoming EVENT publishes to exercise client failure/rollback paths. */
+let rejectPublishes = false
 /** @type {Map<import('ws').WebSocket, Map<string, any[]>>} */
 const clients = new Map()
 
@@ -143,6 +146,7 @@ function ingest(ev) {
     valid = false
   }
   if (!valid) return { ok: false, message: 'invalid: bad signature or id' }
+  if (rejectPublishes) return { ok: false, message: 'error: test relay rejecting publishes' }
   if (isExpired(ev)) return { ok: true, message: 'duplicate: expired event ignored' }
   if (deletedIds.has(ev.id) && (deletedIds.get(ev.id) ?? 0) >= ev.created_at) {
     return { ok: true, message: 'duplicate: deleted event ignored' }
@@ -297,7 +301,18 @@ const server = http.createServer(async (req, res) => {
     replaceIndex.clear()
     deletedIds = new Map()
     deletedAddresses = new Map()
+    rejectPublishes = false
     return json(200, { ok: true })
+  }
+  if (url.pathname === '/control' && req.method === 'POST') {
+    const body = await readBody(req)
+    try {
+      const parsed = JSON.parse(body || '{}')
+      if (typeof parsed.rejectPublishes === 'boolean') rejectPublishes = parsed.rejectPublishes
+    } catch {
+      return json(400, { ok: false, error: 'invalid JSON' })
+    }
+    return json(200, { ok: true, rejectPublishes })
   }
   if (url.pathname === '/') {
     return json(200, { name: 'nostr-webrtc-dev-relay', events: events.size, connections: clients.size })

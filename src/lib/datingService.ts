@@ -63,10 +63,13 @@ import {
   type DatingEvidenceFile,
   type DatingGovernancePayload,
   type DatingLetter,
+  type DatingUnlikeLetter,
   type DatingMessagePayload,
   type DatingModerationActionPayload,
   type DatingModerationActionRecord,
   type DatingModerationNotePayload,
+  type DatingOutgoingLikeRecord,
+  type DatingIncomingLikeTombstone,
   type DatingPhotoEntry,
   type DatingPhotoVisibility,
   type DatingPreferences,
@@ -218,6 +221,37 @@ export interface DatingMessage {
   createdAt: number
   keyEpoch: number
   status: 'sending' | 'sent' | 'failed'
+}
+
+export interface DatingLoveState {
+  pubkey: string
+  self: boolean
+  loved: boolean
+  likeId: string | null
+  sentAt: number | null
+  matched: boolean
+  matchId: string | null
+  blocked: boolean
+  hasDatingProfile: boolean
+  targetAvailable: boolean
+  canLike: boolean
+  canRemoveLove: boolean
+  reason: string
+}
+
+export interface DatingOutgoingLoveView {
+  likeId: string
+  peerPubkey: string
+  sentAt: number
+  matched: boolean
+  matchId: string | null
+  card: DatingDiscoverableCard | null
+}
+
+export interface DatingReceivedLoveView extends DatingIncomingLike {
+  matched: boolean
+  matchId: string | null
+  card: DatingDiscoverableCard | null
 }
 
 export interface DatingDiscoveryItem {
@@ -1607,19 +1641,112 @@ export class DatingService {
     pushNotification({ id, kind: 'dating', title, body, href: '#/dating' })
   }
 
-  incomingLikeList(): DatingIncomingLike[] {
+  private rawReceivedLoves(): DatingReceivedLoveView[] {
     const state = this.currentState()
     const nowTs = Date.now()
-    return this.incomingLikes.value.filter((like) => {
-      if (like.dismissed) return false
-      if (state.blocked.includes(like.fromPubkey) || state.passed.includes(like.fromPubkey)) return false
-      if (state.matches.some((m) => m.peerPubkey === like.fromPubkey)) return false
-      if (this.isPlatformProfileHidden(like.fromPubkey, nowTs)) return false
-      return !isDatingInteractionBlocked(enforcementForPubkey(this.moderationState.value, like.fromPubkey, nowTs))
-    })
+    const out: DatingReceivedLoveView[] = []
+    for (const like of this.incomingLikeMap.values()) {
+      if (like.dismissed) continue
+      if (state.blocked.includes(like.fromPubkey) || state.passed.includes(like.fromPubkey)) continue
+      if (this.isPlatformProfileHidden(like.fromPubkey, nowTs)) continue
+      if (isDatingInteractionBlocked(enforcementForPubkey(this.moderationState.value, like.fromPubkey, nowTs))) continue
+      const match = state.matches.find((m) => m.peerPubkey === like.fromPubkey && m.status === 'active')
+      out.push({
+        ...like,
+        matched: !!match,
+        matchId: match?.matchId ?? null,
+        card: this.cards.value[like.fromPubkey] ?? match?.peerCard ?? null,
+      })
+    }
+    return out.sort((a, b) => b.createdAt - a.createdAt || a.fromPubkey.localeCompare(b.fromPubkey))
   }
 
-  async like(pubkeyInput: string): Promise<{ matched: boolean; match: DatingPrivateState['matches'][number] | null }> {
+  /** Received Loves visible to the recipient; respects the hidden/count-only/visible inbox privacy setting. */
+  receivedLoves(): DatingReceivedLoveView[] {
+    if (this.currentState().settings.showIncomingLikes !== 'visible') return []
+    return this.rawReceivedLoves()
+  }
+
+  /** Number of active received Loves respecting hidden/count-only privacy (hidden returns 0). */
+  receivedLovesCount(): number {
+    if (this.currentState().settings.showIncomingLikes === 'hidden') return 0
+    return this.rawReceivedLoves().length
+  }
+
+  /** Backward-compatible incoming likes list (visible entries with no existing match record). */
+  incomingLikeList(): DatingIncomingLike[] {
+    const matches = this.currentState().matches
+    return this.receivedLoves()
+      .filter((like) => !matches.some((m) => m.peerPubkey === like.fromPubkey))
+      .map(({ matched: _matched, matchId: _matchId, card: _card, ...like }) => like)
+  }
+
+  outgoingLoves(): DatingOutgoingLoveView[] {
+    const state = this.currentState()
+    return state.outgoingLikes
+      .filter((r) => r.status === 'active')
+      .sort((a, b) => b.sentAt - a.sentAt || a.peerPubkey.localeCompare(b.peerPubkey))
+      .map((r) => {
+        const match = state.matches.find((m) => m.peerPubkey === r.peerPubkey && m.status === 'active')
+        return {
+          likeId: r.likeId,
+          peerPubkey: r.peerPubkey,
+          sentAt: r.sentAt,
+          matched: !!match,
+          matchId: match?.matchId ?? null,
+          card: this.cards.value[r.peerPubkey] ?? match?.peerCard ?? null,
+        }
+      })
+  }
+
+  loveState(pubkeyInput: string): DatingLoveState {
+    const me = this.nostr.pubkey.value.toLowerCase()
+    const pubkey = requirePubkey(pubkeyInput)
+    const self = pubkey === me
+    const state = this.currentState()
+    const active = state.outgoingLikes.find((r) => r.peerPubkey === pubkey && r.status === 'active') ?? null
+    const anyMatch = state.matches.find((m) => m.peerPubkey === pubkey) ?? null
+    const match = anyMatch?.status === 'active' ? anyMatch : null
+    const unmatched = anyMatch?.status === 'unmatched'
+    const card = this.cards.value[pubkey] ?? anyMatch?.peerCard ?? null
+    const incoming = this.incomingLikeMap.get(pubkey) ?? null
+    const blocked = state.blocked.includes(pubkey)
+    const hasDatingProfile = !!this.profile.value
+    const nowTs = Date.now()
+    const targetAvailable = !!card || !!incoming || !!match
+    const targetBlocked =
+      isDatingInteractionBlocked(enforcementForPubkey(this.moderationState.value, pubkey, nowTs)) ||
+      this.isPlatformProfileHidden(pubkey, nowTs)
+    let reason = ''
+    if (self) reason = 'This is your own profile'
+    else if (blocked) reason = 'Unblock this member before interacting with their Dating profile'
+    else if (!hasDatingProfile) reason = 'Create your Dating profile to send Love'
+    else if (targetBlocked) reason = 'This Dating profile is currently unavailable'
+    else if (unmatched && !active) reason = 'This Match was ended; unmatch behavior is unchanged'
+    else if (!targetAvailable) reason = 'This member does not have a public Dating profile'
+    const canLike = !self && !active && !blocked && hasDatingProfile && !targetBlocked && targetAvailable && !unmatched
+    return {
+      pubkey,
+      self,
+      loved: !!active,
+      likeId: active?.likeId ?? null,
+      sentAt: active?.sentAt ?? null,
+      matched: !!match,
+      matchId: match?.matchId ?? null,
+      blocked,
+      hasDatingProfile,
+      targetAvailable,
+      canLike,
+      canRemoveLove: !!active,
+      reason,
+    }
+  }
+
+  async like(pubkeyInput: string): Promise<{
+    matched: boolean
+    match: DatingPrivateState['matches'][number] | null
+    likeId: string | null
+  }> {
     const me = this.nostr.pubkey.value.toLowerCase()
     this.assertCanParticipate()
     if (!this.profile.value) throw new Error('Create a Dating profile before liking profiles')
@@ -1631,17 +1758,21 @@ export class DatingService {
     if (isDatingInteractionBlocked(enforcement) || this.isPlatformProfileHidden(pubkey)) {
       throw new Error('This Dating profile is no longer available')
     }
-    const existingMatch = state.matches.find((m) => m.peerPubkey === pubkey)
-    if (existingMatch) {
-      return { matched: existingMatch.status === 'active', match: existingMatch }
+    const existingMatch = state.matches.find((m) => m.peerPubkey === pubkey) ?? null
+    const activeOutgoing = state.outgoingLikes.find((r) => r.peerPubkey === pubkey && r.status === 'active') ?? null
+    if (activeOutgoing) {
+      return { matched: existingMatch?.status === 'active', match: existingMatch, likeId: activeOutgoing.likeId }
     }
-    if (state.liked.includes(pubkey)) {
-      return { matched: false, match: null }
+    if (existingMatch && existingMatch.status === 'unmatched') {
+      return { matched: false, match: existingMatch, likeId: null }
     }
-    const card = this.cards.value[pubkey]
+    let card: DatingDiscoverableCard | null = this.cards.value[pubkey] ?? existingMatch?.peerCard ?? null
     const incoming = this.incomingLikeMap.get(pubkey)
-    if (!card && !incoming) throw new Error('This Dating profile is not available in discovery')
-    if (card) {
+    if (!card && !incoming && !existingMatch) {
+      card = await this.fetchProfileCard(pubkey)
+    }
+    if (!card && !incoming && !existingMatch) throw new Error('This Dating profile is not available in discovery')
+    if (card && !existingMatch) {
       const cardEnforcement = validateAgeEvidence(card.ageProof, card.ageCredential, {
         subjectPubkey: pubkey,
         trustedIssuers: this.trustedAgeIssuers.value,
@@ -1649,7 +1780,7 @@ export class DatingService {
       if (!cardEnforcement.valid) throw new Error('This Dating profile has invalid age verification')
     }
     const likeId = newDatingId('dlike')
-    const createdAt = Date.now()
+    const createdAt = Math.max(Date.now(), ...state.outgoingLikes.filter((r) => r.peerPubkey === pubkey).map((r) => r.sentAt + 1))
     const letter: DatingLetter = {
       v: 1,
       type: 'dating-envelope',
@@ -1660,26 +1791,68 @@ export class DatingService {
       createdAt,
       profileUpdatedAt: this.profile.value.updatedAt,
     }
-    this.privateState.value = normalizePrivateState({
+    const previousState = state
+    const nextState = normalizePrivateState({
       ...state,
-      liked: [...state.liked, pubkey],
+      outgoingLikes: [
+        ...state.outgoingLikes,
+        { likeId, peerPubkey: pubkey, sentAt: createdAt, status: 'active' as const },
+      ],
       passed: state.passed.filter((p) => p !== pubkey),
     })
+    this.privateState.value = nextState
     try {
       await messengerService.sendDatingLetter(pubkey, letter)
     } catch (err) {
-      this.privateState.value = normalizePrivateState({
-        ...this.currentState(),
-        liked: this.currentState().liked.filter((p) => p !== pubkey),
-      })
+      this.privateState.value = previousState
       throw err
     }
     await this.publishPrivateState()
-    if (this.incomingLikeMap.has(pubkey)) {
-      const match = await this.ensureMatch(pubkey)
-      return { matched: match?.status === 'active', match }
+    if (this.incomingLikeMap.has(pubkey) || existingMatch?.status === 'active') {
+      const match = existingMatch?.status === 'active' ? existingMatch : await this.ensureMatch(pubkey)
+      return { matched: match?.status === 'active', match, likeId }
     }
-    return { matched: false, match: null }
+    return { matched: false, match: null, likeId }
+  }
+
+  async unlike(pubkeyInput: string): Promise<{ withdrawn: boolean; likeId: string | null; unlikeId: string | null }> {
+    const me = this.nostr.pubkey.value.toLowerCase()
+    if (!me) throw new Error('No Nostr identity available')
+    const pubkey = requirePubkey(pubkeyInput)
+    if (pubkey === me) throw new Error('You cannot withdraw Love from yourself')
+    const state = this.currentState()
+    const active = state.outgoingLikes.find((r) => r.peerPubkey === pubkey && r.status === 'active')
+    if (!active) return { withdrawn: false, likeId: null, unlikeId: null }
+    const unlikeId = newDatingId('dunlike')
+    const createdAt = Math.max(Date.now(), active.sentAt + 1)
+    const letter: DatingLetter = {
+      v: 1,
+      type: 'dating-envelope',
+      kind: 'unlike',
+      unlikeId,
+      likeId: active.likeId,
+      fromPubkey: me,
+      toPubkey: pubkey,
+      createdAt,
+    }
+    const previousState = state
+    const nextState = normalizePrivateState({
+      ...state,
+      outgoingLikes: state.outgoingLikes.map((r) =>
+        r.likeId === active.likeId
+          ? { ...r, status: 'withdrawn' as const, withdrawnAt: createdAt, unlikeId }
+          : r,
+      ),
+    })
+    this.privateState.value = nextState
+    try {
+      await messengerService.sendDatingLetter(pubkey, letter)
+    } catch (err) {
+      this.privateState.value = previousState
+      throw err
+    }
+    await this.publishPrivateState()
+    return { withdrawn: true, likeId: active.likeId, unlikeId }
   }
 
   async pass(pubkeyInput: string): Promise<void> {
@@ -1908,6 +2081,56 @@ export class DatingService {
     }
   }
 
+  private async applyIncomingUnlike(
+    letter: DatingUnlikeLetter,
+    peer: string,
+    input: IncomingDatingLetter,
+  ): Promise<void> {
+    const state = this.currentState()
+    const existing = this.incomingLikeMap.get(peer) ?? null
+    const shouldWithdraw = !!existing && (existing.likeId === letter.likeId || letter.createdAt >= existing.createdAt)
+    const tombstoneMap = new Map<string, DatingIncomingLikeTombstone>()
+    for (const t of state.incomingLikeTombstones) tombstoneMap.set(t.likeId, t)
+    let changed = false
+    if (!tombstoneMap.has(letter.likeId)) {
+      tombstoneMap.set(letter.likeId, {
+        likeId: letter.likeId,
+        peerPubkey: peer,
+        withdrawnAt: letter.createdAt,
+        unlikeId: letter.unlikeId,
+      })
+      changed = true
+    }
+    if (shouldWithdraw && existing) {
+      if (!tombstoneMap.has(existing.likeId)) {
+        tombstoneMap.set(existing.likeId, {
+          likeId: existing.likeId,
+          peerPubkey: peer,
+          withdrawnAt: Math.max(letter.createdAt, existing.createdAt),
+          unlikeId: letter.unlikeId,
+        })
+      }
+      this.incomingLikeMap.delete(peer)
+      this.incomingLikes.value = [...this.incomingLikeMap.values()].sort((a, b) => b.createdAt - a.createdAt)
+      changed = true
+    }
+    if (changed) {
+      this.privateState.value = normalizePrivateState({
+        ...state,
+        incomingLikeTombstones: [...tombstoneMap.values()].slice(-500),
+      })
+      await this.publishPrivateState()
+    }
+    if (shouldWithdraw && !input.fromMe && this.shouldNotifyForLetter(input) && !state.blocked.includes(peer)) {
+      this.notifyDating(
+        'match',
+        `dating-unlike:${peer}:${letter.unlikeId}`,
+        'Love withdrawn',
+        'Someone withdrew their Love. Existing matches and conversations are unchanged.',
+      )
+    }
+  }
+
   private async onDatingLetter(input: IncomingDatingLetter): Promise<void> {
     const me = this.nostr.pubkey.value.toLowerCase()
     if (!me) return
@@ -1921,13 +2144,27 @@ export class DatingService {
     const peer = input.peerPubkey.toLowerCase()
     if (letter.fromPubkey !== peer || letter.toPubkey !== me) return
     if (input.fromMe && letter.kind !== 'message' && letter.kind !== 'key-rotate' && letter.kind !== 'unmatch') return
+    // Love withdrawal must remain processable even if the sender is blocked: it
+    // removes a relationship and cannot be abused as an unwanted interaction.
+    if (letter.kind === 'unlike') {
+      await this.applyIncomingUnlike(letter, peer, input)
+      return
+    }
     if (this.currentState().blocked.includes(peer)) return
     try {
       if (letter.kind === 'like') {
         if (input.fromMe) return
         if (!letter.likeId) return
+        if (this.currentState().incomingLikeTombstones.some((t) => t.likeId === letter.likeId)) return
         const previous = this.incomingLikeMap.get(peer)
         if (previous && previous.likeId === letter.likeId) return
+        if (
+          previous &&
+          (previous.createdAt > letter.createdAt ||
+            (previous.createdAt === letter.createdAt && previous.likeId > letter.likeId))
+        ) {
+          return
+        }
         const myEnforcement = enforcementForPubkey(this.moderationState.value, me, Date.now())
         const peerEnforcement = enforcementForPubkey(this.moderationState.value, peer, Date.now())
         if (

@@ -449,6 +449,22 @@ export interface DatingMatchRecord {
   lastMessageAt?: number
 }
 
+export interface DatingOutgoingLikeRecord {
+  likeId: string
+  peerPubkey: string
+  sentAt: number
+  status: 'active' | 'withdrawn'
+  withdrawnAt?: number
+  unlikeId?: string
+}
+
+export interface DatingIncomingLikeTombstone {
+  likeId: string
+  peerPubkey: string
+  withdrawnAt: number
+  unlikeId?: string
+}
+
 export interface DatingReportSummaryLocal {
   reportId: string
   targetPubkey: string
@@ -471,6 +487,10 @@ export interface DatingPrivateState {
   preferences: DatingPreferences
   settings: DatingSettings
   liked: string[]
+  /** Durable outgoing Love records (likeId/status/timestamps). `liked` is kept as the active derived pubkey list for backward compatibility. */
+  outgoingLikes: DatingOutgoingLikeRecord[]
+  /** Withdrawn incoming like ids stay tombstoned so delayed likes cannot restore a withdrawn Love. */
+  incomingLikeTombstones: DatingIncomingLikeTombstone[]
   passed: string[]
   blocked: string[]
   matches: DatingMatchRecord[]
@@ -563,6 +583,10 @@ export function normalizeSettings(input: unknown): DatingSettings {
   }
 }
 
+export function legacyOutgoingLikeId(peerPubkey: string): string {
+  return `dlegacy_${peerPubkey.toLowerCase().slice(0, 32)}`
+}
+
 export function normalizePrivateState(input: unknown): DatingPrivateState {
   const rec = asRecord(input) ?? {}
   const now = Date.now()
@@ -585,6 +609,81 @@ export function normalizePrivateState(input: unknown): DatingPrivateState {
       if (pk && !out.includes(pk)) out.push(pk)
     }
     return out
+  }
+  const updatedAt = typeof rec.updatedAt === 'number' && Number.isFinite(rec.updatedAt) ? Math.floor(rec.updatedAt) : now
+  const createdAt = typeof rec.createdAt === 'number' && Number.isFinite(rec.createdAt) ? Math.floor(rec.createdAt) : now
+  const outgoingLikes: DatingOutgoingLikeRecord[] = []
+  const seenLikeIds = new Set<string>()
+  if (Array.isArray(rec.outgoingLikes)) {
+    for (const raw of rec.outgoingLikes) {
+      const r = asRecord(raw)
+      if (!r) continue
+      const likeId = typeof r.likeId === 'string' && ID_RE.test(r.likeId) ? r.likeId : null
+      const peerPubkey = maybePubkey(r.peerPubkey)
+      if (!likeId || !peerPubkey || seenLikeIds.has(likeId)) continue
+      const sentAt = typeof r.sentAt === 'number' && Number.isFinite(r.sentAt) ? Math.floor(r.sentAt) : updatedAt
+      const status = r.status === 'withdrawn' ? 'withdrawn' : 'active'
+      seenLikeIds.add(likeId)
+      outgoingLikes.push({
+        likeId,
+        peerPubkey,
+        sentAt,
+        status,
+        ...(status === 'withdrawn' && typeof r.withdrawnAt === 'number' && Number.isFinite(r.withdrawnAt)
+          ? { withdrawnAt: Math.floor(r.withdrawnAt) }
+          : {}),
+        ...(typeof r.unlikeId === 'string' && ID_RE.test(r.unlikeId) ? { unlikeId: r.unlikeId } : {}),
+      })
+    }
+  }
+  // Backward compatibility: old private states only stored `liked: string[]`
+  // without like ids. Migrate any missing entries into deterministic legacy outgoing records.
+  const legacyLiked = pubkeySet(rec.liked)
+  for (const pk of legacyLiked) {
+    if (outgoingLikes.some((r) => r.peerPubkey === pk)) continue
+    const likeId = legacyOutgoingLikeId(pk)
+    if (seenLikeIds.has(likeId)) {
+      // Deterministic legacy id already represented (possibly withdrawn): never restore it from stale liked list.
+      continue
+    }
+    seenLikeIds.add(likeId)
+    outgoingLikes.push({
+      likeId,
+      peerPubkey: pk,
+      sentAt: updatedAt || createdAt,
+      status: 'active',
+    })
+  }
+  // Ensure there is not more than one active outgoing Love per peer; keep the newest.
+  const activeByPeer = new Map<string, DatingOutgoingLikeRecord>()
+  for (const record of outgoingLikes) {
+    if (record.status !== 'active') continue
+    const prev = activeByPeer.get(record.peerPubkey)
+    if (!prev || record.sentAt >= prev.sentAt) {
+      if (prev) prev.status = 'withdrawn'
+      activeByPeer.set(record.peerPubkey, record)
+    } else {
+      record.status = 'withdrawn'
+    }
+  }
+  const liked = [...new Set(outgoingLikes.filter((r) => r.status === 'active').map((r) => r.peerPubkey))]
+  const incomingLikeTombstones: DatingIncomingLikeTombstone[] = []
+  const seenTombstoneIds = new Set<string>()
+  if (Array.isArray(rec.incomingLikeTombstones)) {
+    for (const raw of rec.incomingLikeTombstones) {
+      const r = asRecord(raw)
+      if (!r) continue
+      const likeId = typeof r.likeId === 'string' && ID_RE.test(r.likeId) ? r.likeId : null
+      const peerPubkey = maybePubkey(r.peerPubkey)
+      if (!likeId || !peerPubkey || seenTombstoneIds.has(likeId)) continue
+      seenTombstoneIds.add(likeId)
+      incomingLikeTombstones.push({
+        likeId,
+        peerPubkey,
+        withdrawnAt: typeof r.withdrawnAt === 'number' && Number.isFinite(r.withdrawnAt) ? Math.floor(r.withdrawnAt) : now,
+        ...(typeof r.unlikeId === 'string' && ID_RE.test(r.unlikeId) ? { unlikeId: r.unlikeId } : {}),
+      })
+    }
   }
   const matches: DatingMatchRecord[] = []
   if (Array.isArray(rec.matches)) {
@@ -651,14 +750,16 @@ export function normalizePrivateState(input: unknown): DatingPrivateState {
     profile,
     preferences: normalizePreferences(rec.preferences),
     settings: normalizeSettings(rec.settings),
-    liked: pubkeySet(rec.liked),
+    liked,
+    outgoingLikes,
+    incomingLikeTombstones,
     passed: pubkeySet(rec.passed),
     blocked: pubkeySet(rec.blocked),
     matches,
     reports,
     appeals,
-    createdAt: typeof rec.createdAt === 'number' ? Math.floor(rec.createdAt) : now,
-    updatedAt: typeof rec.updatedAt === 'number' ? Math.floor(rec.updatedAt) : now,
+    createdAt,
+    updatedAt,
   }
 }
 
@@ -912,6 +1013,17 @@ export interface DatingLikeLetter {
   profileUpdatedAt: number
 }
 
+export interface DatingUnlikeLetter {
+  v: 1
+  type: 'dating-envelope'
+  kind: 'unlike'
+  unlikeId: string
+  likeId: string
+  fromPubkey: string
+  toPubkey: string
+  createdAt: number
+}
+
 export interface DatingMatchProfileLetter {
   v: 1
   type: 'dating-envelope'
@@ -972,6 +1084,7 @@ export interface DatingUnmatchLetter {
 
 export type DatingLetter =
   | DatingLikeLetter
+  | DatingUnlikeLetter
   | DatingMatchProfileLetter
   | DatingMessageLetter
   | DatingKeyRotateLetter
@@ -1002,6 +1115,21 @@ export function normalizeDatingLetter(input: unknown): DatingLetter {
       toPubkey: to,
       createdAt,
       profileUpdatedAt: typeof rec.profileUpdatedAt === 'number' ? Math.floor(rec.profileUpdatedAt) : createdAt,
+    }
+  }
+  if (kind === 'unlike') {
+    const unlikeId = typeof rec.unlikeId === 'string' && ID_RE.test(rec.unlikeId) ? rec.unlikeId : null
+    const likeId = typeof rec.likeId === 'string' && ID_RE.test(rec.likeId) ? rec.likeId : null
+    if (!unlikeId || !likeId) throw new ProtocolError('Invalid Dating unlike letter ids')
+    return {
+      v: 1,
+      type: 'dating-envelope',
+      kind: 'unlike',
+      unlikeId,
+      likeId,
+      fromPubkey: from,
+      toPubkey: to,
+      createdAt,
     }
   }
   if (kind === 'match-profile') {

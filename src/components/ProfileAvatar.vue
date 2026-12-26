@@ -2,6 +2,7 @@
 import { computed, ref } from 'vue'
 import { profileService } from '../lib/profileService'
 import { shortNpub } from '../lib/protocol'
+import { profileHref } from '../lib/profileNavigation'
 
 const props = withDefaults(
   defineProps<{
@@ -9,14 +10,16 @@ const props = withDefaults(
     name?: string
     size?: 'sm' | 'md' | 'lg'
     alt?: string
+    link?: boolean
   }>(),
-  { name: '', size: 'md', alt: '' },
+  { name: '', size: 'md', alt: '', link: true },
 )
 
 profileService.ensureProfiles([props.pubkey])
 
 const profile = computed(() => profileService.get(props.pubkey))
 const imageFailed = ref(false)
+const linkable = computed(() => props.link !== false && /^[0-9a-f]{64}$/i.test(props.pubkey))
 const label = computed(() => props.name || profile.value?.displayName || profile.value?.name || shortNpub(props.pubkey, 10, 4))
 const initials = computed(() => {
   const source = label.value.trim()
@@ -33,16 +36,20 @@ const hue = computed(() => {
 </script>
 
 <template>
-  <span
+  <component
+    :is="linkable ? 'a' : 'span'"
     class="profile-avatar"
     :class="`profile-avatar--${size}`"
+    :href="linkable ? profileHref(pubkey) : undefined"
     :title="label"
     :aria-label="alt || label"
     :style="profile?.picture && !imageFailed ? undefined : { '--avatar-hue': hue }"
+    v-bind="linkable ? { 'data-profile-avatar-link': 'true' } : {}"
+    @click.stop
   >
     <img v-if="profile?.picture && !imageFailed" :src="profile.picture" :alt="alt || label" loading="lazy" @error="imageFailed = true" />
     <span v-else>{{ initials }}</span>
-  </span>
+  </component>
 </template>
 
 <style scoped>
@@ -62,6 +69,7 @@ const hue = computed(() => {
   font-weight: 800;
   letter-spacing: 0.02em;
   user-select: none;
+  text-decoration: none;
 }
 .profile-avatar img {
   width: 100%;
