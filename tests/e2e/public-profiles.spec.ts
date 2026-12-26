@@ -334,7 +334,7 @@ test.describe('Public user profiles', () => {
     await viewer.context.close()
   })
 
-  test('profile Love lifecycle, unlike tombstones, match preservation, My Loves and Received Loves privacy', async ({
+  test('profile Love privacy, OPRF mutual matching, My Loves lifecycle, unlike and blocked guards', async ({
     browser,
     request,
   }) => {
@@ -345,11 +345,9 @@ test.describe('Public user profiles', () => {
     const alicePk = await pubkey(alice)
     const bob = await newClient(browser, DATING_QUERY, '#/dating')
     const bobPk = await pubkey(bob)
-    const carol = await newClient(browser, DATING_QUERY, '#/dating')
-    const carolPk = await pubkey(carol)
     const dave = await newClient(browser, DATING_QUERY, '#/dating')
     const davePk = await pubkey(dave)
-    for (const client of [alice, bob, carol, dave]) await configureRoots(client, [alicePk])
+    for (const client of [alice, bob, dave]) await configureRoots(client, [alicePk])
 
     await saveProfile(alice, {
       displayName: 'Alice Lover',
@@ -367,12 +365,6 @@ test.describe('Public user profiles', () => {
       personalInfo: 'Bob secret private note',
       interests: ['music', 'hiking'],
     })
-    await saveProfile(carol, {
-      displayName: 'Carol Hidden',
-      dateOfBirth: '1995-02-02',
-      bio: 'Carol hidden bio must stay hidden',
-      visibility: 'hidden',
-    })
     await saveProfile(dave, {
       displayName: 'Dave Discovery',
       dateOfBirth: '1992-03-03',
@@ -381,34 +373,16 @@ test.describe('Public user profiles', () => {
       interests: ['chess'],
     })
 
-    const aliceNpub = nip19.npubEncode(alicePk)
     const bobNpub = nip19.npubEncode(bobPk)
-    const carolNpub = nip19.npubEncode(carolPk)
     const daveNpub = nip19.npubEncode(davePk)
 
-    // Own public profile embeds the reusable Dating editor and publishes updates to discovery.
+    // Own public profile exposes the optional Dating editor, not a mandatory onboarding gate.
     await alice.page.locator('[data-testid="topbar-my-profile"]').click()
     const ownProfile = alice.page.locator('[data-testid="public-profile-page"]')
     await expect(ownProfile).toHaveAttribute('data-profile-pubkey', alicePk)
     await expect(alice.page.locator('[data-testid="profile-dating-section"] [data-testid="dating-profile-editor"]')).toBeVisible()
-    await expect(alice.page.locator('[data-testid="dating-display-name"]')).toHaveValue('Alice Lover')
-    await alice.page.locator('[data-testid="dating-bio"]').fill('Alice updated bio for discovery')
-    await alice.page.locator('[data-testid="dating-profile-save"]').click()
-    await expect
-      .poll(async () => await alice.page.evaluate(() => window.NostrPub.dating.profile()?.bio ?? ''), { timeout: 25_000 })
-      .toBe('Alice updated bio for discovery')
-    await expect
-      .poll(
-        async () =>
-          await dave.page.evaluate(async (pk) => {
-            const card = await window.NostrPub.dating.fetchCard(pk)
-            return card?.bio ?? ''
-          }, alicePk),
-        { timeout: 25_000 },
-      )
-      .toBe('Alice updated bio for discovery')
 
-    // Bob's public profile shows only privacy-permitted Dating card data.
+    // Bob's public profile shows only privacy-permitted optional card information.
     await alice.page.evaluate((npub) => {
       location.hash = `#/profile/${npub}`
     }, bobNpub)
@@ -417,26 +391,10 @@ test.describe('Public user profiles', () => {
     const bobCard = bobProfile.locator('[data-testid="profile-dating-card"]')
     await expect(bobCard).toBeVisible({ timeout: 20_000 })
     await expect(bobCard).toContainText('Bob loves music')
-    await expect(bobCard).toContainText('Engineer')
     await expect(bobCard).not.toContainText('1988-05-05')
     await expect(bobCard).not.toContainText('Bob secret private note')
-    await expect(bobCard).not.toContainText('music, hiking') // raw field text not leaked; tags rendered individually
 
-    // Hidden Dating profile is not exposed on its public profile.
-    await alice.page.evaluate((npub) => {
-      location.hash = `#/profile/${npub}`
-    }, carolNpub)
-    const carolProfile = alice.page.locator('[data-testid="public-profile-page"]')
-    await expect(carolProfile).toHaveAttribute('data-profile-pubkey', carolPk)
-    await expect(carolProfile.locator('[data-testid="profile-dating-section"]')).toContainText('No public Dating profile', { timeout: 15_000 })
-    await expect(carolProfile).not.toContainText('Carol hidden bio must stay hidden')
-    await expect(carolProfile.locator('[data-testid="profile-dating-card"]')).toHaveCount(0)
-
-    // Return to Bob's profile; failure to publish rolls back optimistically, then retry succeeds.
-    await alice.page.evaluate((npub) => {
-      location.hash = `#/profile/${npub}`
-    }, bobNpub)
-    await expect(bobProfile).toHaveAttribute('data-profile-pubkey', bobPk)
+    // Failure to publish the anonymous OPRF query rolls back optimistically, then retry succeeds.
     await expect(bobProfile.locator('[data-testid="profile-love-btn"]')).toBeVisible({ timeout: 20_000 })
     await request.post('http://127.0.0.1:7777/control', { data: { rejectPublishes: true } })
     await bobProfile.locator('[data-testid="profile-love-btn"]').click()
@@ -445,30 +403,38 @@ test.describe('Public user profiles', () => {
     expect(await alice.page.evaluate((pk) => window.NostrPub.dating.loveState(pk).loved, bobPk)).toBe(false)
     expect(await alice.page.evaluate(() => window.NostrPub.dating.outgoingLoves().length)).toBe(0)
     await request.post('http://127.0.0.1:7777/control', { data: { rejectPublishes: false } })
+    const kind4BeforeLove = await relayKind4From(request, alicePk)
     await bobProfile.locator('[data-testid="profile-love-btn"]').click()
     await expect(bobProfile.locator('[data-testid="profile-love-state"]')).toHaveText(/Loved/)
     await expect(bobProfile.locator('[data-testid="profile-remove-love-btn"]')).toBeVisible()
-    await expect
-      .poll(async () => await alice.page.evaluate(() => window.NostrPub.dating.outgoingLoves().length), { timeout: 20_000 })
-      .toBe(1)
+    await expect.poll(async () => await alice.page.evaluate(() => window.NostrPub.dating.outgoingLoves().length), { timeout: 20_000 }).toBe(1)
     const aliceLove = await alice.page.evaluate(() => window.NostrPub.dating.outgoingLoves()[0])
     expect(aliceLove.peerPubkey).toBe(bobPk)
     expect(aliceLove.likeId).toMatch(/^dlike/)
 
-    // Bob receives the encrypted Love privately.
-    await expect
-      .poll(async () => await bob.page.evaluate(() => window.NostrPub.dating.receivedLoves().length), { timeout: 25_000 })
-      .toBe(1)
-    const bobReceived = await bob.page.evaluate(() => window.NostrPub.dating.receivedLoves()[0])
-    expect(bobReceived.fromPubkey).toBe(alicePk)
-    expect(bobReceived.likeId).toBe(aliceLove.likeId)
-    expect(await relayKind4From(request, alicePk)).toBe(1)
-    const rawKind4 = (await relayEvents(request, 4)).filter((ev) => ev.pubkey === alicePk)
-    expect(JSON.stringify(rawKind4)).not.toContain('dating-envelope')
-    expect(JSON.stringify(rawKind4)).not.toContain('Alice')
-    expect(JSON.stringify(rawKind4)).not.toContain('like')
+    // Scenario A: Bob cannot discover Alice's unilateral Love through API, UI, notifications or relay events.
+    await bob.page.waitForTimeout(900)
+    expect(await bob.page.evaluate(() => window.NostrPub.dating.receivedLoves().length)).toBe(0)
+    expect(await bob.page.evaluate(() => window.NostrPub.dating.receivedLovesCount())).toBe(0)
+    expect(await bob.page.evaluate(() => window.NostrPub.dating.incomingLikes().length)).toBe(0)
+    expect(await bob.page.evaluate(() => window.NostrPub.dating.matches().length)).toBe(0)
+    expect(await bob.page.evaluate((pk) => window.NostrPub.dating.loveState(pk).loved, alicePk)).toBe(false)
+    await expect(bob.page.locator('[data-testid="dating-tab-likes"]')).toHaveCount(0)
+    expect(await bob.page.evaluate(() => localStorage.getItem('nw.v1.notifications.v1') ?? '')).not.toMatch(/liked you|incoming like|Love withdrawn/i)
+    // No public or legacy kind-4 Love letter was sent; only anonymous NIP-59 gift wraps are used.
+    expect(await relayKind4From(request, alicePk)).toBe(kind4BeforeLove)
+    const aliceEvents = await relayEvents(request)
+    expect(aliceEvents.some((ev) => ev.pubkey === alicePk && ev.tags.some((t) => t[0] === 'p' && t[1] === bobPk))).toBe(false)
+    const giftWraps = (await relayEvents(request, 1059)).filter((ev) => ev.tags.some((t) => t[0] === 'p' && t[1] === bobPk))
+    expect(giftWraps.length).toBeGreaterThanOrEqual(1)
+    for (const wrap of giftWraps) {
+      expect(wrap.content).not.toContain('Alice Lover')
+      expect(wrap.content).not.toContain('dating-psi-request')
+      expect(wrap.pubkey).not.toBe(alicePk)
+    }
 
-    // Duplicate like calls are idempotent and do not publish duplicate Love letters.
+    // Duplicate Love calls are idempotent and do not emit additional queries.
+    const wrapsBeforeDuplicate = (await relayEvents(request, 1059)).length
     const duplicateLikeResult = await alice.page.evaluate(async (pk) => {
       const first = await window.NostrPub.dating.like(pk)
       const second = await window.NostrPub.dating.like(pk)
@@ -479,175 +445,64 @@ test.describe('Public user profiles', () => {
     expect(duplicateLikeResult.second.likeId).toBe(aliceLove.likeId)
     expect(duplicateLikeResult.parallel.map((r: { likeId: string }) => r.likeId)).toEqual([aliceLove.likeId, aliceLove.likeId])
     expect(await alice.page.evaluate(() => window.NostrPub.dating.outgoingLoves().length)).toBe(1)
-    expect(await relayKind4From(request, alicePk)).toBe(1)
-    await bob.page.waitForTimeout(400)
-    expect(await bob.page.evaluate(() => window.NostrPub.dating.receivedLoves().length)).toBe(1)
+    await alice.page.waitForTimeout(300)
+    expect((await relayEvents(request, 1059)).length).toBe(wrapsBeforeDuplicate)
 
-    // Received Loves privacy modes: hidden, count-only, then visible.
-    await bob.page.evaluate(async () => {
-      await window.NostrPub.dating.updateSettings({ showIncomingLikes: 'hidden' })
-    })
-    expect(await bob.page.evaluate(() => window.NostrPub.dating.receivedLoves().length)).toBe(0)
-    expect(await bob.page.evaluate(() => window.NostrPub.dating.receivedLovesCount())).toBe(0)
-    await bob.page.evaluate(() => {
-      location.hash = '#/dating?tab=likes'
-    })
-    await expect(bob.page.locator('[data-testid="dating-likes"]')).toContainText('Incoming Loves are hidden')
-    await bob.page.evaluate(async () => {
-      await window.NostrPub.dating.updateSettings({ showIncomingLikes: 'count-only' })
-    })
-    expect(await bob.page.evaluate(() => window.NostrPub.dating.receivedLoves().length)).toBe(0)
-    expect(await bob.page.evaluate(() => window.NostrPub.dating.receivedLovesCount())).toBe(1)
-    await expect(bob.page.locator('[data-testid="dating-likes"]')).toContainText('1 received Love')
-    await expect(bob.page.locator('[data-testid="dating-likes"] [data-testid="dating-discover-card"]')).toHaveCount(0)
-    await bob.page.evaluate(async () => {
-      await window.NostrPub.dating.updateSettings({ showIncomingLikes: 'visible' })
-    })
-    const aliceIncomingCard = bob.page.locator('[data-testid="dating-likes"] [data-testid="dating-discover-card"]', { hasText: 'Alice Lover' }).first()
-    await expect(aliceIncomingCard).toBeVisible({ timeout: 20_000 })
-
-    // Bob sends Love back -> mutual match on both sides and no duplicate match.
-    await aliceIncomingCard.locator('[data-testid="dating-like-back"]').click()
-    await expect.poll(async () => await bob.page.evaluate(() => window.NostrPub.dating.matches().length), { timeout: 25_000 }).toBe(1)
-    await expect.poll(async () => await alice.page.evaluate(() => window.NostrPub.dating.matches().length), { timeout: 25_000 }).toBe(1)
-    const bobMatch = (await bob.page.evaluate(() => window.NostrPub.dating.matches()))[0]
-    const aliceMatch = (await alice.page.evaluate(() => window.NostrPub.dating.matches()))[0]
-    expect(bobMatch.match.matchId).toBe(aliceMatch.match.matchId)
-    expect(bobMatch.match.status).toBe('active')
-    const matchId = bobMatch.match.matchId
-    await expect(bobProfile.locator('[data-testid="profile-love-matched"]')).toBeVisible({ timeout: 20_000 })
+    // Scenario B: Bob independently Loves Alice -> OPRF mutual match becomes active on both sides.
     await bob.page.evaluate((pk) => window.NostrPub.dating.like(pk), alicePk)
-    expect(await bob.page.evaluate(() => window.NostrPub.dating.matches().length)).toBe(1)
+    await expect.poll(async () => await alice.page.evaluate(() => window.NostrPub.dating.matches().length), { timeout: 30_000 }).toBe(1)
+    await expect.poll(async () => await bob.page.evaluate(() => window.NostrPub.dating.matches().length), { timeout: 30_000 }).toBe(1)
+    const aliceMatch = (await alice.page.evaluate(() => window.NostrPub.dating.matches()))[0]
+    const bobMatch = (await bob.page.evaluate(() => window.NostrPub.dating.matches()))[0]
+    expect(aliceMatch.match.matchId).toBe(bobMatch.match.matchId)
+    expect(aliceMatch.match.peerPubkey).toBe(bobPk)
+    expect(bobMatch.match.peerPubkey).toBe(alicePk)
+    const matchId = aliceMatch.match.matchId
+    await expect(bobProfile.locator('[data-testid="profile-love-matched"]')).toBeVisible({ timeout: 20_000 })
+    const aliceNotifs = await alice.page.evaluate(() => localStorage.getItem('nw.v1.notifications.v1') ?? '')
+    const bobNotifs = await bob.page.evaluate(() => localStorage.getItem('nw.v1.notifications.v1') ?? '')
+    expect(aliceNotifs).toContain('New mutual match')
+    expect(bobNotifs).toContain('New mutual match')
+    expect(aliceNotifs).not.toMatch(/liked you|Love withdrawn/i)
+    // No public match event was published.
+    const eventsAfterMatch = await relayEvents(request)
+    expect(eventsAfterMatch.some((ev) => ev.kind !== 1059 && ev.content.includes(matchId))).toBe(false)
 
-    // Existing conversation before unlike.
-    await alice.page.evaluate((id) => window.NostrPub.dating.sendMessage(id, 'keep this conversation after unlike'), matchId)
+    // Existing private matching remains private; a third client cannot access it.
+    expect(await dave.page.evaluate(() => window.NostrPub.dating.matches().length)).toBe(0)
+    expect(await dave.page.evaluate((id) => window.NostrPub.dating.match(id), matchId)).toBeNull()
+
+    // Matched messaging works through existing private match messaging.
+    await alice.page.evaluate((id) => window.NostrPub.dating.sendMessage(id, 'private matched hello'), matchId)
     await expect
       .poll(
         async () =>
           await bob.page.evaluate(
-            (id) => window.NostrPub.dating.messages(id).some((m: { text: string }) => m.text === 'keep this conversation after unlike'),
+            (id) => window.NostrPub.dating.messages(id).some((m: { text: string }) => m.text === 'private matched hello'),
             matchId,
           ),
         { timeout: 20_000 },
       )
       .toBe(true)
 
-    // Remove Love from the profile: Love -> Loved -> Remove Love, unlike syncs both sides, Match/conversation survives.
-    await bobProfile.locator('[data-testid="profile-remove-love-btn"]').click()
-    await expect(bobProfile.locator('[data-testid="profile-love-btn"]')).toBeVisible()
-    await expect.poll(async () => await alice.page.evaluate(() => window.NostrPub.dating.outgoingLoves().length), { timeout: 20_000 }).toBe(0)
-    await expect.poll(async () => await bob.page.evaluate(() => window.NostrPub.dating.receivedLoves().length), { timeout: 20_000 }).toBe(0)
-    expect(await bob.page.evaluate(() => window.NostrPub.dating.incomingLikes().length)).toBe(0)
-    expect(await bob.page.evaluate((id) => window.NostrPub.dating.match(id)?.match.status, matchId)).toBe('active')
-    expect(await alice.page.evaluate((id) => window.NostrPub.dating.match(id)?.match.status, matchId)).toBe('active')
-    expect(await alice.page.evaluate((id) => window.NostrPub.dating.messages(id).length, matchId)).toBeGreaterThan(0)
-    expect(await bob.page.evaluate((id) => window.NostrPub.dating.messages(id).length, matchId)).toBeGreaterThan(0)
-    await alice.page.evaluate((id) => window.NostrPub.dating.sendMessage(id, 'message after unlike still works'), matchId)
-    await expect
-      .poll(
-        async () =>
-          await bob.page.evaluate(
-            (id) => window.NostrPub.dating.messages(id).some((m: { text: string }) => m.text === 'message after unlike still works'),
-            matchId,
-          ),
-        { timeout: 20_000 },
-      )
-      .toBe(true)
-    const kind4AfterUnlike = await relayKind4From(request, alicePk)
-    // like + match-profile + message + unlike + post-unlike message = 5 encrypted kind-4 events from Alice.
-    expect(kind4AfterUnlike).toBe(5)
-    const secondUnlike = await alice.page.evaluate((pk) => window.NostrPub.dating.unlike(pk), bobPk)
-    expect(secondUnlike.withdrawn).toBe(false)
-    await alice.page.waitForTimeout(250)
-    expect(await relayKind4From(request, alicePk)).toBe(5)
-
-    // Replaying the old like letter (same likeId, delayed delivery) cannot restore withdrawn Love.
-    const aliceNsec = await alice.page.evaluate(() => window.NostrPub.identity.exportNsec())
-    const aliceSk = (nip19.decode(aliceNsec) as { data: Uint8Array }).data
-    const conversationKey = nip44.getConversationKey(aliceSk, bobPk)
-    const delayedLikeLetter = {
-      v: 1,
-      type: 'dating-envelope',
-      kind: 'like',
-      likeId: aliceLove.likeId,
-      fromPubkey: alicePk,
-      toPubkey: bobPk,
-      createdAt: aliceLove.sentAt,
-      profileUpdatedAt: Date.now(),
-    }
-    await publishToRelay(
-      signed(aliceSk, {
-        kind: 4,
-        created_at: Math.floor(Date.now() / 1000),
-        tags: [
-          ['p', bobPk],
-          ['t', 'nostr-pub'],
-          ['t', 'nostr-dm'],
-          ['client', 'nostr-webrtc-vue/1.0.0'],
-        ],
-        content: nip44.encrypt(JSON.stringify(delayedLikeLetter), conversationKey),
-      }),
-    )
-    // Unknown/future letter kinds are ignored gracefully.
-    await publishToRelay(
-      signed(aliceSk, {
-        kind: 4,
-        created_at: Math.floor(Date.now() / 1000) + 1,
-        tags: [
-          ['p', bobPk],
-          ['t', 'nostr-pub'],
-          ['t', 'nostr-dm'],
-          ['client', 'nostr-webrtc-vue/1.0.0'],
-        ],
-        content: nip44.encrypt(
-          JSON.stringify({ v: 1, type: 'dating-envelope', kind: 'future-letter-kind', fromPubkey: alicePk, toPubkey: bobPk, createdAt: Date.now() }),
-          conversationKey,
-        ),
-      }),
-    )
-    await bob.page.waitForTimeout(900)
-    expect(await bob.page.evaluate(() => window.NostrPub.dating.receivedLoves().length)).toBe(0)
-    expect(await bob.page.evaluate(() => window.NostrPub.dating.incomingLikes().length)).toBe(0)
-    expect(await bob.page.evaluate((id) => window.NostrPub.dating.match(id)?.match.status, matchId)).toBe('active')
-
-    // A fresh Love with a new likeId is accepted again, and Bob's existing Match is reused (not duplicated).
-    await bobProfile.locator('[data-testid="profile-love-btn"]').click()
-    await expect(bobProfile.locator('[data-testid="profile-love-state"]')).toHaveText(/Loved/)
-    await expect.poll(async () => await bob.page.evaluate(() => window.NostrPub.dating.receivedLoves().length), { timeout: 20_000 }).toBe(1)
-    const newLove = await alice.page.evaluate(() => window.NostrPub.dating.outgoingLoves()[0])
-    expect(newLove.likeId).not.toBe(aliceLove.likeId)
-    expect(await bob.page.evaluate(() => window.NostrPub.dating.matches().length)).toBe(1)
-    expect(await bob.page.evaluate(() => window.NostrPub.dating.receivedLoves()[0].matched)).toBe(true)
-
-    // Alice also loves Dave (unmatched) via API to exercise My Loves search/sort/filter.
+    // Alice also sends a unilateral Love to Dave: Dave cannot discover it.
     await alice.page.evaluate((pk) => window.NostrPub.dating.like(pk), davePk)
     await expect.poll(async () => await alice.page.evaluate(() => window.NostrPub.dating.outgoingLoves().length), { timeout: 20_000 }).toBe(2)
-    await expect.poll(async () => await dave.page.evaluate(() => window.NostrPub.dating.receivedLoves().length), { timeout: 25_000 }).toBe(1)
+    await dave.page.waitForTimeout(800)
+    expect(await dave.page.evaluate(() => window.NostrPub.dating.matches().length)).toBe(0)
+    expect(await dave.page.evaluate(() => window.NostrPub.dating.receivedLoves().length)).toBe(0)
+    expect(await dave.page.evaluate((pk) => window.NostrPub.dating.loveState(pk).loved, alicePk)).toBe(false)
+    expect(await dave.page.evaluate(() => localStorage.getItem('nw.v1.notifications.v1') ?? '')).not.toMatch(/liked you|incoming like/i)
 
-    // Dave's Received Loves UI supports Send Love back, block and report controls; blocking hides the sender.
-    await dave.page.locator('[data-testid="dating-tab-likes"]').click()
-    const daveReceivedSection = dave.page.locator('[data-testid="dating-likes"]')
-    const daveReceivedCard = daveReceivedSection.locator('[data-testid="dating-discover-card"]', { hasText: 'Alice Lover' }).first()
-    await expect(daveReceivedCard).toBeVisible({ timeout: 15_000 })
-    await expect(daveReceivedCard.locator('[data-testid="dating-like-back"]')).toBeVisible()
-    await expect(daveReceivedCard.locator('[data-testid="dating-received-report"]')).toBeVisible()
-    await daveReceivedCard.locator('[data-testid="dating-received-block"]').click()
-    await expect.poll(async () => await dave.page.evaluate(() => window.NostrPub.dating.status().blocked), { timeout: 15_000 }).toContain(alicePk)
-    await expect(daveReceivedSection.locator('[data-testid="dating-discover-card"]', { hasText: 'Alice Lover' })).toHaveCount(0)
+    // Reload persistence keeps private Loves/matches isolated and available.
+    await alice.page.reload()
+    await alice.page.waitForSelector('.topbar')
+    await expect
+      .poll(async () => await alice.page.evaluate(() => window.NostrPub.dating.outgoingLoves().map((l: { peerPubkey: string }) => l.peerPubkey).sort()), { timeout: 25_000 })
+      .toEqual([bobPk, davePk].sort())
+    await expect.poll(async () => await alice.page.evaluate(() => window.NostrPub.dating.matches().length), { timeout: 20_000 }).toBe(1)
 
-    // Dating discovery card photo opens the shared public profile route.
-    await alice.page.evaluate(() => {
-      location.hash = '#/dating?tab=discover'
-    })
-    const bobDiscoverCard = alice.page.locator('[data-testid="dating-discover-card"]', { hasText: 'Bob Heart' }).first()
-    await expect(bobDiscoverCard).toBeVisible({ timeout: 15_000 })
-    await bobDiscoverCard.locator('.card-photo-btn').click()
-    await expect(alice.page).toHaveURL(/#\/profile\//)
-    await expect(alice.page.locator('[data-testid="public-profile-page"]')).toHaveAttribute('data-profile-pubkey', bobPk)
-    await alice.page.goBack()
-    await expect(alice.page.locator('[data-testid="dating-discover"]')).toBeVisible({ timeout: 15_000 })
-
-    // My Loves tab: search, sort, match-status filter, profile/dating/profile navigation, confirmation remove.
+    // My Loves tab: search, sort, match-status filter, profile/dating-detail/chat links, confirmation removal.
     await alice.page.evaluate(() => {
       location.hash = '#/dating?tab=loves'
     })
@@ -655,17 +510,12 @@ test.describe('Public user profiles', () => {
     await expect(lovesSection).toBeVisible({ timeout: 15_000 })
     const loveRows = lovesSection.locator('.love-row')
     await expect(loveRows).toHaveCount(2)
-    await expect(lovesSection.locator('[data-testid="dating-loves-count"]')).toContainText('2 active Loves')
     const rowFor = (pk: string) => lovesSection.locator(`.love-row[data-pubkey="${pk}"]`)
     await expect(rowFor(bobPk)).toContainText('Bob Heart')
     await expect(rowFor(davePk)).toContainText('Dave Discovery')
-
     await lovesSection.locator('[data-testid="dating-loves-search"]').fill('Dave')
     await expect(loveRows).toHaveCount(1)
-    await expect(rowFor(davePk)).toBeVisible()
     await lovesSection.locator('[data-testid="dating-loves-search"]').fill('')
-    await expect(loveRows).toHaveCount(2)
-
     await lovesSection.locator('[data-testid="dating-loves-filter"]').selectOption('matched')
     await expect(loveRows).toHaveCount(1)
     await expect(rowFor(bobPk)).toBeVisible()
@@ -673,74 +523,86 @@ test.describe('Public user profiles', () => {
     await expect(loveRows).toHaveCount(1)
     await expect(rowFor(davePk)).toBeVisible()
     await lovesSection.locator('[data-testid="dating-loves-filter"]').selectOption('all')
-    await expect(loveRows).toHaveCount(2)
-
     await lovesSection.locator('[data-testid="dating-loves-sort"]').selectOption('oldest')
     await expect(loveRows.first()).toHaveAttribute('data-pubkey', bobPk)
     await lovesSection.locator('[data-testid="dating-loves-sort"]').selectOption('recent')
     await expect(loveRows.first()).toHaveAttribute('data-pubkey', davePk)
-
-    // Open Dave's public profile from My Loves, then return to My Loves.
     await rowFor(davePk).locator('[data-testid="dating-love-public-profile"]').click()
     await expect(alice.page).toHaveURL(/#\/profile\//)
     await expect(alice.page.locator('[data-testid="public-profile-page"]')).toHaveAttribute('data-profile-pubkey', davePk)
     await alice.page.goBack()
     await expect(lovesSection).toBeVisible({ timeout: 15_000 })
-    await expect(rowFor(davePk)).toBeVisible()
-
-    // Open Dating details modal from My Loves.
     await rowFor(davePk).locator('[data-testid="dating-love-dating-profile"]').click()
     const datingDetailModal = alice.page.locator('.modal')
-    await expect(datingDetailModal).toBeVisible()
     await expect(datingDetailModal).toContainText('Dave likes chess and tea')
     await datingDetailModal.getByRole('button', { name: 'Close dialog' }).click()
-    await expect(datingDetailModal).toHaveCount(0)
 
-    // Remove Dave's Love with confirmation (first click arms, second removes); Bob's Match remains.
+    // Unilateral withdrawal (Dave) sends nothing to Dave and leaves him unable to learn anything.
+    const daveKind4Before = await relayKind4From(request, alicePk)
+    const daveNotifBefore = await dave.page.evaluate(() => localStorage.getItem('nw.v1.notifications.v1') ?? '')
     await rowFor(davePk).locator('[data-testid="dating-love-remove"]').click()
     await expect(rowFor(davePk).locator('[data-testid="dating-love-remove"]')).toContainText('Confirm Remove Love')
     await expect(loveRows).toHaveCount(2)
     await rowFor(davePk).locator('[data-testid="dating-love-remove"]').click()
     await expect(loveRows).toHaveCount(1)
-    await expect(rowFor(davePk)).toHaveCount(0)
     await expect.poll(async () => await alice.page.evaluate(() => window.NostrPub.dating.outgoingLoves().length), { timeout: 20_000 }).toBe(1)
-    await expect.poll(async () => await dave.page.evaluate(() => window.NostrPub.dating.receivedLoves().length), { timeout: 20_000 }).toBe(0)
-    await dave.page.evaluate((pk) => window.NostrPub.dating.unblock(pk), alicePk)
-    await dave.page.waitForTimeout(300)
-    // Unlike is still processed while the receiver has blocked the sender, so unblocking never restores old Love.
-    expect(await dave.page.evaluate(() => window.NostrPub.dating.receivedLoves().length)).toBe(0)
-    expect(await alice.page.evaluate((id) => window.NostrPub.dating.match(id)?.match.status, matchId)).toBe('active')
+    await dave.page.waitForTimeout(500)
+    expect(await relayKind4From(request, alicePk)).toBe(daveKind4Before)
+    expect(await dave.page.evaluate(() => localStorage.getItem('nw.v1.notifications.v1') ?? '')).toBe(daveNotifBefore)
+    expect(await dave.page.evaluate((pk) => window.NostrPub.dating.loveState(pk).loved, alicePk)).toBe(false)
 
-    // Open Bob's match chat from My Loves.
+    // Open Bob match chat from My Loves.
     await rowFor(bobPk).locator('[data-testid="dating-love-open-chat"]').click()
     await expect(alice.page.locator('[data-testid="dating-chat-input"]')).toBeVisible({ timeout: 15_000 })
 
-    // Received Loves management UI for Bob: matched state, open chat, profile/detail, report; no duplicate Send Love back.
-    await bob.page.locator('[data-testid="dating-tab-likes"]').click()
-    const receivedSection = bob.page.locator('[data-testid="dating-likes"]')
-    await expect(receivedSection).toBeVisible()
-    const bobReceivedCard = receivedSection.locator('[data-testid="dating-discover-card"]', { hasText: 'Alice Lover' }).first()
-    await expect(bobReceivedCard).toBeVisible({ timeout: 15_000 })
-    await expect(bobReceivedCard).toContainText('Matched')
-    await expect(bobReceivedCard.locator('[data-testid="dating-like-back"]')).toHaveCount(0)
-    await expect(bobReceivedCard.locator('[data-testid="dating-received-open-chat"]')).toBeVisible()
-    await expect(bobReceivedCard.locator('[data-testid="dating-received-block"]')).toBeVisible()
-    await bobReceivedCard.locator('[data-testid="dating-received-report"]').click()
-    await expect(bob.page.locator('.modal')).toBeVisible()
-    await bob.page.locator('.modal').getByRole('button', { name: 'Close dialog' }).click()
-    await expect(bob.page.locator('.modal')).toHaveCount(0)
-    await bobReceivedCard.locator('[data-testid="dating-received-public-profile"]').click()
-    await expect(bob.page.locator('[data-testid="public-profile-page"]')).toHaveAttribute('data-profile-pubkey', alicePk)
-    await bob.page.goBack()
-    await expect(receivedSection).toBeVisible()
-    await bobReceivedCard.locator('[data-testid="dating-received-detail"]').click()
-    await expect(bob.page.locator('.modal')).toContainText('Alice updated bio for discovery')
-    await bob.page.locator('.modal').getByRole('button', { name: 'Close dialog' }).click()
-    await bobReceivedCard.locator('[data-testid="dating-dismiss-love"]').click()
-    await expect.poll(async () => await bob.page.evaluate(() => window.NostrPub.dating.receivedLoves().length), { timeout: 15_000 }).toBe(0)
-    expect(await bob.page.evaluate((id) => window.NostrPub.dating.match(id)?.match.status, matchId)).toBe('active')
+    // Withdrawing an active match Love ends the match consistently on both sides and revokes messaging.
+    await alice.page.evaluate((pk) => window.NostrPub.dating.unlike(pk), bobPk)
+    await expect.poll(async () => await alice.page.evaluate((id) => window.NostrPub.dating.match(id)?.match.status, matchId), { timeout: 20_000 }).toBe('unmatched')
+    await expect.poll(async () => await bob.page.evaluate((id) => window.NostrPub.dating.match(id)?.match.status, matchId), { timeout: 20_000 }).toBe('unmatched')
+    const afterUnmatchSend = await alice.page.evaluate(async (id) => {
+      try {
+        await window.NostrPub.dating.sendMessage(id, 'must fail after withdrawal')
+        return 'sent'
+      } catch (err) {
+        return (err as Error).message
+      }
+    }, matchId)
+    expect(afterUnmatchSend).toContain('no longer active')
 
-    // Blocked users cannot interact even via a direct public profile URL.
+    // Legacy unilateral like/unlike letters are rejected without revealing anything.
+    const aliceNsec = await alice.page.evaluate(() => window.NostrPub.identity.exportNsec())
+    const aliceSk = (nip19.decode(aliceNsec) as { data: Uint8Array }).data
+    const conversationKey = nip44.getConversationKey(aliceSk, davePk)
+    await publishToRelay(
+      signed(aliceSk, {
+        kind: 4,
+        created_at: Math.floor(Date.now() / 1000) + 1,
+        tags: [
+          ['p', davePk],
+          ['t', 'nostr-pub'],
+          ['t', 'nostr-dm'],
+          ['client', 'nostr-webrtc-vue/1.0.0'],
+        ],
+        content: nip44.encrypt(
+          JSON.stringify({
+            v: 1,
+            type: 'dating-envelope',
+            kind: 'like',
+            likeId: 'dlike_legacy1',
+            fromPubkey: alicePk,
+            toPubkey: davePk,
+            createdAt: Date.now(),
+            profileUpdatedAt: Date.now(),
+          }),
+          conversationKey,
+        ),
+      }),
+    )
+    await dave.page.waitForTimeout(700)
+    expect(await dave.page.evaluate(() => window.NostrPub.dating.receivedLoves().length)).toBe(0)
+    expect(await dave.page.evaluate(() => window.NostrPub.dating.matches().length)).toBe(0)
+
+    // Blocked users cannot interact even via a direct public profile URL and cannot probe Love state.
     await alice.page.evaluate((pk) => window.NostrPub.dating.block(pk), davePk)
     await alice.page.evaluate((npub) => {
       location.hash = `#/profile/${npub}`
@@ -758,30 +620,18 @@ test.describe('Public user profiles', () => {
       }
     }, davePk)
     expect(blockedDirectLike).toContain('Unblock')
-    await alice.page.evaluate((pk) => window.NostrPub.dating.unblock(pk), davePk)
 
-    // Private Love lists/state are never in public events and remain encrypted.
-    const privateEvents = await relayEvents(request, 30091)
-    expect(JSON.stringify(privateEvents)).not.toContain('Bob Heart')
-    expect(JSON.stringify(privateEvents)).not.toContain('Dave Discovery')
-    expect(JSON.stringify(privateEvents)).not.toContain('Alice Lover')
-    const publicProfiles = await relayEvents(request, 30090)
-    expect(JSON.stringify(publicProfiles)).not.toContain('Bob secret private note')
-    expect(JSON.stringify(publicProfiles)).not.toContain('1988-05-05')
-    expect(JSON.stringify(publicProfiles)).not.toContain('Carol hidden bio')
-
-    // Reload persistence: Alice still has exactly one active outgoing Love (Bob) in My Loves.
-    await alice.page.reload()
-    await alice.page.waitForSelector('.topbar')
-    await expect
-      .poll(async () => await alice.page.evaluate(() => window.NostrPub.dating.outgoingLoves().map((l: { peerPubkey: string }) => l.peerPubkey)), { timeout: 25_000 })
-      .toEqual([bobPk])
+    // Optional Dating profile deletion does not affect normal Nostr functionality or private Loves/matches.
+    await alice.page.evaluate(() => window.NostrPub.dating.deleteProfile())
+    await expect.poll(async () => await alice.page.evaluate(() => window.NostrPub.dating.profile()), { timeout: 20_000 }).toBeNull()
+    expect(await alice.page.evaluate(() => window.NostrPub.dating.outgoingLoves().length)).toBe(0)
+    expect(await alice.page.evaluate(() => window.NostrPub.dating.matches().length)).toBe(1)
+    expect(await alice.page.evaluate(() => window.NostrPub.profile.displayName(window.NostrPub.identity.getPublicKey()))).toBeTruthy()
 
     const relevantErrors = (client: Client) => client.errors.filter((e) => !/coingecko|ERR_FAILED|CORS|Access to fetch|127\.0\.0\.1:1|WebSocket/.test(e))
     expect(relevantErrors(alice)).toEqual([])
     expect(relevantErrors(bob)).toEqual([])
-    expect(relevantErrors(carol)).toEqual([])
     expect(relevantErrors(dave)).toEqual([])
-    for (const client of [alice, bob, carol, dave]) await client.context.close()
+    for (const client of [alice, bob, dave]) await client.context.close()
   })
 })

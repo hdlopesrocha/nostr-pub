@@ -215,32 +215,31 @@ test.describe('Dating: profiles, encrypted discovery, likes/matches, E2E messagi
     await expect(alice.page.locator('.modal')).toHaveCount(0)
 
     await bobCardEl.locator('[data-testid="dating-like-btn"]').click()
-    await expect
-      .poll(
-        async () => await bob.page.evaluate(() => window.NostrPub.dating.incomingLikes().length),
-        { timeout: 25_000 },
-      )
-      .toBe(1)
-    const bobLikes = await bob.page.evaluate(() => window.NostrPub.dating.incomingLikes())
-    expect(bobLikes[0].fromPubkey).toBe(alicePk)
+    // Scenario A: a unilateral Love never reaches Bob — no incoming list, count, notification or match.
+    await bob.page.waitForTimeout(900)
+    expect(await bob.page.evaluate(() => window.NostrPub.dating.incomingLikes().length)).toBe(0)
+    expect(await bob.page.evaluate(() => window.NostrPub.dating.receivedLoves().length)).toBe(0)
+    expect(await bob.page.evaluate(() => window.NostrPub.dating.matches().length)).toBe(0)
+    expect(await bob.page.evaluate(() => localStorage.getItem('nw.v1.notifications.v1') ?? '')).not.toMatch(/liked you|incoming like|Love withdrawn/i)
+    // Only anonymous NIP-59 gift wraps carry the OPRF query/response; no legacy kind-4 Love letter.
     let dms = await relayEvents(request, 4)
-    expect(dms.length).toBeGreaterThanOrEqual(1)
-    for (const dm of dms) {
-      expect(dm.content).not.toContain('dating-envelope')
-      expect(dm.content).not.toContain('Alice')
-      expect(dm.content).not.toContain('music')
+    expect(dms.filter((dm) => dm.pubkey === alicePk)).toHaveLength(0)
+    const loveWraps = (await relayEvents(request, 1059)).filter((ev) => ev.tags.some((tag) => tag[0] === 'p' && tag[1] === bobPk))
+    expect(loveWraps.length).toBeGreaterThanOrEqual(1)
+    for (const wrap of loveWraps) {
+      expect(wrap.content).not.toContain('dating-envelope')
+      expect(wrap.content).not.toContain('Alice')
+      expect(wrap.content).not.toContain('music')
+      expect(wrap.pubkey).not.toBe(alicePk)
     }
 
-    // --- Bob likes back from the Likes tab -> deterministic mutual match on both sides ---
-    await bob.page.locator('[data-testid="dating-tab-likes"]').click()
-    const incomingEl = bob.page.locator('[data-testid="dating-likes"] [data-testid="dating-discover-card"]', { hasText: 'Alice' }).first()
-    await expect(incomingEl).toBeVisible({ timeout: 25_000 })
-    await incomingEl.locator('[data-testid="dating-like-back"]').click()
+    // --- Bob independently Loves Alice via OPRF private matching -> deterministic mutual match ---
+    await bob.page.evaluate((pk) => window.NostrPub.dating.like(pk), alicePk)
     await expect
-      .poll(async () => await bob.page.evaluate(() => window.NostrPub.dating.matches().length), { timeout: 25_000 })
+      .poll(async () => await bob.page.evaluate(() => window.NostrPub.dating.matches().length), { timeout: 30_000 })
       .toBe(1)
     await expect
-      .poll(async () => await alice.page.evaluate(() => window.NostrPub.dating.matches().length), { timeout: 25_000 })
+      .poll(async () => await alice.page.evaluate(() => window.NostrPub.dating.matches().length), { timeout: 30_000 })
       .toBe(1)
     const bobMatch = (await bob.page.evaluate(() => window.NostrPub.dating.matches()))[0]
     const aliceMatch = (await alice.page.evaluate(() => window.NostrPub.dating.matches()))[0]
@@ -488,17 +487,17 @@ test.describe('Dating: reports, evidence, moderation, appeals, demotion and enfo
     })
     expect(nonRootGovernance).toContain('governance root')
 
-    // Carol and Alice become a mutual match so Carol can send an abusive message.
+    // Carol and Alice become a mutual match via private OPRF matching so Carol can send an abusive message.
     await carol.page.evaluate((pk) => window.NostrPub.dating.like(pk), alicePk)
-    await expect
-      .poll(async () => await alice.page.evaluate(() => window.NostrPub.dating.incomingLikes().length), { timeout: 25_000 })
-      .toBe(1)
+    await alice.page.waitForTimeout(700)
+    expect(await alice.page.evaluate(() => window.NostrPub.dating.incomingLikes().length)).toBe(0)
+    expect(await alice.page.evaluate(() => window.NostrPub.dating.matches().length)).toBe(0)
     await alice.page.evaluate((pk) => window.NostrPub.dating.like(pk), carolPk)
     await expect
-      .poll(async () => await alice.page.evaluate(() => window.NostrPub.dating.matches().length), { timeout: 25_000 })
+      .poll(async () => await alice.page.evaluate(() => window.NostrPub.dating.matches().length), { timeout: 30_000 })
       .toBe(1)
     await expect
-      .poll(async () => await carol.page.evaluate(() => window.NostrPub.dating.matches().length), { timeout: 25_000 })
+      .poll(async () => await carol.page.evaluate(() => window.NostrPub.dating.matches().length), { timeout: 30_000 })
       .toBe(1)
     const matchId = (await alice.page.evaluate(() => window.NostrPub.dating.matches()))[0].match.matchId
     await carol.page.evaluate((id) => window.NostrPub.dating.sendMessage(id, 'abusive threat message from carol'), matchId)

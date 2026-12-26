@@ -399,19 +399,31 @@ describe('Dating protocol templates, validators and cards', () => {
     expect(() => normalizeAppealPayload({ ...appeal, targetDecisionEventId: 'bad' })).toThrow('Invalid appealed decision')
   })
 
-  it('normalizes Dating letters and messages, rejecting invalid or mismatched envelopes', () => {
-    const like = normalizeDatingLetter({
-      v: 1,
-      type: 'dating-envelope',
-      kind: 'like',
-      likeId: 'dlike_1',
-      fromPubkey: alicePk,
-      toPubkey: bobPk,
-      profileUpdatedAt: 1234,
-    })
-    expect(like).toMatchObject({ kind: 'like', likeId: 'dlike_1', fromPubkey: alicePk, toPubkey: bobPk })
-    expect(() => normalizeDatingLetter({ ...like, type: 'other' })).toThrow('Not a v1 Dating envelope')
-    expect(() => normalizeDatingLetter({ ...like, kind: 'like', likeId: 'bad id!' })).toThrow('Invalid Dating like id')
+  it('normalizes Dating letters and messages, rejecting invalid, legacy unilateral or mismatched envelopes', () => {
+    expect(() =>
+      normalizeDatingLetter({
+        v: 1,
+        type: 'dating-envelope',
+        kind: 'like',
+        likeId: 'dlike_1',
+        fromPubkey: alicePk,
+        toPubkey: bobPk,
+        profileUpdatedAt: 1234,
+      }),
+    ).toThrow('Unsupported Dating envelope kind')
+    expect(() =>
+      normalizeDatingLetter({
+        v: 1,
+        type: 'dating-envelope',
+        kind: 'unlike',
+        unlikeId: 'dunlike_1',
+        likeId: 'dlike_1',
+        fromPubkey: alicePk,
+        toPubkey: bobPk,
+        createdAt: 1000,
+      }),
+    ).toThrow('Unsupported Dating envelope kind')
+    expect(() => normalizeDatingLetter({ v: 1, type: 'other', kind: 'match-profile', fromPubkey: alicePk, toPubkey: bobPk, createdAt: 1 })).toThrow('Not a v1 Dating envelope')
     const rotate = normalizeDatingLetter({
       v: 1,
       type: 'dating-envelope',
@@ -533,7 +545,7 @@ describe('Dating state schema normalization / future migrations', () => {
     expect(partial.preferences.ageMin).toBe(18)
     expect(partial.preferences.ageMax).toBe(18)
     expect(partial.preferences.interestMode).toBe('any')
-    expect(partial.settings.showIncomingLikes).toBe('visible')
+    expect('showIncomingLikes' in partial.settings).toBe(false)
     expect(partial.settings.notifyMessages).toBe(false)
     expect(partial.liked).toEqual([alicePk])
     expect(partial.passed).toEqual([bobPk])
@@ -547,36 +559,18 @@ describe('Dating state schema normalization / future migrations', () => {
     const empty = normalizePrivateState({ profile: { bad: true }, preferences: null })
     expect(empty.profile).toBeNull()
     expect(empty.preferences.ageMin).toBe(18)
-    expect(empty.settings.showIncomingLikes).toBe('visible')
+    expect('showIncomingLikes' in empty.settings).toBe(false)
   })
 })
 
 describe('Dating Love withdrawal protocol and legacy state migration', () => {
-  it('normalizes unlike letters and rejects malformed ids', () => {
-    const unlike = normalizeDatingLetter({
-      v: 1,
-      type: 'dating-envelope',
-      kind: 'unlike',
-      unlikeId: 'dunlike_abc123',
-      likeId: 'dlike_abc123',
-      fromPubkey: alicePk,
-      toPubkey: bobPk,
-      createdAt: NOW,
-    })
-    expect(unlike).toMatchObject({
-      kind: 'unlike',
-      unlikeId: 'dunlike_abc123',
-      likeId: 'dlike_abc123',
-      fromPubkey: alicePk,
-      toPubkey: bobPk,
-      createdAt: NOW,
-    })
+  it('rejects legacy unilateral like/unlike and unknown future letters', () => {
     expect(() =>
       normalizeDatingLetter({
         v: 1,
         type: 'dating-envelope',
         kind: 'unlike',
-        unlikeId: 'bad id!',
+        unlikeId: 'dunlike_abc123',
         likeId: 'dlike_abc123',
         fromPubkey: alicePk,
         toPubkey: bobPk,
@@ -633,22 +627,58 @@ describe('Dating Love withdrawal protocol and legacy state migration', () => {
     expect(state.outgoingLikes.find((r) => r.likeId === 'dlike_new222')?.status).toBe('active')
   })
 
-  it('normalizes incoming like tombstones and drops malformed entries', () => {
+  it('drops legacy incoming Love state and validates private matching session state', () => {
+    const blind = bytesToB64(new Uint8Array(32).fill(1))
+    const token = bytesToB64(new Uint8Array(64).fill(2))
+    const now = Date.now()
     const state = normalizePrivateState({
       incomingLikeTombstones: [
         { likeId: 'dlike_x1', peerPubkey: bobPk, withdrawnAt: 50, unlikeId: 'dunlike_x1' },
-        { likeId: 'dlike_x1', peerPubkey: bobPk, withdrawnAt: 60 },
-        { likeId: 'bad id!', peerPubkey: bobPk, withdrawnAt: 70 },
-        { likeId: 'dlike_x2', peerPubkey: 'not-a-key', withdrawnAt: 80 },
+      ],
+      pendingPsiSessions: [
+        {
+          sessionId: 'dpsi_valid1',
+          peerPubkey: bobPk,
+          likeId: 'dlike_secret1',
+          sessionPrivateKey: '11'.repeat(32),
+          sessionPubkey: alicePk,
+          replyPubkey: alicePk,
+          blindB64: blind,
+          requestHash: '22'.repeat(32),
+          createdAt: now,
+          expiresAt: now + 60_000,
+        },
+        {
+          sessionId: 'dpsi_expired',
+          peerPubkey: bobPk,
+          likeId: 'dlike_secret2',
+          sessionPrivateKey: '11'.repeat(32),
+          sessionPubkey: alicePk,
+          replyPubkey: alicePk,
+          blindB64: blind,
+          requestHash: '22'.repeat(32),
+          createdAt: now - 120_000,
+          expiresAt: now - 60_000,
+        },
+        { sessionId: 'bad id!', peerPubkey: bobPk },
+      ],
+      pendingMatchConfirmations: [
+        {
+          peerPubkey: bobPk,
+          matchId: 'match_confirm1',
+          sessionId: 'dpsi_valid1',
+          tokenB64: token,
+          createdAt: now,
+          expiresAt: now + 60_000,
+        },
+        { peerPubkey: bobPk, matchId: 'bad', tokenB64: 'not-a-token' },
       ],
     })
-    expect(state.incomingLikeTombstones).toHaveLength(1)
-    expect(state.incomingLikeTombstones[0]).toMatchObject({
-      likeId: 'dlike_x1',
-      peerPubkey: bobPk,
-      withdrawnAt: 50,
-      unlikeId: 'dunlike_x1',
-    })
+    expect('incomingLikeTombstones' in state).toBe(false)
+    expect(state.pendingPsiSessions).toHaveLength(1)
+    expect(state.pendingPsiSessions[0].sessionId).toBe('dpsi_valid1')
+    expect(state.pendingMatchConfirmations).toHaveLength(1)
+    expect(state.pendingMatchConfirmations[0].matchId).toBe('match_confirm1')
   })
 })
 
