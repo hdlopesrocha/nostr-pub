@@ -40,14 +40,17 @@ marketplace and donations. There is no separate Dating account or password.
 
 ## 2. Event kinds and relay behaviour
 
-All Dating events carry the app hashtag tag `["t", "<hashtag>"]` (default
-`nostr-pub`), a protocol marker tag and the `client` tag, so existing relay filters
-and hashtag isolation apply. Private matching data does not go in clear event fields.
+Dating's addressable card/private/photo/report/governance events and match-only kind-4
+letters carry the app hashtag tag `["t", "<hashtag>"]` (default `nostr-pub`), protocol
+markers and the `client` tag so existing relay filters/isolation apply. Privacy-first
+Love matching uses standard NIP-59 kind-1059 gift wraps without an app hashtag (the
+ephemeral outer wrap and anonymous session/static sealed content hide the protocol from
+generic clients/Messenger). Private matching data never appears in clear event fields.
 
 | Kind | Name | Relay behaviour | Author | Content / purpose |
 | --- | --- | --- | --- | --- |
 | `30090` | `DATING_PROFILE` | Addressable (`d = author pubkey`), replaceable | Profile owner | AES-256-GCM directory-encrypted `dating-card` or `dating-tombstone` JSON. Card contains only fields/photos permitted by visibility switches, age proof and optional issuer credential. Tombstone hides/deactivates profile. |
-| `30091` | `DATING_PRIVATE` | Addressable (`d = "private"`), replaceable | Profile owner | Self-addressed NIP-44 encrypted private state (DOB, full profile, preferences, settings, durable outgoing Love records + legacy `liked` list, incoming like tombstones, passes/blocks, matches, local report/appeal summaries). |
+| `30091` | `DATING_PRIVATE` | Addressable (`d = "private"`), replaceable | Identity owner | Self-addressed NIP-44 encrypted private state (optional Dating profile, preferences/settings, durable outgoing Love records + legacy `liked` derivation, opaque pending PSI session keys/blinds, pending match confirmations/acks, processed request ids, passes/blocks, matches, local report/appeal summaries). Never contains incoming unilateral Loves. |
 | `30092` | `DATING_PHOTO_CHUNK` | Addressable (`d = "<blobId>-p<index>"`), replaceable | Photo owner | AES-256-GCM encrypted photo blob split into base64 ciphertext chunks (`dating-blob-chunk` payload). Contains preview + thumbnail data URLs inside ciphertext; never plaintext image. |
 | `30094` | `DATING_REPORT` | Addressable (`d = reportId`) | Reporter | Sealed envelope (`dating-sealed`, entity `report`) encrypted to currently active moderators + governance roots. Contains category, description, optional context, selected match messages, evidence file refs + evidence AES keys. No target `p` tag. |
 | `30095` | `DATING_GOVERNANCE` | Addressable (`d = "dating-governance"`), replaceable latest-wins | Configured governance root only | Signed moderator role registry (`dating-governance`, sequence, moderator add/remove timestamps). Only root-signed events accepted. Relays normally keep only the latest addressable event; member add/remove history may only survive on archival relays/clients. |
@@ -55,7 +58,8 @@ and hashtag isolation apply. Private matching data does not go in clear event fi
 | `30098` | `DATING_EVIDENCE_CHUNK` | Addressable (`d = "<blobId>-p<index>"`), replaceable | Report/appeal author | AES-256-GCM encrypted evidence blob chunk, with optional NIP-40 `expiration` tag at retention deadline. |
 | `30099` | `DATING_APPEAL` | Addressable (`d = appealId`) | Applicant | Sealed envelope (entity `appeal`) with target decision event id, explanation and optional evidence file refs/keys encrypted to active moderators + roots. No target `p` tag. |
 | `1076` | `DATING_MODERATION_ACTION` | Regular, stored (immutable) | Active scoped moderator / governance root | Unified signed moderation/audit action: Dating/Dating-scope actions plus platform 1-of-N post/product/store/profile/account decisions, product edits, store publishing bans, governance role changes and `ceil(N/2)` escrow/dispute quorum approvals. Public audit record with reason/policy/expiry/target; original actions are never edited/deleted. |
-| `4` | Existing NIP-04 DM transport | Regular, stored | Sender | Dating carries NIP-44 encrypted `dating-envelope` JSON letters (like, unlike, match-profile, message, key-rotate, unmatch) in kind-4 events alongside ordinary DMs. Messenger routes Dating envelopes to `DatingService` and does not display them in normal threads. Older clients cannot decrypt NIP-44 envelopes as NIP-04 and ignore them. |
+| `4` | Existing NIP-44 DM transport | Regular, stored | Sender | Remaining match-only NIP-44 encrypted `dating-envelope` letters (`match-profile`, `message`, `key-rotate`, `unmatch`) and legacy compatibility. Legacy unilateral `like`/`unlike` letters are rejected/ignored and reveal nothing. Match messages are double-encrypted (match box inside NIP-44). |
+| `1059` | NIP-59 Gift Wrap (rumor kind 4) | Regular, stored | Ephemeral random wrapper key | Privacy-first Love matching transport. Outer wrap is signed by a fresh random key, randomized NIP-59 timestamps and `p` tag recipient. Anonymous OPRF requests use an ephemeral session key as the inner rumor/seal identity (no sender static identity); responses are encrypted to that ephemeral session key; match confirmations/acks are static-key signed and only sent after the OPRF token verifies. Messenger ignores these private Dating rumors. |
 
 Dating kind constants live in `KINDS` in `src/lib/protocol.ts`; templates, parsers, validators,
 limits and compatibility helpers live in `src/lib/datingProtocol.ts`.
@@ -68,12 +72,15 @@ limits and compatibility helpers live in `src/lib/datingProtocol.ts`.
 { kinds: [30090], "#t": [hashtag], limit: 500 } // discoverable cards + tombstones
 { kinds: [30095, 1076, 30094, 30099, 30097], "#t": [hashtag] } // governance, actions, sealed indexes
 { kinds: [30091], authors: [me], "#t": [hashtag] } // own private state
+{ kinds: [1059], "#p": [me, ...pendingPsiSessionPubkeys], limit: 300 } // private Love matching inbox + ephemeral reply sessions
 ```
 
 Photo/evidence chunk events are fetched on demand by event id (`kinds:[30092]` or
-`kinds:[30098]`, `ids:[...]`) and individually verified. Likes/matches/messages/key
-rotation/unmatch arrive through the existing Messenger kind-4 subscription and are
-decrypted NIP-44 first.
+`kinds:[30098]`, `ids:[...]`) and individually verified. Match-only kind-4 letters
+(`match-profile`, `message`, `key-rotate`, `unmatch`) arrive through the existing
+Messenger kind-4 subscription and are decrypted NIP-44 first. Private matching gift
+wraps are handled by the focused Dating PSI subscription and are ignored by Messenger
+UI; the pending session filter is updated when the self-encrypted private state changes.
 
 Addressable events are de-duplicated by newest `created_at` in the client. Clients apply
 defensive validation and limits from `DATING_LIMITS` (profile name 60 chars, bio 2000,
@@ -116,13 +123,15 @@ in localStorage per identity. It contains:
     "interestMode": "any|all|atLeast", "minSharedInterests": 1, "useGeo": false
   },
   "settings": {
-    "showIncomingLikes": "visible|count-only|hidden",
     "notifyMatches": true, "notifyMessages": true,
     "notifyModeration": true, "notifyReports": true
   },
   "liked": ["hex pubkeys"], // derived active outgoing Love pubkeys (legacy compatible)
   "outgoingLikes": [{ "likeId": "dlike_…", "peerPubkey": "…", "sentAt": 0, "status": "active|withdrawn", "withdrawnAt": 0, "unlikeId": "dunlike_…" }],
-  "incomingLikeTombstones": [{ "likeId": "dlike_…", "peerPubkey": "…", "withdrawnAt": 0, "unlikeId": "dunlike_…" }],
+  "pendingPsiSessions": [{ "sessionId": "dpsi_…", "peerPubkey": "…", "likeId": "dlike_…", "sessionPrivateKey": "…64 hex…", "sessionPubkey": "…", "replyPubkey": "…", "blindB64": "…32-byte scalar…", "requestHash": "…64 hex…", "createdAt": 0, "expiresAt": 0 }],
+  "pendingMatchConfirmations": [{ "peerPubkey": "…", "matchId": "match_…", "sessionId": "dpsi_…", "tokenB64": "…64-byte OPRF output…", "createdAt": 0, "expiresAt": 0 }],
+  "pendingPsiAcks": [{ "peerPubkey": "…", "matchId": "match_…", "sessionId": "dpsi_…", "createdAt": 0 }],
+  "processedPsiRequests": ["dpsi_…"], // bounded anonymous request replay cache
   "passed": ["…"], "blocked": ["…"],
   "matches": [{
     "matchId": "match_…", "peerPubkey": "…", "matchedAt": 0,
@@ -143,6 +152,8 @@ matches, reports and appeals are skipped individually; pubkeys/tags are canonica
 visibility tightens to safe defaults (`hidden`/not discoverable) when invalid. Current
 schema is v1; a future breaking schema change is expected to add a migration step before
 `normalizePrivateState` while keeping v1 clients able to ignore unknown fields.
+
+**Privacy-redesign migration:** legacy `showIncomingLikes` is dropped and ignored; legacy memory-only incoming Loves were never persisted, so nothing is converted into a match. Legacy `liked` arrays migrate to active `outgoingLikes` records as before, and legitimate active matches already present in self-encrypted state are preserved (unmatched records stay unmatched). Legacy `incomingLikeTombstones` are dropped. Old kind-4 `like`/`unlike` letters are rejected and cannot create incoming state, notifications or matches. Legacy `match-profile`/`message`/`key-rotate`/`unmatch` letters continue to work only for active matches. Pending PSI sessions/confirmations expire after 7 days and are bounded to 128 entries; processed anonymous request ids are bounded to 256.
 
 **Sync/conflict:** updates publish a new `30091` with strictly increasing `created_at`
 (`max(nowSec, last+1, updatedAt/1000)`), cached locally immediately. On load, cached
@@ -194,89 +205,193 @@ are ignored. Private state publication failures keep local data and log a warnin
 
 ---
 
-## 5. Likes, matches and match messaging
+## 5. Privacy-first Loves, private matching and match messaging
 
-### Loves
-- Love is a NIP-44 encrypted kind-4 `dating-envelope` letter
-  (`kind:"like"`, `likeId`, `fromPubkey`/`toPubkey`, `profileUpdatedAt`, `createdAt`).
-  Only the recipient can decrypt it. Public profiles expose Love / Loved / Remove Love
-  states derived from private state plus the privacy-filtered public Dating card.
-- Recipient stores incoming Loves in memory for the session; UI visibility follows
-  `showIncomingLikes` (`visible`, `count-only`, `hidden`). `receivedLoves()` returns
-  entries only in `visible` mode; `receivedLovesCount()` returns counts for visible or
-  `count-only` and `0` for hidden. Dismissing adds a pass.
-- Loves are deduplicated by `likeId`; sending Love is idempotent while an active
-  outgoing Love exists (same `likeId`, no duplicate kind-4 event), with optimistic UI
-  and rollback/retry on send failure.
-- Outgoing Loves are persisted as durable `outgoingLikes` records in kind-30091 private
-  state keyed by `likeId` with `status: active|withdrawn`, `sentAt`, `withdrawnAt` and
-  `unlikeId`. `liked` remains a derived active pubkey list for backward compatibility;
-  old states with only `liked` migrate to deterministic `dlegacy_…` records.
+### 5.1 Optional Dating profiles
 
-### Encrypted Love withdrawal (`unlike`) — Unlike ≠ Unmatch
-- Withdrawing Love sends a NIP-44 encrypted kind-4 `dating-envelope` letter
-  `{ kind:"unlike", unlikeId, likeId, fromPubkey, toPubkey, createdAt }` referencing
-  the stable original `likeId`. `unlike()` is idempotent (no active Love → no event).
-- Sender optimistically marks the outgoing record `withdrawn` (persisted privately) and
-  rolls back on send failure; receiver removes its incoming Love and persists an
-  `incomingLikeTombstones` entry keyed by `likeId`.
-- Ordering safety: a delayed/replayed or out-of-order `like` whose `likeId` is
-  tombstoned is ignored; a like older than the stored incoming Love is ignored; an
-  `unlike` arriving before its `like` leaves a tombstone that blocks the delayed like.
-  For legacy records whose original id is unknown, receiver fallback accepts an
-  `unlike` when `unlike.createdAt >= existing.createdAt`. `unlike` is processed even if
-  the sender is blocked (it only removes a relationship). A later fresh `like` with a
-  new id is accepted normally.
-- **Unlike never unmatches or deletes conversations:** active Match records, keys,
-  messages and message history remain; `unmatch()` is unchanged and still marks the
-  match unmatched and disables future sends. Unknown/future Dating letter kinds are
-  rejected by normalization and ignored gracefully by the service.
+Every Nostr identity can Love any other Nostr identity from its public profile without
+creating, enabling or completing a Dating profile. Optional Dating information (extra
+bio/location/interests/photos/discoverable card) is used only for discovery and when
+explicitly provided; missing or incomplete normal kind-0 metadata and missing Dating
+information never block Love, mutual matching or match messaging. The optional editor
+can be edited, hidden/inactive or deleted without affecting normal Nostr kind-0
+metadata, Loves or existing Matches. Deleting optional Dating information publishes a
+tombstone card and deletes photo chunks locally/best-effort; it does not erase matches
+or outgoing Loves.
 
-### Mutual matches
-- `matchId = "match_" + SHA-256("nostr-pub/dating-match-id-v1|" + sorted(pubkeyA,pubkeyB).join("|")).slice(0,48)`
-  — deterministic from the pair, identical on both sides; relays still see the
-  sender/recipient of the DMs that carried likes and match profiles.
-- When both sides have liked each other, each creates an active match record and sends a
-  NIP-44 `match-profile` letter containing its matches-only card (no private photos).
-  Pending match profile letters received before local match creation are held and
-  applied when match is confirmed.
-- After profile edits/visibility changes with active matches, the owner re-sends the
-  matches-only card to active matches.
+### 5.2 Pairwise Love tags (no recipient-addressed unilateral Love)
 
-### Match encryption
-- NIP-44 conversation key between the two identities is derived from secp256k1 ECDH
-  (`nip44.getConversationKey`).
-- Per-match AES-256-GCM key:
+For each active outgoing Love to `B`, user `A` derives the symmetric 32-byte tag:
+
+```
+K_AB      = NIP-44 conversation key(A,B)  // secp256k1 ECDH + NIP-44 HKDF
+pairTag(A,B) = HMAC-SHA256(K_AB, "nostr-pub/dating/love-pair-v2|" + low(A,B) + "|" + high(A,B))
+```
+
+Only A (with private key a) or B (with private key b) can compute `pairTag(A,B)`.
+Neither can compute `pairTag(C,D)` for two other users, and A/B cannot compute a
+third-party pair tag from their own key and public keys. `A` never sends her Love list or
+`pairTag(A,B)` to `B`: no kind-4 like/unlike letter, public event, `p` tag, notification,
+count or incoming record exists for a unilateral Love.
+
+### 5.3 RFC 9497 OPRF Private Set Membership (PSI)
+
+Matching uses the audited RFC 9497 **ristretto255-SHA512 OPRF** implementation shipped
+in `@noble/curves` (`ristretto255_oprf`, `src/lib/datingPsi.ts`); no custom
+cryptographic primitive is implemented. Each identity derives a deterministic OPRF key
+pair from its local Nostr secret key with domain-separated HMAC-SHA256/HKDF:
+
+```
+seed = HMAC-SHA256(nostrSecretKey, "nostr-pub/dating/oprf-key-seed-v2")
+(secretKey, publicKey) = OPRF.deriveKeyPair(seed, "nostr-pub/dating-oprf-v2")
+```
+
+For Bob, his private token bucket is `{ OPRF.Evaluate(k_B, pairTag(B,Y)) for every active
+unblocked Love Y }`, padded with CSPRNG random 64-byte values to a fixed
+`DATING_PSI_BUCKET_SIZE = 128` and shuffled. The bucket is never published; it is sent
+only as an encrypted response to an anonymous query.
+
+1. **Alice's query:** Alice blinds `pairTag(A,B)` with a fresh random OPRF blind and
+   sends only `{ sessionId, blinded, replyPubkey }` inside an **anonymous** NIP-59 gift
+   wrap addressed to Bob. The inner rumor/seal is signed by a fresh ephemeral session
+   key (`replyPubkey`) — Alice's static identity never appears in the request. She stores
+   the blind scalar and ephemeral session private key only in her self-encrypted kind-30091
+   state until a response arrives or the 7-day TTL expires.
+2. **Bob's response:** Bob validates the request, rate-limits anonymous requests, computes
+   the OPRF evaluation with `k_B`, builds his fixed-size padded token bucket (always the
+   same cardinality regardless of whether he has 0 or 128 Loves), and sends the response
+   encrypted to Alice's ephemeral reply key inside a NIP-59 gift wrap signed by Bob's
+   static identity. Bob does not learn Alice's identity, her input, whether she matched
+   or whether Alice loved him. Bob persists answered request ids to avoid replay work.
+3. **Alice's local check:** Alice unwraps only responses addressed to her pending
+   ephemeral session key, verifies they are authenticated by the intended target `B`,
+   checks session id/request hash, finalizes the OPRF output `token = F_{k_B}(pairTag(A,B))`
+   and constant-time compares it against the fixed 128-entry bucket. If absent, she
+   removes the pending session, learns only "no mutual match", leaves her outgoing Love
+   active and sends nothing; Bob learns nothing. If present, she knows Bob actively
+   Loves her and constructs a pending match confirmation containing that OPRF token.
+4. **Match confirmation & acknowledgment:** Alice sends `dating-match-confirm`
+   (signed/authenticated by her static Nostr identity, encrypted to Bob) with `matchId`,
+   `sessionId` and `token`. Bob accepts only if he still has an active outgoing Love for
+   Alice, is not blocked/enforced, no `unmatched` tombstone exists, and
+   `token == OPRF.Evaluate(k_B, pairTag(B,A))` (constant-time check). Bob activates the
+   match locally and sends a static-authenticated `dating-match-ack` to Alice. Alice
+   activates the match locally only after receiving that ack. Duplicate confirmations
+   are idempotent (Bob re-sends the ack without duplicating the match); forged tokens,
+   malformed messages, wrong sender/recipient, expired timestamps, wrong session hashes
+   and replayed responses are rejected and never mutate state. This two-sided
+   confirmation/ack handshake ensures a match cannot be forged by a third party or
+   activated by only one side.
+
+The match id remains deterministic:
+`matchId = "match_" + SHA-256("nostr-pub/dating-match-id-v1|" + sorted(A,B).join("|")).slice(0,48)`.
+
+### 5.4 Cryptographic assumptions and what each party learns
+
+Assumptions: secp256k1 ECDH/NIP-44 conversation-key security, HMAC-SHA256 PRF, CDH/ODH
+and random-oracle security of RFC 9497 ristretto255-SHA512 OPRF, authenticated NIP-44
+encryption, and collision resistance of SHA-256. No custom curve/group primitive is
+implemented.
+
+| Party | Successful match | No match / unilateral |
+| --- | --- | --- |
+| Alice (querying lover) | Learns that Bob actively Loved Alice and obtains a deterministic match token; activates only after Bob's authenticated ack. | Learns Bob's bucket does not contain her own token; learns nothing about Bob's other Loves/identities; Bob learns nothing about Alice. |
+| Bob (target) | Learns Alice's identity only on receiving a valid `match-confirm` for Alice's static key + valid OPRF token while Bob actively Loves Alice; learns match exists. | Receives only an anonymous encrypted query/response exchange; sees no Alice identity, no Love list, no notification, no counter and no indication whether Alice matched. |
+| Relay / observer | Sees Bob received an anonymous gift wrap (outer `p` tag Bob, random author/timestamp) and Alice's random ephemeral session pubkey received an encrypted response; later sees static-key wrapped match confirm/ack addressed to the matched peer. Content is encrypted; no match/relationship event is published in clear. | Sees only anonymous random-looking ciphertext gift wraps; no public Love/match event, no static author/target linking unilateral request (unless traffic correlation/timing analysis links network activity). |
+| Malicious participant | Can deviate from the client (fake Love/false confirmations). A malicious target can include its own pair tag in a query response (i.e. claim Love back); this cannot be distinguished from a real Love without trusted state. A malicious participant cannot compute pair tags for third-party pairs or query someone else's Love for a third party. | Cannot forge another identity's signature, guess another user's OPRF token, extract non-matching entries from padded random tokens, or learn whether a unilateral Love exists without itself fabricating a Love/query for that exact pair. Client-side rate limits, replay caches, bounded pending sessions and strict parsers limit repeated probes and DoS. |
+
+Security level: honest-but-curious privacy is achieved by OPRF/PSI and anonymous
+NIP-59 wrapping. Malicious-client security is bounded by the fact that there is no
+trusted server to attest good-faith Love input: a malicious client can always claim to
+Love a chosen target and run the query itself (a one-pair membership test for its own
+pair); it cannot query arbitrary third-party Love lists or forge authenticated
+confirmations/acks. This limitation is intrinsic to a serverless two-party system and
+is documented rather than hidden.
+
+### 5.5 Withdrawal, unmatching, blocking and lifecycle
+
+- **Love:** `like(pubkey)` is idempotent while an active outgoing Love exists (same
+  `likeId`, no duplicate query) and has an optimistic failure rollback/retry. A query
+  publish failure restores the previous private state. Unilateral `unlike(pubkey)`
+  removes the active Love and pending PSI session locally and sends **no network
+  message** when no active match exists — the target learns nothing. If an active match
+  exists, withdrawing Love marks the match `unmatched` and sends the existing encrypted
+  `unmatch` notice (a match-lifecycle message, never a "Love withdrawn" notification).
+- **Unmatch:** marks the match `unmatched`, removes pending PSI/match-confirm/ack state
+  for the peer, disables future match messaging and sends an encrypted `unmatch` notice.
+  Unmatched is terminal until a new explicit relationship is established by both sides;
+  current protocol does not auto-recreate an unmatched pair.
+- **Block:** local-private block list; prevents discovery/Love/queries from involving the
+  blocked peer, removes pending PSI state, unmatches any active match locally and sends a
+  best-effort encrypted unmatch notice if a match existed. Blocking never reveals
+  whether a prior unilateral Love existed and excludes the blocked peer from Bob's token
+  bucket, so blocked users cannot probe Love state.
+- **Delete optional Dating info:** clears optional profile/photos/discovery preferences
+  and publishes a tombstone; Loves, Matches, blocks and normal Nostr identity remain.
+- **Disable/delete local account state:** clearing browser storage/identity loses local
+  OPRF/private state; matches/Loves cannot be recovered unless the self-encrypted
+  kind-30091 state is restored. Information already delivered to a peer cannot be erased
+  from their device/backups.
+- **Offline/retry/multi-device:** requests/responses/confirmations/acks are stored as
+  kind-1059 gift wraps on relays and fetched when the recipient reconnects; pending
+  ephemeral session keys are in self-encrypted kind-30091 state so another authorized
+  device can finalize them. Pending confirmations/acks retry on reload/subscription EOSE;
+  expired sessions (>7 days) are ignored/pruned. If a relay drops a request/response,
+  the user can remove and re-add the Love to retry.
+
+### 5.6 Match messaging encryption (existing, match-only)
+
+- NIP-44 conversation key between two identities; per-match AES-256-GCM key:
   `base64(SHA-256(conversationKey || "nostr-pub/dating-match-key-v1|" + matchId + "|epoch:" + epoch))`.
-- Each message payload is AES-256-GCM encrypted with AAD
-  `dating-match|<matchId>|<epoch>` into `box {iv, ct}`, then the whole `dating-envelope`
-  JSON is NIP-44 encrypted as a kind-4 DM. This is **double protection**: even the
-  match ID/epoch metadata inside the DM is NIP-44 encrypted; relays only see ciphertext
-  and routing tags.
-- **Key rotation:** either party can send a `key-rotate` letter incrementing key epoch
-  (1..1000); future messages use the new epoch. Old ciphertexts remain decryptable with
-  the old epoch while history exists locally, but a compromised old key does not
-  decrypt new messages.
-- **Messages/attachments:** text up to 4000 chars; optional one image attachment
-  re-encoded locally to WebP/JPEG ≤40,000 data-URL chars, max 3 MB upload, sent inside
-  the encrypted match payload. Incoming messages verify sender/recipient/matchId/
-  messageId bindings, active match status, blocks, moderation enforcement and epoch
-  range.
-- **Message dedup/state:** message IDs are unique per send; optimistic messages update
-  from `sending` to `sent`/`failed`; incoming copies ignored if already known.
-- **Unmatch/block:** unmatch sends encrypted `unmatch` letter; both sides mark match
-  unmatched and disable future sends. Block is local-private state; blocked pubkeys are
-  excluded from discovery/incoming likes and messaging, and an existing match becomes
-  unmatched locally. Block does not notify the blocked person (privacy); they may still
-  see their own state until they try to interact.
+- Each message payload is AES-256-GCM encrypted with AAD `dating-match|<matchId>|<epoch>`
+  into `box {iv, ct}`, then the whole `dating-envelope` JSON is NIP-44 encrypted as a
+  kind-4 DM (double protection). Key rotation increments epoch (1..1000) via
+  `key-rotate`; old epoch ciphertexts remain decryptable locally but new messages use the
+  new key.
+- Messages/attachments: text ≤4000 chars; optional WebP/JPEG image re-encoded locally
+  (≤40,000 data-URL chars, max 3 MB upload) inside the encrypted match payload. Incoming
+  messages verify sender/recipient/matchId/messageId, active match status, blocks,
+  moderation enforcement and epoch range; dedup by message id; optimistic
+  sending/sent/failed state.
+- **Limits:** match messages/attachments are double-encrypted but their kind-4 envelope
+  exposes sender/recipient pubkeys, timing and size metadata to relays (consistent with
+  existing NIP-04/NIP-44 Messenger behavior; NIP-59 wrapping match messages is not
+  implemented in this milestone). Match conversation keys are derived from static
+  NIP-44 conversation keys + per-match epoch (no full Double Ratchet/forward secrecy
+  beyond key rotation; compromise of a current epoch key does not reveal previous
+  epochs' keys, but long-term identity key compromise compromises all derived keys and
+  message confidentiality).
 
-### Metadata visible to relays here
-Kind-4 events expose sender/recipient pubkeys, timestamps, hashtag, event size and DM
-existence. Match/message content is not readable by relays/moderators. Traffic analysis
-can still see that two pubkeys exchanged DMs and how often/when. NIP-59 gift wrapping or
-cover traffic is not implemented.
+### 5.7 Metadata leakage summary
 
----
+- **Unilateral request:** outer kind-1059 gift wrap is addressed to Bob (`p` tag) with a
+  fresh random wrapper key and randomized NIP-59 timestamp. Relays/Bob can observe that
+  Bob received an anonymous encrypted protocol message and its size/time. Content,
+  sender static identity, target input and outcome are hidden.
+- **Bob's response:** outer wrap is addressed to Alice's random ephemeral session pubkey
+  (not Alice's static key); outer author random; content encrypted. Relays can observe
+  an anonymous response to a random session key and correlate it by timing/size with
+  Bob's received request; they do not learn Bob/Alice static identities from the outer
+  envelope. Bob's static signature is only inside encrypted content (revealed to Alice).
+- **Match confirm/ack:** outer `p` tags reveal the matched peer (Bob/Alice static) and
+  timing to relays once a match is confirmed; content remains encrypted. No public
+  event, public `p` tag or public match status is published.
+- **Traffic analysis:** an adversary controlling relays/network can correlate timing,
+  wrapper sizes and IP addresses; cover traffic/batching/mixnets are not implemented.
+  Recipient-addressed outer events inherently reveal Bob's inbox targeting. These are
+  unavoidable/documented relay metadata leaks; no claim of anonymous networking is made.
+- **Buckets:** response length is fixed (128 × 64-byte tokens) to hide Bob's Love count;
+  request size is fixed (one blinded point). Message timing/frequency can still reveal
+  activity patterns.
+
+### 5.8 Notifications
+
+Only generic mutual-match notifications (`New mutual match`, no peer name/Love details)
+and private messages from an existing match generate Dating notifications. No
+notification is generated for a received unilateral Love, incoming count, Love
+withdrawal or match withdrawal. Lock-screen/local notification bodies are generic
+("Open Dating to say hello privately", "Open Dating to reply privately") and contain no
+unilateral-Love information.
 
 ## 6. Age verification: ZK range proof + optional issuer credentials
 
@@ -514,30 +629,31 @@ Dedicated `#/dating` view (`src/components/DatingView.vue` plus
 existing warm pub design. The same `DatingProfileEditor` is embedded on the owner's
 public profile (`#/profile/{npub}`), and every public profile (and the compatibility
 `SocialProfileModal`) renders the shared `PublicProfileContent` with a privacy-filtered
-Dating card, Love panel and Dating section; see [`docs/PUBLIC_PROFILES.md`](./PUBLIC_PROFILES.md):
+Dating card/Love panel (optional Dating section only when a public card exists); see [`docs/PUBLIC_PROFILES.md`](./PUBLIC_PROFILES.md):
 
-- **Discover**: onboarding if no profile; search + filter panel (age, location, distance,
+- **Discover**: optional profile information only (no onboarding gate; any normal Nostr profile can Love from public profiles); search + filter panel (age, location, distance,
   languages, interests/hobbies/lifestyle, interest mode/min shared, coarse geo toggle);
   cards with photo, name/age, location/distance, bio snippet, tags, shared-trait score,
   Love/Pass/View/Report; card photo opens the shared public profile route; load more;
   profile detail modal with photo gallery, full card, compatibility breakdown, age
   proof/credential badges, Public profile/Love/Pass/Block/Report.
-- **Received Loves**: respects `visible`/`count-only`/`hidden`; incoming cards with
-  Love back (hidden when already matched), Open chat, Dismiss, Public profile, Dating
-  details, Block and Report; matched state reuses deterministic match ids.
+- **No Received Loves tab:** unilateral Loves are cryptographically undiscoverable;
+  there is no incoming list, incoming counter or inbox-privacy setting. The navigation is
+  Discover, My Loves, Matches, Messages, My Profile, Settings, Moderation.
 - **My Loves**: private active outgoing Loves only, with search, recent/oldest sort,
   all/matched/unmatched filter, progressive load-more, public profile/Dating details/
-  open chat links and confirmation Remove Love (encrypted `unlike`, Matches preserved).
+  open chat links and confirmation Remove Love (removes local Love/query state; no
+  message is sent to an unmatched target; an active Match is ended).
 - **Matches**: active matches with photo/name, unread count, last message, key epoch,
   Message/Profile/Rotate key/Unmatch/Block/Report; ended matches list.
 - **Messages**: conversation list + chat pane; E2E text and image attachments; key
   rotation; unmatch; report from chat; composer shows blocked/enforcement reason.
-- **My Profile**: profile form (name, DOB private, bio, location label/coarse geolocation,
+- **My Profile (optional)**: optional Dating information form (name, DOB private, bio, location label/coarse geolocation,
   languages/interests/hobbies/lifestyle suggestions, occupation, personal info,
   visibility, field visibility switches, optional issuer credential JSON), photo manager
   (upload/reencode/encrypt, per-photo visibility, main, reorder, delete, thumbnails),
   visibility quick controls, delete profile.
-- **Settings**: discovery preferences, inbox privacy and notification toggles, blocked
+- **Settings**: discovery preferences and notification toggles (no incoming-Love visibility option), blocked
   members list/unblock, own moderation status/decisions with appeal form + evidence,
   submitted reports statuses, own appeals statuses, advanced deployment trust config
   (governance roots, age issuers).
@@ -552,21 +668,24 @@ Dating card, Love panel and Dating section; see [`docs/PUBLIC_PROFILES.md`](./PU
 
 ## 11. Notifications, deletion & retention
 
-- **Notifications:** local notification center kind `dating` for new matches, messages,
-  incoming likes (if enabled), report submitted, moderation decisions and appeal
-  outcomes. Settings toggle groups: matches, messages, moderation, reports. Deduplicated
-  by stable ids (`dating-match:*`, `dating-msg:*`, `dating-action:*`, etc.).
-- **Profile deletion:** `deleteProfile()` clears profile/likes/passes/matches locally,
-  publishes a newer addressable tombstone card (also allowed while removed/suspended/
-  restricted, unlike publishing a discoverable card), sends best-effort encrypted
-  unmatch notices to active matches, and sends NIP-09 deletion requests for encrypted
-  photo chunk event ids (best effort). It intentionally does not request kind-5 deletion
-  of the profile address, because that would also delete the tombstone on relays honouring
-  NIP-09; addressable replacement keeps the tombstone instead. Photo keys are removed locally. Because relays and
-  peers may have already downloaded encrypted chunks/keys, deletion is a best-effort
-  tombstone + request, not guaranteed erasure. Authorship-only deletion enforced by
-  relays; deleted private state old versions may remain on archival relays (latest
-  addressable state is what clients read).
+- **Notifications:** local notification center kind `dating` only for new mutual
+  matches, messages from an existing match, report submitted, moderation decisions and
+  appeal outcomes. No notification is generated for unilateral Loves, incoming counts,
+  Love withdrawal or unmatch-withdrawal assertions. Settings toggle groups: matches,
+  messages, moderation, reports. Deduplicated by stable ids (`dating-match:*`,
+  `dating-msg:*`, `dating-action:*`, etc.).
+- **Optional profile deletion:** `deleteProfile()` clears the optional Dating
+  profile/photos/discovery preferences and publishes a newer addressable tombstone card
+  (allowed while removed/suspended/restricted), sends NIP-09 deletion requests for
+  encrypted photo chunk event ids (best effort), and intentionally does **not** clear
+  Loves, Matches or blocks and does not send unmatch notices: deleting optional Dating
+  information must not affect the normal Nostr identity or established private
+  relationships. It does not request kind-5 deletion of the profile address because
+  that would delete the tombstone on relays honouring NIP-09; addressable replacement
+  keeps the tombstone. Photo keys are removed locally. Because relays/peers may already
+  have downloaded encrypted chunks/keys, deletion is best-effort, not guaranteed
+  erasure; old private state versions may remain on archival relays (latest addressable
+  state is what clients read).
 - **Evidence retention:** 180 days recorded/sealed + NIP-40 expiration tag; client refuses
   expired access; no centralized deletion guarantee. Reports/appeals/notes remain sealed
   on relays according to relay retention/expiration behavior.
@@ -612,11 +731,14 @@ Also available on `window.NostrWebRTC.dating` and `window.NostrHall.dating`.
   `reorderPhotos(ids)`, `deletePhoto(id)`, `photoUrl(ownerPubkey, photoId, variant?)`.
 - Discovery: `discover({ query?, limit?, offset?, preferences? })`,
   `card(pubkey)`, `fetchCard(pubkey)`.
-- **Loves/matches**: `incomingLikes()`, `receivedLoves()`, `receivedLovesCount()`,
-  `outgoingLoves()`, `loveState(pubkey)`, `like(pubkey)`, `unlike(pubkey)`,
-  `pass(pubkey)`, `block(pubkey)`, `unblock(pubkey)`, `dismissIncomingLike(pubkey)`,
-  `matches()`, `match(matchId)`, `messages(matchId)`, `sendMessage(matchId, text,
-  attachment?)`, `markMatchRead(id)`, `unmatch(id)`, `rotateMatchKey(id)`.
+- **Loves/matches**: `outgoingLoves()`, `loveState(pubkey)`, `like(pubkey)` (optional
+  profile not required; returns `{ matched, match, likeId }`), `unlike(pubkey)` (local
+  withdrawal; ends an active Match, no network event for unilateral withdrawal),
+  `pass(pubkey)`, `block(pubkey)`, `unblock(pubkey)`, `matches()`, `match(matchId)`,
+  `messages(matchId)`, `sendMessage(matchId, text, attachment?)`, `markMatchRead(id)`,
+  `unmatch(id)`, `rotateMatchKey(id)`. Deprecated `incomingLikes()`, `receivedLoves()`,
+  `receivedLovesCount()` intentionally return `[]`/`0` and `dismissIncomingLike()` never
+  exposes Love data (unilateral Loves are never stored or disclosed).
 - Preferences/settings: `preferences()`, `updatePreferences(patch)`, `settings()`,
   `updateSettings(patch)`.
 - Enforcement & reports: `enforcement(pubkey)`, `myDecisions()`, `submitReport(input)`,
@@ -637,6 +759,11 @@ Direct protocol helpers/templates are exported from `datingProtocol.ts`,
 
 ## 14. Testing
 
+- **Unit (`tests/unit/dating-psi.test.ts`):** pairwise tag symmetry/domain separation
+  and third-party pair privacy; deterministic derived OPRF keys; RFC 9497 blind/evaluate/
+  finalize match vs non-match; fixed 128-token padded/shuffled buckets; duplicate token
+  dedup; malformed/mismatched request/response/confirm/ack rejection; anonymous NIP-59
+  request wrapping/hiding static sender identity and rumor-id tamper rejection.
 - **Unit (`tests/unit/dating-zk.test.ts`, `dating.test.ts`):** ZK age range proof valid/
   tamper/underage, trusted issuer credential trust/expiry/subject/forgery; protocol
   templates/parsers/markers; card field/photo visibility; report/appeal/evidence payload
@@ -654,20 +781,65 @@ Direct protocol helpers/templates are exported from `datingProtocol.ts`,
   appeal review/overturn, original audit preserved, immediate moderator demotion + API
   denial, second report excluding demoted moderator as recipient, repeat warning/
   restriction/permanent removal, audit trail, public vs sealed data checks.
+- **E2E (`tests/e2e/dating-privacy.spec.ts`):** no Dating profiles/kind-0 metadata;
+  Love from ordinary profiles; unilateral privacy via API/UI/notifications/relay events
+  and encrypted anonymous gift wraps; legacy kind-4 forged like rejection; OPRF mutual
+  match/ack only for two participants; third-party match isolation; match messaging
+  without optional profile; optional profile add/disable/delete preserving normal
+  profile/Loves/Matches; unilateral withdrawal silent; active-match withdrawal ends
+  match; blocking guards.
 - **E2E (`tests/e2e/public-profiles.spec.ts`):** shared `#/profile/...` route,
-  metadata/NIP-05, profile navigation (feeds/comments/search/mentions/following/DMs/
-  notifications), Love/Loved/Remove Love rollback/retry/idempotency, encrypted unlike +
-  tombstones + delayed-old-like rejection, Unlike ≠ Unmatch/conversation survival,
-  embedded editor sync to discovery, Dating card/hidden profile privacy, My Loves and
-  Received Loves management/privacy/blocking. Full report: [`docs/PUBLIC_PROFILES.md`](./PUBLIC_PROFILES.md).
+  metadata/NIP-05, profile navigation, Love/Loved/Remove Love rollback/retry/idempotency,
+  private mutual matching, My Loves lifecycle, unilateral withdrawal silence, active
+  match ending on withdrawal, legacy letter rejection and blocked direct-profile guards.
+  Full report: [`docs/PUBLIC_PROFILES.md`](./PUBLIC_PROFILES.md).
+- **E2E (`tests/e2e/dating.spec.ts`):** updated for OPRF mutual matching (no incoming
+  Love tab); profile/photo creation, encrypted relay payload assertions, matches-only
+  photo decrypt, match messaging/attachments/key rotation, unmatch/block/privacy,
+  moderation/reporting/appeals audit flows.
 - Run: `npm run typecheck`, `npm test`, `npm run build`, `npm run test:e2e` and rebuild
   signed Android APK per repository rules.
 
 ---
 
-## 15. Known limitations
+## 15. Privacy & cryptographic security audit
 
-1. **No true identity/age truth without a trusted issuer.** The ZK proof is real but
+This audit was performed against the privacy-first redesign (all items include what is
+stored, who can access it, unilateral/match leakage risk, relay inference and residual
+limitations):
+
+| Area | Stored / observable | Access & leak controls | Remaining limitations |
+| --- | --- | --- | --- |
+| Public Nostr events | Kind 0 metadata; optional kind 30090 directory-encrypted card/tombstone; kind 30095/1076 moderation audit; kind 30094/30097/30098/30099 sealed reports/notes/appeals. | No public Love/match event, no public `p` tag for Love/match, no Love/match counters. Optional card contains only explicitly public discoverable fields/photos; hidden profiles tombstoned/omitted. | Relays/profile observers see that a user publishes an optional Dating card; report/moderation audit metadata is public by design. |
+| Private kind 30091 state | Self-encrypted JSON: optional profile/DOB/photos keys, outgoing Loves, pending PSI session keys/blinds/request hashes, pending confirmations/acks, processed request ids, blocks/passes, matches, local report/appeal summaries. | NIP-44 encrypted to own key; per-identity cache key; outgoing Loves never include incoming unilateral entries; legacy incoming tombstones/settings dropped. | Relays see addressable event existence/timing/size; device/browser access with local key can decrypt local cache; old versions may persist on archival relays. |
+| Kind 1059 anonymous PSI requests | Outer wrapper p-tag Bob, random author/timestamp, encrypted rumor/seal signed by fresh ephemeral session key. | NIP-44/NIP-59 authenticated encryption; no Alice static identity, no pair tag/blinded point visible to relays; Bob cannot learn input/sender/outcome; fixed request shape. | Relay/Bob observes an anonymous message to Bob; traffic analysis/timing/IP correlation possible; Bob sees query arrival (not Alice identity or whether match). |
+| Kind 1059 PSI responses | Outer wrapper p-tag Alice ephemeral session pubkey, random author/timestamp; inner rumor/seal signed by Bob static key encrypted to session key; fixed 128-token bucket + OPRF evaluation. | Only Alice's pending ephemeral secret decrypts; Bob's static identity revealed only to Alice; tokens are OPRF outputs/random decoys, constant-time compare, no set-size leak; response length fixed. | Timing/size correlation between Bob's request receipt and response is observable to relays; Bob must be online at some point to evaluate (offline request stored by relay). |
+| Kind 1059 match confirm/ack | Outer wrapper p-tag matched static peer, random wrapper key/timestamp; inner SEAL/rumor signed by static sender with matchId/session/token (confirm). | Sent only after mutual OPRF token verification; Bob verifies OPRF token against own active Love; Alice activates only on Bob's ack; malformed/replayed/forged tokens/sessions rejected; no public match event. | Once matched, relays see static-peer wrapped traffic and timing; match relationship can be inferred via traffic analysis/metadata, not from public events/content. |
+| Pairwise tags / OPRF | 32-byte pair tags and 64-byte OPRF outputs in memory/pending tokens; deterministic OPRF key derived from identity secret. | Audited RFC 9497 ristretto255 OPRF from `@noble/curves`; domain-separated HMAC; pairwise tags require a participant's private key; third-party pair tags cannot be computed by an outsider; fixed padded shuffled buckets. | Malicious client can fabricate a Love/query for its own pair; long-term identity key compromise compromises OPRF key and all unilateral/private history locally; no post-quantum security. |
+| Match creation/confirmation | Match record only in each participant's self-encrypted kind 30091; deterministic matchId; generic local match notification. | Confirmation requires authenticated static sender + valid OPRF token + receiver active Love + no block/unmatched; ack required for initiator activation; duplicates idempotent; active unmatched tombstone prevents re-creation. | Pending confirmation/ack delivery relies on relay storage/TTL; malicious participant can lie about own Love but cannot forge third-party matches/tokens. |
+| Notifications | Generic local `dating` notifications for mutual match/messages/moderation/reports only. | No unilateral reception/count/withdrawal notifications; bodies generic with no peer/relationship details; settings toggles. | Local device lock-screen/OS notification exposure is controlled by OS settings; generic match notification still reveals Dating use to device observer. |
+| Public profiles / Dating UI | Profile header kind-0; Love panel for any non-self profile; optional Dating card/editor only when applicable; no incoming Love tab/counter/settings. | No “liked you” state; no incoming-Love APIs (deprecated methods return empty); profile Love state derives only local outgoing/match private state; optional information hidden when absent. | Public kind-0 metadata remains public; UI state readable on unlocked device/browser. |
+| Service/API/subscriptions | `DatingService` main subscription (cards/private/gov) + one focused kind-1059 PSI subscription `#p:[me,...pending session pubkeys]`; Messenger kind-1059/kind-4 subscriptions. | No API to list incoming Loves/matches of others; `incomingLikes/receivedLoves/count` return empty/0; `matches()` only local identity state; strict payload validation/rate limits/replay caches/bounds; no debug logging of pair tags/tokens/blinds/keys. | Nostr relays/public APIs are observable; existing match kind-4 messages reveal sender/recipient/timing metadata. |
+| Local storage/debug | Per-identity NIP-44 cached private envelope `nw.v1.dating.private.<pubkey>`, governance/age config, notification store; no plaintext Love list in localStorage. | Identity-scoped cache/state; switching identity loads only that identity's cache; no console logging of secrets/pair tags/tokens; pending sessions expire; old incoming data dropped. | Browser storage is protected only by NIP-44 envelope + local key accessibility; XSS/device compromise can access local key; localStorage at-rest protection relies on envelope not OS keychain. |
+| Key management | Local Nostr secret key signs/decrypts; OPRF key deterministically derived via HMAC domain separation; match message key derived per matchId/epoch; match key rotation epochs 1..1000. | Separate match keys isolate matches/epochs; revoked/unmatched messages rejected; OPRF key not stored separately; no secrets in logs. | OPRF key cannot rotate without changing identity/state; no independent ratchet/forward secrecy for match messages beyond epoch rotation; identity key compromise compromises all derived keys. |
+| Unmatching/blocking/withdrawal | Local state updates + encrypted unmatch notice only for active matches; pending PSI/confirm/ack state removed; blocked peers excluded from buckets/discovery. | Withdraw unilateral sends no message; no notifications revealing unilateral existence; block prevents matching/probing; unmatched terminal. | Peer may retain copies of previously delivered messages/match evidence; blocked peer still sees their local stale state until sync/attempt. |
+| Multi-device/offline/retries | Self-encrypted state sync via kind 30091; gift wraps stored on relays; pending session keys encrypted in private state; TTL 7 days; bounded queues. | Another authorized device can decrypt pending sessions and finalize matches; old events/replays ignored; processed request ids cached; fixed response padding. | Relay retention/censorship can drop wraps, preventing match; no central retry service; local state loss recovery limited to relay-stored latest kind 30091. |
+| Identity switching/migration | State/cache keyed per pubkey; identity watcher clears seen wrappers/cards/moderation and reloads state; legacy liked migrated; legacy incoming state/settings dropped; legacy like/unlike letters rejected. | No cross-identity cached private state exposure; no historical unilateral Loves converted into matches; legitimate active existing matches preserved from self-encrypted state only. | Old clients may still publish insecure legacy letters (ignored by new clients); old relay-retained encrypted private events remain until overwritten; no guarantee old client UI hides its own data. |
+
+**Verdict:** Content confidentiality and relationship privacy for unilateral Loves are
+enforced cryptographically (pairwise tags + RFC 9497 OPRF + anonymous NIP-59 gift
+wraps), not merely hidden in UI. Match existence is revealed only to the two participants
+through authenticated confirm/ack. Remaining leakage is limited to unavoidable Nostr
+relay/traffic metadata and the inherent inability of a serverless system to distinguish
+a malicious client fabricating its own Love from a genuine one; no public Love/match
+events, incoming Love lists, counters or notifications exist.
+
+## 16. Known limitations
+
+1. **No trusted enforcement of good-faith client input.** A malicious client can fabricate its own Love/query for a chosen pair (a one-pair membership test); it cannot probe third-party pairs or forge other identities' tokens/signatures. Serverless relays cannot prevent this without a trusted matching service/hardware, which this design intentionally avoids. See §5.4/§15.
+2. **Metadata/traffic analysis remains observable.** Relays see recipient-addressed outer `p` tags and timing/size for anonymous PSI requests/responses and static-peer match confirmations/acks; cover traffic/mixnets are not implemented.
+3. **Match-message forward secrecy is limited.** Match messages use per-match AES-GCM keys derived from NIP-44 conversation key + epoch; rotation limits old-key damage but no Double Ratchet/ratchet forward secrecy exists.
+4. **No true identity/age truth without a trusted issuer.** The ZK proof is real but
    self-attested; issuer credentials inherit issuer trust, key-compromise and no global
    revocation. DOB alone is not cryptographic age verification.
 2. **Client-side enforcement.** Suspensions/expiry/removal/restriction are computed from

@@ -88,7 +88,7 @@ discovery metadata only**; live audio never travels through Nostr.
 | `src/components/SocialView.vue`, `ProfileView.vue`, `PublicProfileContent.vue`, `SocialProfileModal.vue`, `NostrText.vue`, `DatingProfileCard.vue`, `ArticleModal.vue`, `ZapDialog.vue`, `StandardMediaAttachment.vue`, `MessengerView.vue`, `SettingsModal.vue` | Interoperable social feed/search/interaction UI, shared `#/profile/{npub}` public profile route/content + compatibility modal wrapper, mention links, privacy-filtered Dating card, NIP-17 Messenger UI, signer/relay/Blossom settings |
 | `src/components/DatingView.vue`, `DatingProfileEditor.vue`, `DatingModerationPanel.vue`, `DatingReportModal.vue` | Dating UI: discovery, likes/matches, E2E chat, profile/photos, settings/appeals, protected moderator dashboard |
 | `docs/DATING.md` | Dating architecture, protocol, encryption/key management, ZK/issuer trust model, moderation governance, metadata/privacy limitations |
-| `docs/PUBLIC_PROFILES.md` | Public profile route/shared UI, Dating profile integration, Love/Unlike protocol + state migration/tombstones, My Loves/Received Loves, privacy/navigation/test report |
+| `docs/PUBLIC_PROFILES.md` | Public profile route/shared UI, Dating profile integration, privacy-first OPRF Love matching, My Loves, privacy/navigation/test report |
 | `docs/DEVELOPER_PROTOCOL_MANUAL.md` | This manual |
 
 ---
@@ -1442,7 +1442,7 @@ Messenger kind-4 transport; it adds no account, backend or moderator master key.
 | Kind | Event | Relay behavior | Author | Content |
 | --- | --- | --- | --- | --- |
 | `30090` | `DATING_PROFILE` | Addressable (`d = pubkey`) | Owner | Directory-encrypted discoverable card or tombstone (only fields/photos allowed by visibility switches, ZK age proof, optional issuer credential) |
-| `30091` | `DATING_PRIVATE` | Addressable (`d = "private"`) | Owner | Self-addressed NIP-44 private state (DOB, profile, preferences/settings, durable outgoing Love records + derived legacy `liked` list, incoming like tombstones, passes/blocks/matches/reports/appeals, schemaVersion 1) |
+| `30091` | `DATING_PRIVATE` | Addressable (`d = "private"`) | Owner | Self-addressed NIP-44 private state (DOB, profile, preferences/settings, durable outgoing Love records + derived legacy `liked` list, opaque pending PSI session keys/blinds, pending match confirmations/acks, processed request ids, passes/blocks/matches/reports/appeals, schemaVersion 1) |
 | `30092` | `DATING_PHOTO_CHUNK` | Addressable (`d = blobId-pN`) | Owner | AES-256-GCM encrypted re-encoded photo blob chunks (preview + thumb inside ciphertext) |
 | `30094` / `30099` | `DATING_REPORT` / `DATING_APPEAL` | Addressable (`d = id`) | Reporter / appellant | Sealed AES-256-GCM envelope with key NIP-44-wrapped to active moderators/roots with relevant scope; `dating-report` (selected messages/evidence) or unified `platform-report` (post/product/store/profile) payloads; no target `p` tag |
 | `30095` | `DATING_GOVERNANCE` | Addressable (`d = dating-governance`; rootless chain uses per-sequence `d = dating-governance:<sequence>`) | Governance root; rootless active governance moderator / sequence-1 self-bootstrap when roots empty | Unified signed moderator registry with scoped entries, add/remove/suspend timestamps, sequence and optional `bootstrap` marker; legacy entries without scopes are Dating-only |
@@ -1487,7 +1487,7 @@ Messenger kind-4 transport; it adds no account, backend or moderator master key.
   put reporter identity/sensitive report content there.
 
 Full schemas, crypto details, UI/API and threat model: [`docs/DATING.md`](./DATING.md).
-Public profile route, shared profile/Dating UI, Love/Unlike state migration/tombstones and
+Public profile route, shared profile/Dating UI, privacy-first OPRF Love matching and
 navigation/privacy report: [`docs/PUBLIC_PROFILES.md`](./PUBLIC_PROFILES.md).
 Source modules: `datingProtocol.ts`, `datingCrypto.ts`, `datingZk.ts`, `datingMedia.ts`,
 `datingGovernance.ts`, `datingService.ts`, `profileNavigation.ts`; UI in `DatingView.vue`,
@@ -1617,7 +1617,7 @@ are not shown in the default Social view. Implementation details:
   route (`ProfileView.vue` + `PublicProfileContent.vue`; `SocialProfileModal.vue` is a
   compatibility wrapper around the same content). It shows validated kind-0 fields, NIP-05
   status, posts/replies/reposts/articles/pinned/following/followers, actions (follow,
-  message, invite game, share/copy npub, report, block/unblock, mute, zap, Love/Unlike) and
+  message, invite game, share/copy npub, report, block/unblock, mute, zap, privacy-first Love) and
   a privacy-filtered Dating section (public card for discoverable profiles only; hidden
   profiles show no card). The owner profile embeds `DatingProfileEditor`. Profile links
   across feeds, comments, search, mentions (`NostrText.vue`), followers/following, DMs,
@@ -1644,15 +1644,27 @@ are not shown in the default Social view. Implementation details:
   without reload. Delayed/older own and viewed-profile Kind 3 events are ignored;
   duplicate relay copies are de-duplicated; relay disconnect/reconnect preserves or
   refreshes state. Full architecture/protocol/tests: [`docs/PUBLIC_PROFILES.md`](./PUBLIC_PROFILES.md).
-- **Dating Love / Unlike:** outgoing Loves are durable private records (`likeId`, peer,
-  `sentAt`, `status active|withdrawn`, `withdrawnAt`, `unlikeId`) with `liked` derived for
-  legacy compatibility; old `liked`-only states migrate to deterministic `dlegacy_…`
-  records. `unlike(pubkey)` sends an encrypted kind-4 `unlike` letter referencing the
-  original `likeId`, is idempotent, persists tombstones on the receiver (`incomingLikeTombstones`)
-  and rejects delayed/replayed old likes (timestamp fallback for legacy records). Unlike
-  never unmatches or deletes conversations. `like()` is idempotent while active with
-  optimistic rollback/retry; Received Loves respects hidden/count-only/visible privacy and
-  My Loves lists active outgoing Loves with search/sort/match filter/confirmation removal.
+- **Privacy-first Dating Love & mutual matching:** Dating profiles are optional; every
+  normal Nostr profile can Love from `#/profile/...` without kind-0 metadata or Dating
+  onboarding. The old incoming-Love list/count/visibility settings, kind-4 `like`/`unlike`
+  letters, incoming notifications and memory list are removed (legacy letters rejected;
+  deprecated API methods return empty/0). Unilateral Loves stay private via pairwise
+  tags `HMAC-SHA256(NIP44ConversationKey(A,B), "nostr-pub/dating/love-pair-v2|sorted(A,B)")`
+  and RFC 9497 ristretto255-SHA512 OPRF Private Set Membership (`@noble/curves` in
+  `datingPsi.ts`): anonymous ephemeral-key NIP-59 gift-wrapped blinded queries to the
+  target, fixed 128-token padded shuffled OPRF buckets for the target's active Loves
+  returned to the ephemeral session reply key, local finalize/constant-time membership
+  check, then static-signed OPRF-token `dating-match-confirm` + `dating-match-ack`
+  before either side activates the deterministic match. No public event, public `p` tag,
+  Love counter or unilateral notification exists. `like()` is idempotent with optimistic
+  rollback/retry; withdrawal marks the outgoing Love withdrawn and sends no network message
+  unless an active match exists (then ends the match + sends encrypted unmatch notice);
+  unmatch revokes messaging; block excludes the peer from discovery/token buckets and
+  prevents probes; optional Dating info delete preserves normal profile/Loves/Matches.
+  Match messaging keeps double-encrypted NIP-44 kind-4 letters, per-match AES-GCM keys,
+  epoch rotation and attachments. Full architecture, crypto assumptions, metadata leakage,
+  migration, privacy/security audit and tests: [`docs/DATING.md`](./DATING.md) §5/§15 and
+  [`docs/PUBLIC_PROFILES.md`](./PUBLIC_PROFILES.md).
 
 ### 25.3 Direct messages, NIP-17 migration and legacy compatibility
 

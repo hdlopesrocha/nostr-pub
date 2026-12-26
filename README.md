@@ -150,33 +150,31 @@ responsive/mobile layout.
   honest-client follow-suit; Moedinha pauses without server timeout; no betting). API: `window.NostrPub.games`; full
   protocol, rules, schemas, privacy and limitations in [`docs/GAMES.md`](docs/GAMES.md).
 - **Privacy-first Dating (`#/dating`)** — a complete decentralized dating platform integrated into the existing Nostr
-  identity/relay/messenger layer with no separate account and no backend server. Profiles use private self-encrypted
-  state (NIP-44 kind-30091) with private date of birth, visibility controls (discoverable/hidden/matches/unavailable/
-  inactive), per-field privacy switches, up to 6 encrypted photos (canvas re-encode strips metadata, AES-256-GCM
-  encrypted chunks, public/matches/private visibility), and an 18+ **zero-knowledge secp256k1 range proof**
-  (Pedersen commitment + bitwise Chaum-Pedersen OR proof, no trusted setup) with honest self-attested labeling or
-  optional trusted-issuer credentials bound to pubkey/proof. Discovery decrypts directory-encrypted cards, searches
-  and filters by age, location, coarse geo distance (~11 km), languages, interests/hobbies/lifestyle with any/all/
-  at-least interest modes, and shows an explainable shared-trait compatibility score. Likes are NIP-44 encrypted;
-  mutual likes create deterministic matches with matches-only profile cards; double-encrypted match messaging
-  (derived per-match AES-256-GCM key + key epochs/rotation inside NIP-44 DMs) supports text and re-encoded image
-  attachments; unmatch/block/report are included. Love integrates into every public profile with Love/Loved/Remove Love
-  states, optimistic failure rollback/retry, idempotent duplicate suppression, encrypted `unlike` withdrawal letters
-  (stable `likeId`/`unlikeId`, tombstone ordering that blocks delayed old likes, legacy `liked` migration, sync on both
-  sides) and Unlike ≠ Unmatch (Matches/conversations survive Love withdrawal). Dating adds **My Loves** (active private
-  outgoing Loves with search/sort/match-status filter/progressive loading/confirmation removal/profile/chat links) and
-  extends **Received Loves** (visible/count-only/hidden privacy, matched state, open profile/chat, Love back, dismiss,
-  block, report, no duplicate matches). Reporting offers categories, description, selected messages and
-  re-encoded screenshot evidence sealed only to active moderators/governance roots (180-day retention, rate limits,
-  duplicate checks, no auto-removal). The protected moderator dashboard covers filters, sealed evidence viewer,
-  internal sealed notes, assignments, warnings, expiring temporary suspensions, permanent removal, repeat-offender
-  restriction, reopen, appeals (upheld/overturned/modified with different-reviewer rule when another moderator
-  exists), signed append-only audit actions (kind 1076), and root-signed kind-30095 governance where adding/removing
-  moderators takes effect immediately. Notifications, inbox privacy, deletion/tombstone best effort (tombstone + NIP-09 photo chunk deletion request), API
-  (`window.NostrPub.dating`) and detailed security/trust limitations are documented in [`docs/DATING.md`](docs/DATING.md);
-  public profile architecture, Love/Unlike protocol details, privacy/backward compatibility and test coverage are in
-  [`docs/PUBLIC_PROFILES.md`](docs/PUBLIC_PROFILES.md);
-  its real ZK/age-issuer trust model is honest about what a self-attested proof can and cannot prove.
+  identity/relay/messenger layer with no separate account and no backend server. Dating profiles are entirely
+  **optional**: every normal Nostr profile can send Love and receive mutual matches, and missing/partial kind-0
+  metadata never blocks participation. Optional extra Dating info uses private self-encrypted state (NIP-44
+  kind-30091) with private date of birth, visibility controls (discoverable/hidden/matches/unavailable/inactive),
+  per-field privacy switches, up to 6 encrypted photos (canvas re-encode strips metadata, AES-256-GCM chunks,
+  public/matches/private visibility) and an 18+ **zero-knowledge secp256k1 range proof** with honest self-attested
+  labeling or optional trusted-issuer credentials. Discovery decrypts directory-encrypted cards, searches/filters by
+  age, location, coarse geo (~11 km), languages, interests/hobbies/lifestyle and shows explainable shared-trait
+  compatibility. **Unilateral Loves are cryptographically undiscoverable:** the old incoming-Love list/count/visibility
+  settings and kind-4 like/unlike letters are removed. Matching uses pairwise DH tags plus RFC 9497 ristretto255-SHA512
+  OPRF Private Set Membership (`@noble/curves`) over anonymous NIP-59 gift wraps: Alice sends an anonymous blinded query,
+  Bob returns a fixed-size 128-token padded shuffled OPRF bucket for his active Loves, and only if Alice's own token
+  matches does an authenticated confirm/ack create a deterministic mutual match visible solely to both participants.
+  Bob never learns Alice's identity or whether she loved him unless mutual; notifications only reveal generic mutual
+  matches/messages. Match messaging is double-encrypted (per-match AES-256-GCM key + NIP-44 DM) with key rotation and
+  attachments. Withdrawing a unilateral Love is silent locally (no network message); withdrawing from an active match or
+  unmatching revokes messaging; blocking prevents matching/probing/communication. **My Loves** lists active private
+  outgoing Loves with search/sort/match-filter/load-more/confirmation removal; optional Dating profile info can be
+  edited, disabled or deleted without affecting normal Nostr identity, Loves or Matches. Reporting offers categories,
+  description, selected messages and re-encoded screenshot evidence sealed only to active moderators/governance roots
+  (180-day retention, rate limits, duplicate checks), with a protected moderator dashboard, sealed notes, appeals,
+  immediate governance enforcement and append-only audit actions (kind 1076). API (`window.NostrPub.dating`), full
+  protocol/cryptographic assumptions, metadata-leakage analysis and mandatory privacy/security audit are in
+  [`docs/DATING.md`](docs/DATING.md); profile/Following architecture and tests are in
+  [`docs/PUBLIC_PROFILES.md`](docs/PUBLIC_PROFILES.md).
 - **Unified platform moderation & governance (`#/moderation`)** — one signed governance registry (kind `30095`) and
   immutable audit action stream (kind `1076`) cover posts, stores, products, profiles, Dating and escrow/disputes.
   Ordinary moderation is **1-of-N** (any one active moderator with the matching scope decides), while escrow and
@@ -1041,7 +1039,7 @@ The Android project lives in [`android/`](android/) (pure Android framework Java
   version-2 camera/screen chunk packets (pack/parse/forward/decrypt, wrong key/tamper/chunk bounds), video dedupe windows,
   camera/screen error mapping, presence camera/screen flags, and the donation LNURL-pay helper (mock invoice/comment/range/
   unreachable wallet/invalid invoice, deep-link parsing and matching portfolio wallet constants).
-  Dating suites (`dating-zk.test.ts`, `dating.test.ts`) cover the real secp256k1 ZK 18+ range proof generation/tamper/
+  Dating suites (`dating-psi.test.ts`, `dating-zk.test.ts`, `dating.test.ts`) cover RFC 9497 OPRF pair-tag private set membership (mutual vs non-mutual, padded buckets, parser/tamper rejection, anonymous NIP-59), the real secp256k1 ZK 18+ range proof generation/tamper/
   underage checks, issuer credentials/trust/expiry, event templates/parsers/markers, card field/photo visibility,
   report/appeal/evidence validation, filters/interest modes/geo compatibility, directory/AES-GCM/NIP-44 self-state/
   match-key isolation/rotation/blob integrity, image magic-byte validation/coarse geo, governance root validation/
@@ -1134,11 +1132,15 @@ The Android project lives in [`android/`](android/) (pure Android framework Java
     refresh, duplicate removal, pagination, empty/missing/error/retry/mobile), Follow/Unfollow and My Following list
     management preserving Kind 3 metadata/content, failure rollback/retry, and shared-state sync across profile,
     Subscriptions feed, search, Messenger and own profile;
+  - `dating-privacy.spec.ts` — optional profiles without Dating/kind-0 data can Love/match/message; unilateral Love
+    undiscoverability via API/UI/notifications/relay events; anonymous NIP-59 gift wraps; legacy forged like rejection;
+    mutual OPRF match/confirm/ack and third-party isolation; optional info add/disable/delete; silent unilateral
+    withdrawal; active-match withdrawal revocation; block guards;
   - `public-profiles.spec.ts` — shared public profile route metadata/navigation/history/actions/DM/notifications/mobile,
-    Dating card privacy + embedded editor sync, Love/Loved/Remove Love rollback/retry/idempotency, encrypted unlike +
-    tombstones/delayed-like rejection, Unlike ≠ Unmatch, My Loves and Received Loves management/privacy/blocking;
+    Dating card privacy + embedded editor sync, Love/Loved/Remove Love rollback/retry/idempotency, unilateral privacy,
+    OPRF mutual matching, My Loves lifecycle, silent unilateral withdrawal, active-match ending and blocked guards;
   - `dating.spec.ts` — Dating UI profile creation + photo upload, encrypted relay payload checks, discovery/search card
-    detail modal, likes from Likes tab, mutual match with deterministic match ID and matches-only encrypted photo
+    detail modal, privacy-preserving OPRF Love mutual match with deterministic match ID and matches-only encrypted photo
     decrypt, UI text message + image attachment, key rotation, non-participant denial, unmatch, block, mobile
     no-overflow; sealed report with selected message + screenshot evidence, moderator dashboard evidence viewer,
     sealed internal note, temporary suspension with enforcement banner/profile block, UI appeal submitted/sealed,
@@ -1204,7 +1206,7 @@ src/
     ProfileUserIdentity.vue  reusable avatar/display name/@username/npub/NIP-05 identity summary for contact/search rows
     NostrText.vue            safe nostr:npub mention renderer linking to public profiles
     ProfileAvatar.vue        cached kind-0 avatar with lazy image and initials fallback
-    DatingView.vue           Dating shell: Discover/Received Loves/My Loves/Matches/Messages/My Profile/Settings/Moderation
+    DatingView.vue           Dating shell: Discover/My Loves/Matches/Messages/My Profile/Settings/Moderation (no incoming Loves)
                              tabs, profile detail modal, preferences/blocked/reports/appeals/trust config, chat + attachments
     DatingProfileEditor.vue  private profile form with field visibility, ZK age proof, optional issuer credential,
                              coarse geolocation, encrypted photo manager (upload/main/reorder/visibility/delete)

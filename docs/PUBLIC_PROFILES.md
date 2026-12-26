@@ -2,11 +2,11 @@
 
 This document is the technical report for the public profile system in Nostr Pub
 (`#/profile/{npub}`), the shared profile UI used by the web app and Android WebView
-shell, and the Dating Love / Unlike protocol extensions built into it.
+shell, and the privacy-first Dating OPRF Love/PSI matching integrated into it.
 
 > **Platform parity:** Nostr Pub ships one web app from `src/` (`dist/`) and the Android
 > APK wraps the same built assets in a WebView. Public profiles, Dating cards, Love
-> controls, My Loves and Received Loves are implemented only in the shared web app, so
+> controls, My Loves and private OPRF matching are implemented only in the shared web app, so
 > web and Android stay identical. Native bridges already cover clipboard/external link/
 > back navigation and file/photo chooser flows used by the shared components.
 
@@ -41,7 +41,7 @@ shell, and the Dating Love / Unlike protocol extensions built into it.
   - profile posts, replies, mentions, follower/following rows and reposted posts;
   - Messenger contact/thread headers and message avatars;
   - social notifications (Profile action from the bell modal) and Nostr mentions;
-  - Dating discovery cards, Received Loves, My Loves, Matches and chat headers;
+  - Dating discovery cards, My Loves, Matches and chat headers;
   - game participants/spectators/invites (`GameRoom.vue`, `GamesView.vue`, `GameCard.vue`);
   - **`ProfileAvatar`** renders a public-profile link by default wherever it is not
     already nested inside a button/anchor (`:link="false"` for those cases), covering
@@ -118,8 +118,9 @@ Every public profile renders a Dating section:
   matches-only fields and matches-only/private photos are never rendered. Matches-only
   and private photos are rejected by `getPhotoForViewer` unless an active match
   permits the viewer.
-- **Hidden / unavailable / inactive / tombstoned / absent card:** shows “No public
-  Dating profile” without leaking any bio, photo or hidden card existence.
+- **Hidden / unavailable / inactive / tombstoned / absent card:** no Dating section/card
+  is rendered (no empty warning and no leak of bio, photo or hidden card existence); the
+  ordinary Love panel remains available.
 - **Blocked or moderated target:** card is hidden (`datingService.getCard` filters
   platform-hidden profiles; moderation enforcement hides blocked interactions) and
   Love actions are disabled with an explanatory reason.
@@ -154,267 +155,154 @@ Every public profile renders a Dating section:
 
 ---
 
-## 4. Dating Love states, My Loves & Received Loves
+## 4. Privacy-first Dating Love & mutual matching on public profiles
 
-### 4.1 Love button states on a public profile
+### 4.1 Optional Dating profiles
 
-`datingService.loveState(pubkey)` derives a single source of truth from private state:
+Every ordinary Nostr profile has a Love action. Creating, enabling or completing a
+Dating profile is **never required** to send Love, receive a mutual match, or use match
+messaging; missing/partial kind-0 metadata is handled with npub fallbacks and never
+blocks participation. Optional Dating-specific information (extra bio/location/tags/
+photos/discoverable card) is edited only through the optional editor (`#/dating?tab=profile`
+or the owner's profile) and can be disabled/deleted without affecting the normal kind-0
+profile, Loves or Matches. Public profiles do not render an empty Dating section or a
+warning asking users to complete a profile when no public card exists; only the Love
+panel is shown.
 
-```ts
-interface DatingLoveState {
-  pubkey: string
-  self: boolean
-  loved: boolean
-  likeId: string | null
-  sentAt: number | null
-  matched: boolean
-  matchId: string | null
-  blocked: boolean
-  hasDatingProfile: boolean
-  targetAvailable: boolean
-  canLike: boolean
-  canRemoveLove: boolean
-  reason: string
-}
-```
+### 4.2 Private Loves — nobody can discover a unilateral Love
 
-The profile Love panel renders:
+The old incoming-Love protocol (kind-4 `like`/`unlike` letters, memory incoming list,
+counts, notifications and `showIncomingLikes` visible/count-only/hidden settings) has
+been removed. It violated the core privacy requirement because recipients could decrypt
+and inspect unilateral Loves even when the UI hid them. New clients reject/ignore legacy
+kind-4 `like`/`unlike` letters and never store incoming unilateral Loves.
 
-- **Love** (`data-testid="profile-love-btn"`, `data-love-state="none"`): enabled when
-  the viewer has a Dating profile, the target has an available public card (or an
-  existing incoming Love/Match), neither is blocked/enforced/hidden, and there is no
-  active outgoing Love.
-- **Loved** (`profile-love-state`, `data-love-state="loved"`) plus **Remove Love**
-  (`profile-remove-love-btn`): shown while an active outgoing Love exists.
-- Failed sends roll back the private state immediately and display
-  `profile-love-error`; the Love button returns and can be retried. Successful
-  optimistic state is published to the self-encrypted private state.
-- If a Match already exists, the panel also shows a **Matched** badge and **Open
-  conversation** link; Match state and active outgoing Love are independent.
+Matching now uses **pairwise DH tags + RFC 9497 ristretto255-SHA512 OPRF Private Set
+Membership** (`src/lib/datingPsi.ts`, audited `@noble/curves` implementation):
 
-### 4.2 Idempotency and duplicate prevention
+- `pairTag(A,B) = HMAC-SHA256(NIP44ConversationKey(A,B), "nostr-pub/dating/love-pair-v2|sorted(A,B)")`; only A or B can compute it, and nobody can derive pair tags for third-party pairs.
+- Alice blinds `pairTag(A,B)` and sends an **anonymous NIP-59 gift wrap** to Bob whose
+  inner rumor/seal is signed by a fresh ephemeral session key (no Alice static identity,
+  no public/kind-4 like event). Bob evaluates the OPRF with a deterministic key derived
+  from his Nostr secret and replies with a fixed-size 128-entry padded/shuffled bucket of
+  OPRF tokens for his active Loves (plus CSPRNG decoys) encrypted to Alice's ephemeral
+  reply key.
+- Alice unblinds only her own pair tag and checks the bucket locally. If Bob does not
+  Love Alice, Alice learns only "no match"; Bob never learns Alice's identity, her input,
+  whether she matched or whether she loved him. No notification/counter/history is
+  generated.
+- If Bob does Love Alice, Alice sends an authenticated match confirmation containing the
+  OPRF token; Bob verifies it against his own active Love and returns a signed match
+  acknowledgment. Only then does Alice activate locally; Bob activates after verifying
+  the token/confirmation. Match records live only in each participant's self-encrypted
+  private state; no public match event is published.
 
-- `datingService.like(pubkey)` checks for an existing active outgoing Love for that
-  peer and returns the same `{ matched, match, likeId }` without sending a duplicate
-  kind-4 letter. Concurrent calls see the optimistic active record synchronously and
-  collapse to one send.
-- Incoming likes are deduplicated by `likeId`; a newer `like` for the same peer
-  replaces an older one only when its timestamp is newer (tie-break by id), while the
-  same id is ignored.
-- `unlike(pubkey)` is idempotent: if no active Love exists it returns
-  `{ withdrawn: false, likeId: null, unlikeId: null }` and sends nothing.
+Full cryptography, PSI assumptions, malicious-client limits, metadata leakage, offline
+retry, withdrawal/migration and the privacy/security audit are documented in
+[`docs/DATING.md`](./DATING.md) §5/§15.
 
-### 4.3 My Loves (outgoing, private)
+### 4.3 Love UI states and lifecycle
 
-`#/dating?tab=loves` renders **My Loves**:
+- **Love** → **Loved** + **Remove Love** on any non-self profile. Sending Love is
+  optimistic with rollback/retry on relay failure; duplicate calls are idempotent and
+  emit no extra query. `like()` no longer requires a Dating profile.
+- **Withdraw Love** removes the active Love + pending PSI session locally. For a
+  unilateral Love **no network message is sent** and the target learns nothing (no
+  "Love withdrawn" notification). If an active Match exists, withdrawal marks it
+  `unmatched` and sends the existing encrypted unmatch lifecycle notice; messaging is
+  revoked. `unmatch()` independently ends a match and revokes messaging; `block()`
+  prevents future matching/probing and excludes the peer from token buckets.
+- **No Received Loves tab, incoming counter, dismiss-incoming UI or inbox visibility
+  settings exist.** Deprecated API methods `incomingLikes()` / `receivedLoves()` /
+  `receivedLovesCount()` return empty/0 and `dismissIncomingLike()` never exposes Lord
+  data (compatibility no-op).
+- **My Loves** (`#/dating?tab=loves`): active private outgoing Loves only, with search,
+  recent/oldest sort, matched/unmatched filter, incremental loading, public profile /
+  Dating detail / chat links and confirmation Remove Love. It never displays incoming
+  unilateral activity.
 
-- Lists only **active** outgoing Loves from private state (`outgoingLoves()`), never
-  withdrawn ones.
-- Search by display name, bio, npub or hex pubkey.
-- Sort most recent first or oldest first.
-- Filter all active / matched only / not yet matched.
-- Progressive rendering with **Load more Loves** in batches of 12.
-- Each row links to the public profile and Dating detail modal, opens chat for matched
-  Loves, and supports **Remove Love** with a two-click confirmation
-  (`Remove Love` → `Confirm Remove Love`, auto-disarms after 4.5 s).
-- Removing Love calls the real `unlike` protocol operation and removes only the active
-  Love; the Match and its conversation stay intact.
+### 4.4 Match lifecycle, notifications & isolation
 
-### 4.4 Received Loves (incoming, private)
+- Active matches are private to the two participants and support existing double-
+  encrypted match messaging (per-match AES-GCM key + NIP-44 DM, key epochs/rotation,
+  attachments). Unmatching/withdrawing ends the match and rejects future messages.
+- Allowed local notifications: generic **New mutual match** (no peer/Love details),
+  messages from an existing match, report/moderation outcomes. No notification is
+  generated for a received unilateral Love, incoming count, Love withdrawal or unilateral
+  existence. No public match events, public Love/match `p` tags or public match history
+  exist.
 
-`#/dating?tab=likes` renders **Received Loves** and respects
-`settings.showIncomingLikes`:
+### 4.5 Failure handling, ordering and legacy migration
 
-- `hidden`: empty list and count `0`; UI explains that incoming Loves are hidden.
-- `count-only`: count `receivedLovesCount()` is available, but no sender cards/identities
-  are rendered (`receivedLoves()` returns `[]`).
-- `visible`: cards for non-dismissed, non-blocked, non-enforcement-hidden incoming
-  Loves. Cards include **Send Love back** (hidden once matched), **Open chat** for
-  matched Loves, **Dismiss**, **Public profile**, **Dating details**, **Block** and
-  **Report**. Sending Love back reuses the deterministic match id and never creates a
-  duplicate Match.
-- Dismissing marks the incoming entry dismissed and adds a private pass; blocking
-  unmatch locally and hides the sender; reporting opens the existing sealed Dating
-  report modal.
-
----
-
-## 5. Encrypted Unlike protocol extension
-
-All Love/Unlike communication stays on the existing NIP-44 encrypted kind-4
-`dating-envelope` channel (`messengerService.sendDatingLetter`). No new public event
-kind is introduced and no outgoing/incoming Love list is ever published in clear.
-
-### 5.1 `unlike` letter
-
-`DatingUnlikeLetter` (`src/lib/datingProtocol.ts`):
-
-```ts
-interface DatingUnlikeLetter {
-  v: 1
-  type: 'dating-envelope'
-  kind: 'unlike'
-  unlikeId: string        // stable id for this withdrawal, e.g. dunlike_…
-  likeId: string          // references the original outgoing Love record
-  fromPubkey: string      // lowercase hex sender
-  toPubkey: string        // lowercase hex recipient
-  createdAt: number       // ms timestamp, monotonically >= like.sentAt + 1
-}
-```
-
-- `normalizeDatingLetter` validates `unlikeId`/`likeId` with the existing bounded id
-  regex (`3..96` safe chars) and required `fromPubkey`/`toPubkey` ownership checks.
-- Unknown/older letter kinds still throw `ProtocolError` in normalization;
-  `DatingService.onDatingLetter` catches and ignores them gracefully, so future/unknown
-  kinds never break the app or mutate state.
-- The letter is signed and encrypted with NIP-44 as a kind-4 DM with the existing
-  hashed routing tags; relays see only ciphertext and timing, same metadata exposure as
-  existing Dating letters/messages.
-
-### 5.2 Private state additions and backward compatibility
-
-`DatingPrivateState` (`schemaVersion: 1`, self-encrypted kind-30091) adds:
-
-```ts
-interface DatingOutgoingLikeRecord {
-  likeId: string
-  peerPubkey: string
-  sentAt: number
-  status: 'active' | 'withdrawn'
-  withdrawnAt?: number
-  unlikeId?: string
-}
-
-interface DatingIncomingLikeTombstone {
-  likeId: string
-  peerPubkey: string
-  withdrawnAt: number
-  unlikeId?: string
-}
-
-interface DatingPrivateState {
-  // existing fields preserved
-  liked: string[]                              // derived active outgoing pubkeys (legacy compatible)
-  outgoingLikes: DatingOutgoingLikeRecord[]    // durable source of truth
-  incomingLikeTombstones: DatingIncomingLikeTombstone[]
-  // passed, blocked, matches, reports, appeals, profile, preferences, settings…
-}
-```
-
-Normalization/migration rules:
-
-- **Backward compatibility:** old private states that only contain `liked: string[]`
-  are migrated into active `outgoingLikes` records with deterministic ids
-  `dlegacy_<first 32 hex of peerPubkey>`, preserving prior Loves. `liked` is always
-  recomputed as the active outgoing pubkey list for older clients.
-- Withdrawn records are preserved with `status:'withdrawn'`, `withdrawnAt`, and
-  `unlikeId`. If a stale `liked` array still contains a peer whose deterministic legacy
-  record is withdrawn, normalization does **not** restore the active Love.
-- If duplicate active records exist for one peer (e.g. corrupted or concurrent state),
-  the newest `sentAt` wins and older records become `withdrawn`; `liked` is deduplicated.
-- Incoming tombstones are deduplicated by `likeId`; malformed entries are dropped.
-
-### 5.3 Ordering, delayed like replay and tombstone behavior
-
-Receiver logic in `DatingService.onDatingLetter` / `applyIncomingUnlike`:
-
-1. **Early tombstone on withdrawal:** when `unlike` arrives, the service records a
-   tombstone for `letter.likeId` (and for the current incoming record's `likeId` when
-   withdrawing it) before removing the incoming entry, then persists private state.
-2. **Delayed/old like cannot restore withdrawn Love:**
-   - any incoming `like` whose `likeId` exists in `incomingLikeTombstones` is ignored;
-   - an incoming `like` for the same peer older than the current incoming like is
-     ignored (tie-break by id);
-   - a delayed `unlike` arriving before its `like` leaves a tombstone, so the late
-     `like` with that id is still rejected.
-3. **Legacy fallback:** if an `unlike` references a `likeId` not equal to the locally
-   stored incoming id (for example a legacy record), the withdrawal still applies when
-   `unlike.createdAt >= existing.createdAt`. This preserves compatibility with older
-   `liked` state that lacks stable original ids.
-4. **Blocked sender:** an `unlike` is still processed even if the receiver has blocked
-   the sender, because it only removes a relationship and cannot be used to send new
-   content. You cannot block Love and keep stale incoming Love alive.
-5. **New Love after withdrawal:** a fresh `like` with a new `likeId` (created after
-   the withdrawn record) is accepted normally and can reuse an existing Match without
-   duplicating it.
-6. **Sync:** sender optimistically marks the outgoing record withdrawn, sends the
-   encrypted `unlike`, then publishes private state. On send failure the previous
-   private state is restored (rollback/retry). Receiver persists tombstones and removes
-   the incoming Love on both sides of reload/state sync.
-
-### 5.4 Unlike ≠ Unmatch
-
-`unlike` deliberately does **not** change `matches`:
-
-- active Match records stay `status: 'active'`;
-- match conversations and message history remain readable;
-- future messages after unlike continue to work while the Match is active;
-- `unmatch()` keeps its existing behavior: marks the match `unmatched`, sends the
-  encrypted `unmatch` letter and disables future messages;
-- `block()` keeps its existing behavior: local-private block and local unmatch.
-
-### 5.5 Failure rollback & retry
-
-`like()` and `unlike()` set the optimistic private state synchronously, send the
-NIP-44 letter, and restore the exact previous state if sending throws. If private state
-publishing fails locally, local cache state remains consistent with the optimistic
-operation and the next private-state publish includes it. The UI exposes retry by
-re-enabling **Love** after a failed send.
+- `like()` stores the outgoing Love + pending PSI session optimistically, publishes the
+  anonymous query via the relay pool, and rolls back exact previous private state if
+  publish fails. Valid responses are bound to session id/request hash/target signature;
+  malformed, wrong-session, forged-token, replayed or expired messages are ignored.
+- Only the latest `created_at` self-encrypted kind-30091 state is trusted; identity
+  switching isolates caches/state per pubkey. Legacy `liked` arrays migrate to active
+  `outgoingLikes`; legitimate active matches in existing self-encrypted state are
+  preserved; legacy incoming visibility settings/tombstones are dropped and historical
+  incoming unilateral Loves are never converted into matches or exposed.
 
 ---
 
-## 6. API additions (`window.NostrPub.dating` / `window.NostrWebRTC.dating`)
+## 6. API (`window.NostrPub.dating` / `window.NostrWebRTC.dating`)
 
 | Method | Description |
 | --- | --- |
-| `status()` | Now also includes `outgoingLoves` count. |
-| `receivedLoves()` | Received Love view list; empty when `showIncomingLikes` is `hidden`/`count-only`. Each item includes `likeId`, sender, timestamp, `matched`, `matchId`, `card`. |
-| `receivedLovesCount()` | Count for `visible`/`count-only`; `0` for `hidden`. |
+| `status()` | Includes `outgoingLoves` count, matches/cards/blocks/governance/enforcement. |
 | `outgoingLoves()` | Active private outgoing Loves with `likeId`, `peerPubkey`, `sentAt`, `matched`, `matchId`, `card`. |
 | `loveState(pubkey)` | Full Love button state snapshot. |
-| `like(pubkey)` | Returns `{ matched, match, likeId }`; idempotent; encrypted Love; may create/reuse match. |
-| `unlike(pubkey)` | Sends encrypted `unlike` with stable `likeId`/`unlikeId`; returns `{ withdrawn, likeId, unlikeId }`; idempotent; never unmatches. |
-| `incomingLikes()` | Backward-compatible visible unmatched incoming list. |
+| `like(pubkey)` | Optional profile not required; stores private Love, sends anonymous OPRF query; idempotent; returns `{ matched, match, likeId }` (`matched` is true only for an existing active Match; new matches arrive asynchronously through OPRF confirm/ack). |
+| `unlike(pubkey)` | Local private withdrawal; no network event for unilateral Love; ends active Match; returns `{ withdrawn, likeId, unlikeId }`; idempotent. |
+| `incomingLikes()` / `receivedLoves()` / `receivedLovesCount()` | Deprecated privacy-safe stubs: always `[]` / `[]` / `0`; unilateral Loves are never disclosed. |
+| `dismissIncomingLike(pubkey)` | Deprecated compatibility no-op (adds a local pass). |
+| `matches()` / `match(id)` / `messages(id)` / `sendMessage(...)` / `rotateMatchKey(id)` / `unmatch(id)` | Private participant-only match and double-encrypted messaging APIs (unchanged match encryption/key rotation). |
+| `block(pubkey)` / `unblock(pubkey)` / `pass(pubkey)` | Private block/pass lists; blocking prevents matching/probing and communication. |
+| `saveProfile(input)` / `setVisibility(v)` / `deleteProfile()` | Optional Dating-specific information only; delete removes optional profile/photos and preserves normal Nostr identity, Loves, Matches and blocks. |
 
 ---
 
 ## 7. Privacy & security properties
 
-- **Private Love lists:** outgoing Loves and incoming tombstones live only in
-  NIP-44 self-encrypted kind-30091 state; Received Loves live in memory/derived from
-  encrypted letters. No event publishes who loves whom in clear.
-- **Private Dating data:** the public profile only reads the discoverable card built
-  from allowed fields/photos; hidden profiles show no card; private photos require an
-  active Match (`getPhotoForViewer` rejects `private`/unmatched `matches` photos);
-  date of birth, personal info, preferences, reports, blocks and messages are never in
-  public profile events.
-- **Blocked/direct URL interaction:** a blocked target cannot be Loved via UI or API
-  (`loveState.canLike = false`, `like()` throws with an Unblock reason), and blocked
-  profiles are filtered from discovery/incoming lists. Reporting/moderation remains
-  available from the shared profile/report modals.
-- **Moderation:** platform profile reports from the profile route use
-  `PlatformReportModal`; Dating cards/loves reuse existing Dating sealed report flows,
-  governance/moderator checks and enforcement. Unknown letter kinds and malformed
-  payloads are ignored without console exceptions or state changes.
-- **XSS/content safety:** profile metadata comes from sanitized `profileService`
-  parsers; website links use safe URL validation; post bodies render via Vue text
-  interpolation and `NostrText` only turns validated npub mentions into internal
-  anchors; no `v-html` is used.
+- **Unilateral Love privacy is cryptographic:** no incoming list/counter/notification or
+  public/kind-4 like letter exists; anonymous OPRF requests hide the sender's static
+  identity; padded fixed buckets hide Love count and prevent testing non-matching or
+  third-party pairs. Only a valid OPRF token + authenticated confirm/ack can create a
+  match, visible only to the two participants.
+- **Optional Dating data:** public profile reads only the discoverable card built from
+  explicitly allowed fields/photos; hidden profiles show nothing; private/matches-only
+  photos require active Match; DOB, personal info, preferences, reports, blocks and
+  messages are never in public profile events.
+- **Blocked/direct URL interaction:** a blocked target cannot be Loved via UI/API and is
+  excluded from discovery/token buckets; reporting/moderation remains available.
+- **Metadata limits:** relays can observe recipient-addressed outer gift wraps, timing,
+  size and post-match confirm/ack delivery; traffic correlation/IP analysis remains
+  possible and is documented in `docs/DATING.md` §5.7/§15. No public Love/match events
+  or counters exist.
+- **XSS/content safety:** metadata uses sanitized `profileService` parsers; post bodies
+  use Vue text interpolation + validated `NostrText` anchors; no `v-html`.
 
 ---
 
 ## 8. Limitations and honest boundaries
 
-- Relay metadata exposure for kind-4 Dating letters is unchanged: relays can see
-  sender/recipient pubkeys, timing and ciphertext size; they cannot read `like`/
-  `unlike` payloads. Traffic analysis remains possible; NIP-59 gift wrapping is not
-  added to Dating letters in this change.
-- Incoming Loves are session-memory entries derived from relay-delivered kind-4
-  letters; tombstones are persisted in private state so reconnect/replay ordering is
-  safe, but relays may still retain ciphertext history subject to their retention.
-- Legacy `liked` entries have deterministic synthetic like ids; if an old client
-  withdraws a legacy Love without referencing its original id, receiver fallback uses
-  timestamps (`unlike.createdAt >= existing.createdAt`) as described above.
+- Anonymous OPRF requests/responses use NIP-59 gift wraps that hide the static sender,
+  but relays can still observe recipient-addressed outer `p` tags, timing, sizes and
+  delivery patterns; traffic correlation/IP analysis remains possible. Match confirm/
+  ack wraps address matched static peers once a match is proven. See `docs/DATING.md`
+  §5.7/§15 for the full metadata-leakage and malicious-client analysis.
+- A malicious client can fabricate its own Love/query for a chosen pair (one-pair
+  membership test); it cannot compute third-party pair tags, forge others' signatures/
+  tokens or query arbitrary Love lists. There is no trusted server to attest good-faith
+  client input, by design.
+- Match messaging remains double-encrypted over NIP-44 kind-4 DMs and exposes sender/
+  recipient/timing metadata to relays; key rotation exists but no Double Ratchet forward
+  secrecy. Match confirmations/acks rely on relay storage/retention and expire pending
+  sessions after 7 days.
+- Legacy `liked` entries migrate to active outgoing Loves; legacy incoming visibility
+  settings/tombstones are dropped; old kind-4 `like`/`unlike` letters are rejected and
+  cannot expose anything.
 - NIP-05 verification depends on domain CORS/availability; unavailable verification is
   shown as unverified/checking and never blocks the public profile.
 - Public profile queries depend on configured relays; missing relays/metadata still
@@ -426,12 +314,15 @@ re-enabling **Love** after a failed send.
 
 Automated coverage added/updated:
 
+- **Unit** (`tests/unit/dating-psi.test.ts`): pairwise tag symmetry/third-party
+  privacy; deterministic derived OPRF keys; RFC 9497 blind/evaluate/finalize mutual vs
+  non-mutual matching; fixed 128-token padded/shuffled buckets; duplicate dedup;
+  strict malformed/mismatched payload rejection; anonymous NIP-59 wrapping/hiding static
+  sender and rumor tamper rejection.
 - **Unit** (`tests/unit/dating.test.ts`):
-  - `unlike` letter normalization/rejection;
-  - legacy `liked` migration to stable outgoing records;
-  - withdrawn legacy records not restored by stale `liked`;
-  - duplicate per-peer active record compaction;
-  - incoming tombstone normalization/dedup/drop-malformed.
+  - legacy like/unlike letters rejected; legacy `liked` migration; withdrawn legacy
+    records not restored; per-peer active dedup; legacy incoming state dropped; pending
+    PSI session/confirmation validation/expiry; optional Dating settings removal.
 - **Unit** (`tests/unit/kind3-following.test.ts`):
   - NIP-01 replaceable Kind-3 resolution (newest `created_at`, lowest id tie-break),
     duplicate copies, forged/wrong-author rejection, malformed/duplicate p tags;
@@ -455,19 +346,21 @@ Automated coverage added/updated:
     retry, app-wide synchronization (profile Follow state, own list, Subscriptions feed,
     search Following badge, Messenger contact list) and final empty state.
 - **Playwright e2e** (`tests/e2e/public-profiles.spec.ts`):
-  - route metadata, NIP-05 verification, mentions, comments, following/following rows,
-    search, back/forward, reload, direct hex URL, invalid identifier, profile actions
-    (follow/unfollow, report, block/unblock), DM peer profile link, top-bar own profile,
-    edit settings modal, notifications profile link, mobile overflow;
-  - Dating integration: embedded editor update syncing to discovery, public card field
-    privacy, hidden profile non-exposure, Love failure rollback/retry, Loved/Remove Love
-    states, encrypted kind-4 letter privacy, duplicate/idempotent like, Received Loves
-    privacy modes (hidden/count-only/visible), love back/match reuse, Remove Love sync,
-    Unlike ≠ Unmatch with message survival, delayed old like tombstone rejection,
-    unknown letter kind ignore, new Love accepted with new id, My Loves search/sort/
-    filter/profile/dating detail/chat/confirm remove, Dating card photo navigation,
-    Received Loves management controls, unlike while blocked, blocked direct-profile
-    guard, reload persistence, no private data in public events.
+  - shared route metadata/NIP-05/navigation/history/reload/direct hex/invalid/actions/
+    DM/top-bar/edit/notifications/mobile;
+  - profile Dating privacy: optional card fields, no empty Dating section for hidden/
+    absent profile, Love failure rollback/retry, Loved/Remove Love, unilateral Love
+    undiscoverability via API/UI/notifications/relay events, anonymous gift wraps, no
+    legacy kind-4 like, duplicate/idempotent like, OPRF mutual match/confirm/ack,
+    third-party isolation, My Loves search/sort/filter/navigation/confirmation removal,
+    silent unilateral withdrawal, active-match withdrawal ending messaging, legacy
+    letter rejection, blocked direct-profile guard, reload persistence, optional
+    profile deletion preserving matches/normal identity.
+- **Playwright e2e** (`tests/e2e/dating-privacy.spec.ts`): no Dating/kind-0 profiles
+  can Love/match/message; unilateral privacy + legacy forged like rejection; anonymous
+  gift-wrap metadata checks; third-party match isolation; optional profile
+  add/disable/delete; silent unilateral withdrawal; active match withdrawal; block
+  guards.
 - Existing `tests/e2e/social-interop.spec.ts` updated to use `#/profile/...` and the
   shared profile route instead of the legacy modal.
 

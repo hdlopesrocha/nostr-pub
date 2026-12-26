@@ -463,18 +463,20 @@ const photo = await nw.dating.addPhoto(file, 'matches') // re-encoded, metadata 
 const page = nw.dating.discover({ query: 'hiking', limit: 12 })
 console.log(page.items.map(i => [i.card.displayName, i.compatibility.score]))
 
-// Love is NIP-44 encrypted; mutual Love creates a deterministic match + matches-only card.
-const like = await nw.dating.like(otherPubkey) // { matched, match, likeId }
+// Love is private even from the recipient until mutual: pairwise tag + RFC 9497 OPRF PSI
+// over anonymous NIP-59 gift wraps (no Dating profile or kind-0 metadata required).
+const like = await nw.dating.like(otherPubkey) // { matched, match, likeId } (existing active match only)
 if (like.matched) {
   const matchId = like.match.matchId
   await nw.dating.sendMessage(matchId, 'Hello — double-encrypted match message')
   await nw.dating.rotateMatchKey(matchId)   // epoch+1 for future match messages
   // await nw.dating.unmatch(matchId); await nw.dating.block(otherPubkey)
 }
-// Withdrawing Love is an encrypted 'unlike' letter referencing likeId; it never unmatches or deletes chats.
+// A new mutual match arrives asynchronously after OPRF token confirm + signed ack; only the two participants see it.
+// Withdrawing a unilateral Love sends nothing; withdrawing an active matched Love ends that match.
 // await nw.dating.unlike(otherPubkey)
 // nw.dating.outgoingLoves() // private active outgoing Love list
-// nw.dating.receivedLoves() // respects settings.showIncomingLikes (visible/count-only/hidden)
+// incomingLikes()/receivedLoves()/receivedLovesCount() are deprecated privacy stubs returning []/[]/0
 
 // Reports are sealed to active moderators/governance roots; evidence images encrypted in chunks.
 const { reportId } = await nw.dating.submitReport({
@@ -1840,10 +1842,10 @@ function onDocsClick(ev: MouseEvent): void {
               </thead>
               <tbody>
                 <tr><td><code>dating.status()</code></td><td>Readiness, profile summary, active enforcement, governance, blocked list, match/outgoing Love/card counts, configured roots/age issuers.</td></tr>
-                <tr><td><code>dating.saveProfile(input)</code> / <code>profile()</code> / <code>setVisibility(v)</code> / <code>deleteProfile()</code></td><td>Create/update private profile and encrypted discoverable card/tombstone (DOB + ZK proof + optional issuer credential, visibility and field visibility), or delete profile with best-effort NIP-09 deletion requests.</td></tr>
+                <tr><td><code>dating.saveProfile(input)</code> / <code>profile()</code> / <code>setVisibility(v)</code> / <code>deleteProfile()</code></td><td>Optional Dating-specific profile/card/tombstone (DOB + ZK proof + optional issuer credential, visibility/field visibility); deleting optional Dating info removes photos/card best-effort without affecting the normal Nostr profile, Loves or Matches.</td></tr>
                 <tr><td><code>dating.addPhoto(file, vis?)</code> / <code>updatePhoto</code> / <code>setMainPhoto</code> / <code>reorderPhotos</code> / <code>deletePhoto</code> / <code>photoUrl(owner, id, variant?)</code></td><td>Validate/re-encode image (metadata stripped), AES-256-GCM encrypt and chunk to kind 30092, manage public/matches/private visibility and decrypt photo previews/thumbs for permitted viewers.</td></tr>
                 <tr><td><code>dating.discover({ query?, limit?, offset?, preferences? })</code> / <code>card(pk)</code> / <code>fetchCard(pk)</code></td><td>Local search/filter/compatibility over decrypted cards (age, location, coarse geo, languages, interests/hobbies/lifestyle, any/all/at-least modes), excluding blocked/passed/enforced with optional preference overrides.</td></tr>
-                <tr><td><code>dating.incomingLikes()</code> / <code>receivedLoves()</code> / <code>receivedLovesCount()</code> / <code>outgoingLoves()</code> / <code>loveState(pk)</code> / <code>like(pk)</code> / <code>unlike(pk)</code> / <code>pass(pk)</code> / <code>block(pk)</code> / <code>unblock(pk)</code></td><td>NIP-44 encrypted Love and mutual match creation (returns <code>{ matched, match, likeId }</code>), idempotent Love sends, real encrypted <code>unlike</code> withdrawal with stable <code>likeId</code>/<code>unlikeId</code> and tombstone ordering, private active outgoing Love list, Received Loves respecting inbox privacy, and private pass/block lists. Unlike removes only active Love and never ends a Match or conversation.</td></tr>
+                <tr><td><code>dating.outgoingLoves()</code> / <code>loveState(pk)</code> / <code>like(pk)</code> / <code>unlike(pk)</code> / <code>pass(pk)</code> / <code>block(pk)</code> / <code>unblock(pk)</code></td><td>Privacy-first Love using pairwise DH tags + RFC 9497 ristretto255-SHA512 OPRF Private Set Membership over anonymous NIP-59 gift wraps. Optional profile not required; idempotent sends with optimistic rollback; unilateral Loves are never disclosed to recipients (no incoming list/count/notification); mutual matches require OPRF token confirmation + signed ack and arrive asynchronously; deterministic matchId; withdrawing unilateral Love sends nothing (active matched Love ends match); private pass/block lists prevent matching/probing. Deprecated <code>incomingLikes()/receivedLoves()/receivedLovesCount()/dismissIncomingLike()</code> return empty/0/no-op for compatibility.</td></tr>
                 <tr><td><code>dating.matches()</code> / <code>match(id)</code> / <code>messages(id)</code> / <code>sendMessage(id, text, attachment?)</code> / <code>rotateMatchKey(id)</code> / <code>unmatch(id)</code></td><td>Matches with encrypted peer cards, match message history, double-encrypted messages/attachments inside NIP-44 DMs, key epoch rotation and unmatch.</td></tr>
                 <tr><td><code>dating.preferences()</code> / <code>updatePreferences(patch)</code> / <code>settings()</code> / <code>updateSettings(patch)</code></td><td>Self-encrypted discovery preferences and inbox/notification settings.</td></tr>
                 <tr><td><code>dating.submitReport(input)</code> / <code>myReports()</code> / <code>submitAppeal(input)</code> / <code>myAppeals()</code> / <code>enforcement(pk)</code> / <code>myDecisions()</code></td><td>Sealed reports with optional selected messages and encrypted screenshot evidence, own status lists, sealed appeals, derived enforcement state and own moderation decisions.</td></tr>
