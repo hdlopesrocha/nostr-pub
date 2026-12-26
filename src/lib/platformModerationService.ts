@@ -107,6 +107,7 @@ import {
   type PlatformReportTargetType,
 } from './platformModerationProtocol'
 import { parseMarketReportEvent, REPORT_CATEGORY_LABELS, type MarketReportRecord } from './reportProtocol'
+import { isGovernanceRevokedAt } from './governanceGate'
 
 const ROOTS_STORAGE_KEY = 'nw.v1.dating.governanceRoots'
 const LOCAL_REPORTS_PREFIX = 'nw.v1.moderation.reports.'
@@ -1174,15 +1175,18 @@ export class PlatformModerationService {
     void this.clock.value
     void this.moderationRevision.value
     if (!pubkey) return false
+    const now = Date.now()
+    if (isGovernanceRevokedAt(pubkey, now)) return false
     const gov = this.governance.value?.payload ?? null
     return scope
-      ? isModeratorForScopeAt(gov, this.trustedRoots.value, pubkey, scope, Date.now())
-      : isModeratorAt(gov, this.trustedRoots.value, pubkey, Date.now())
+      ? isModeratorForScopeAt(gov, this.trustedRoots.value, pubkey, scope, now)
+      : isModeratorAt(gov, this.trustedRoots.value, pubkey, now)
   }
 
   private assertCanGovernance(): string {
     const me = this.nostr.pubkey.value?.toLowerCase()
     if (!me) throw new Error('No Nostr identity available')
+    if (isGovernanceRevokedAt(me, Date.now())) throw new Error('Moderator credential has been revoked')
     const roots = this.trustedRoots.value
     if (roots.length > 0 ? roots.includes(me) : isModeratorForScopeAt(this.governance.value?.payload ?? null, roots, me, 'governance', Date.now())) {
       return me
@@ -1478,6 +1482,7 @@ export class PlatformModerationService {
   assertModeratorForTarget(targetType: ModerationTargetType, action: DatingModerationActionPayload['action'] = 'dismiss', at = Date.now()): string {
     const me = this.nostr.pubkey.value?.toLowerCase()
     if (!me) throw new Error('No Nostr identity available')
+    if (isGovernanceRevokedAt(me, at)) throw new Error('Only active moderators can perform this action (credential revoked)')
     const scopes = platformReportScopes(targetType)
     if (!isModeratorForAnyScopeAt(this.governance.value?.payload ?? null, this.trustedRoots.value, me, scopes, at)) {
       throw new Error(`Only active moderators with ${scopes.join('/')} scope can perform this action`)
@@ -1489,7 +1494,9 @@ export class PlatformModerationService {
   assertAnyModerator(): string {
     const me = this.nostr.pubkey.value?.toLowerCase()
     if (!me) throw new Error('No Nostr identity available')
-    if (!isModeratorAt(this.governance.value?.payload ?? null, this.trustedRoots.value, me, Date.now())) {
+    const now = Date.now()
+    if (isGovernanceRevokedAt(me, now)) throw new Error('Only active moderators can perform this action (credential revoked)')
+    if (!isModeratorAt(this.governance.value?.payload ?? null, this.trustedRoots.value, me, now)) {
       throw new Error('Only active moderators can perform this action')
     }
     return me

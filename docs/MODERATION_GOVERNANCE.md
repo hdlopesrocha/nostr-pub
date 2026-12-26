@@ -344,8 +344,10 @@ Unified moderation does **not** give moderators access to Dating private data:
   dashboard. Existing 1-of-1 Dating moderator tests/services keep working through shared
   reducers; new platform scopes must be explicitly granted.
 - **No independent security audit:** this custom Nostr-based moderation protocol and
-  its cryptography have not had an independent third-party security audit. Current auth
-  uses the local `nsec` identity key (NIP-07/46/55 signers are not implemented yet).
+  its cryptography have not had an independent third-party security audit. Current
+  moderation, sealed-report and anonymous-governance cryptography still requires the
+  local `nsec` identity key; the optional NIP-07 signer covers standard public social/relay
+  events only, and NIP-46/NIP-55 signers are not implemented.
 
 ---
 

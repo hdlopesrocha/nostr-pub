@@ -1,0 +1,721 @@
+% !TeX program = pdflatex
+% Technical design report: decentralized anonymous moderator governance
+% for Nostr Pub. This report was written before the corresponding
+% implementation so the protocol, threat model and limitations are explicit.
+\documentclass[11pt,a4paper]{article}
+\usepackage[margin=2.3cm]{geometry}
+\usepackage{amsmath,amssymb}
+\usepackage{hyperref}
+\usepackage{booktabs}
+\usepackage{enumitem}
+\usepackage{xcolor}
+\usepackage{listings}
+\usepackage{titlesec}
+\hypersetup{colorlinks=true,linkcolor=blue!50!black,urlcolor=blue!50!black}
+\lstset{basicstyle=\ttfamily\small,breaklines=true,columns=fullflexible,frame=single,backgroundcolor=\color{gray!5}}
+\title{\textbf{Decentralized Anonymous Moderator Governance}\\
+\large Zero-knowledge consensus for moderator admission and removal in Nostr Pub}
+\author{Nostr Pub architecture report}
+\date{December 2026}
+
+\begin{document}
+\maketitle
+\begin{abstract}
+Nostr Pub has no backend and no central moderator database. Its existing moderation layer
+is event-sourced over Nostr relays, but it used a public, signed moderator registry
+(\texttt{kind 30095}) and public moderation audit events. That design made moderator identities,
+their admission/removal and their voting behaviour enumerable. This report specifies a
+replacement governance layer: a continuously available, private, anonymous majority-consensus
+protocol built on Semaphore v4 anonymous group-membership proofs (Groth16 over BN254,
+Poseidon, Baby Jubjub/EdDSA and LeanIMT), NIP-44-compatible Nostr transport with ephemeral
+event keys, and an encrypted deterministic state machine. Existing user/account moderation
+(1-of-N content decisions and separate escrow/dispute quorum handling) is preserved. The
+governance layer itself never creates an election, a candidate list, a public roster, a public
+vote page or a public announcement.
+\end{abstract}
+
+\tableofcontents
+\newpage
+
+\section{Existing architecture analysis}
+
+\subsection{Identity, cryptography and relays}
+The app is a Vue 3 + TypeScript single-page application built into \texttt{dist/} and bundled
+unchanged into the Android WebView shell. There is no server-side application/database. A
+local Nostr secp256k1 keypair (\texttt{nsec}/\texttt{npub}) stored in \texttt{localStorage} is
+the sole identity; \texttt{NostrService} uses \texttt{nostr-tools} (\texttt{SimplePool},
+NIP-01 signatures, NIP-44 encryption, NIP-19 encoding) and publishes to user-configured relays.
+The repository already depends on the audited \texttt{@noble/curves} and
+\texttt{@noble/hashes} packages. NIP-44 is used for private envelopes; the existing sealed
+report envelope (\texttt{kind 30094}) is AES-GCM ciphertext whose key is NIP-44-wrapped to a
+recipient list.
+
+\subsection{Existing moderation and governance}
+\texttt{src/lib/datingGovernance.ts} is a deterministic reducer for a signed
+\texttt{kind 30095} governance snapshot carrying a list of moderator entries
+(\texttt{pubkey}, \texttt{addedAt}, \texttt{removedAt}, scopes, suspension windows).
+\texttt{PlatformModerationService} verifies snapshots, authorizes ordinary 1-of-N moderation
+(\texttt{kind 1076} actions), seals reports/appeals/notes to scoped moderators and runs
+\texttt{ceil(N/2)} escrow/dispute quorum approvals. Ordinary moderation audit actions include
+the moderator \texttt{pubkey} and are public. The governance snapshot is public by design, and
+\texttt{ModerationView.vue} even renders the moderator directory and add/remove controls for
+governance users.
+
+This has the following properties that the new governance layer must replace:
+\begin{itemize}
+  \item anyone can enumerate moderators from relays or the API;
+  \item governance changes are public and centrally signed by a configured root or a
+        governance-scope moderator;
+  \item moderation actions reveal which moderator acted;
+  \item there is no anonymous membership credential, nullifier, majority threshold over an
+        anonymous eligible set, or private revocation mechanism.
+\end{itemize}
+The existing ordinary moderation and quorum features remain separate and continue to work.
+The new layer governs membership itself and exposes only private, anonymous operations.
+
+\subsection{Cryptographic dependencies available}
+\begin{itemize}
+  \item \texttt{@noble/curves} 2.0.1 and \texttt{@noble/hashes} 2.0.1 are already used
+        (secp256k1, Ed25519/X25519, SHA-256, HKDF).
+  \item \texttt{nostr-tools} 2.26.1 provides Nostr event signing/verification, NIP-44 and
+        NIP-19.
+  \item \texttt{@noble/ciphers} 2.1.1 (transitive; promoted to a direct dependency) provides
+        audited ChaCha20-Poly1305 and AES implementations.
+  \item Semaphore v4.14.5 (\texttt{@semaphore-protocol/identity},
+        \texttt{@semaphore-protocol/group}, \texttt{@semaphore-protocol/proof}) is added for
+        audited anonymous membership proofs and nullifiers.
+\end{itemize}
+No custom elliptic-curve, hash, signature, proof-system or key-exchange primitive is
+implemented. All constructions below compose these libraries and the standard Semaphore
+circuit. The Groth16 proving/verifying artifacts (depth 10, \texttt{semaphore-10.wasm} and
+\texttt{semaphore-10.zkey} from the official PSE artifact distribution) are vendored under
+\texttt{public/semaphore/} so the Android WebView and offline/browser clients do not depend on
+a CDN at proof time.
+
+\section{Proposed governance architecture}
+
+\subsection{Design goals}
+\begin{enumerate}
+  \item Two operations only: \emph{admit} a Nostr public key and \emph{remove} an active
+        moderator Nostr public key.
+  \item Strict majority $\lfloor N/2\rfloor+1$ over an eligible set snapshot; the candidate is
+        excluded from admission and the target is excluded from removal.
+  \item Each eligible credential contributes at most one valid approve/reject decision per
+        decision context, enforced cryptographically by a Semaphore nullifier.
+  \item No public election, no public candidate list, no public roster, no public vote tally,
+        no public announcement and no central administrator.
+  \item Revocation is immediate and enforced at the verifier boundary: a removed credential
+        cannot decrypt the next epoch, cannot generate a membership proof against the current
+        root and cannot submit a valid proof against old roots.
+  \item New members cannot read historical governance decisions or map the active anonymous
+        credentials to Nostr identities; the protocol never publishes an npub roster.
+  \item Existing Nostr functionality and the existing ordinary moderation workflow keep
+        working; the new governance layer is opt-in at the governance screen/API and does not
+        weaken private Dating/message privacy.
+\end{enumerate}
+
+\subsection{Entities and separation of concerns}
+The implementation separates five concerns that were previously conflated:
+\begin{description}
+  \item[Public Nostr identity] \texttt{npub}/64-hex x-only public key, used to identify the
+        target of an admission/removal and to bind a candidate's activation proof.
+  \item[Private Nostr authentication] the local \texttt{nsec} (never transmitted or stored in
+        plaintext by this feature); it signs activation proofs and derives the local anonymous
+        credential. It is not disclosed to other moderators.
+  \item[Anonymous moderator credential] a Semaphore identity commitment derived locally from
+        \texttt{HKDF(nsec, activation salt)}; membership means the commitment is a non-zero
+        leaf of the current LeanIMT group. The credential is cryptographically bound to the
+        Nostr identity by a signed activation record; only a majority admission inserts it.
+  \item[Moderator permissions] the existing application scopes/permission checks, derived from
+        an active membership credential. Revocation removes the leaf and rotates the
+        governance epoch key; the service rejects all privileged governance calls from a
+        removed identity.
+  \item[Membership/revocation status] the encrypted group state (anonymous commitments,
+        opaque lookup entries, pending decisions, revocation hashes). Only active credential
+        holders can decrypt the current epoch; the public sees opaque envelopes.
+\end{description}
+
+\subsection{State and transport overview}
+The public relay carries only \texttt{kind 1077} governance envelopes (and a new marker is
+never added in tags; only the relay hashtag is present). Every non-genesis event is signed
+with a fresh random Nostr key, so the relay cannot link the author to their Nostr identity.
+The envelope content contains an AEAD-encrypted body under the current epoch key and, for a
+possible finalising vote, an opaque epoch-transition package. Genesis in root mode is signed
+by a configured deployment root; in open rootless mode it is signed by the first claimant's
+Nostr key (trust-on-first-use, documented limitation). No \texttt{p}, \texttt{e}, target,
+action, candidate, decision or tally tags are placed on relays. The encrypted body contains
+the Semaphore proof, decision id, action, target (inside ciphertext), choice and proposal
+data. Nullifiers are only visible inside ciphertext to eligible members; public observers
+cannot count votes or discover whether a decision exists.
+
+\section{Admission protocol}
+
+\begin{enumerate}
+  \item \textbf{Activation generation.} A candidate runs \texttt{createActivationToken()} in
+        their own client. It chooses a fresh random 16-byte \texttt{salt}, derives
+        \begin{align*}
+          sk_{\mathrm{cred}} &= \mathrm{SHA256}(\text{"nostr-pub/gov/semaphore/v1"} \| nsec \| salt),\\
+          sk_{\mathrm{enc}}  &= \mathrm{SHA256}(\text{"nostr-pub/gov/x25519/v1"} \| nsec \| salt),
+        \end{align*}
+        constructs a Semaphore identity/commitment and an X25519 public encryption key, and
+        signs a Nostr binding event (kind 1079) tying \texttt{npub}, \texttt{salt},
+        \texttt{commitment} and \texttt{encPubKey}. The candidate gives this activation token
+        to a proposer (out of band); it is not a secret key.
+  \item \textbf{Proposal.} An active moderator submits an anonymous approve vote containing
+        the activation record, the target \texttt{npub}, action \texttt{admit}, and a fresh
+        Semaphore proof over the current active credential group root. The first valid vote
+        creates a deterministic decision context
+        \[
+          \mathrm{decisionId}=\mathrm{SHA256}(\text{admit}\|\text{targetLookupId}\|\text{epoch}\|\text{round}).
+        \]
+        Duplicate concurrent proposals for the same target/epoch resolve to the same
+        decision id; there is no second independent threshold.
+  \item \textbf{Decisions.} Other active credential holders read the encrypted proposal,
+        verify the proof and the activation binding, and submit one approve or reject proof
+        with the same decision id as scope. The candidate is not a leaf in the snapshot group,
+        so they cannot produce a valid proof for this membership root.
+  \item \textbf{Automatic finalisation.} Reducer state is event-sourced. When
+        $\lfloor N/2\rfloor+1$ approve votes are verified, the decision finalises
+        automatically. The threshold-reaching vote carries an epoch-transition package: a new
+        random epoch key wrapped (X25519 ECDH + HKDF + ChaCha20-Poly1305) to every remaining
+        active member and the new candidate, plus an encrypted new state checkpoint committed
+        by its hash. No administrator activates the moderator; the next epoch group contains
+        the candidate commitment and the candidate can decrypt subsequent governance events.
+  \item \textbf{Candidate constraint.} The activation binding proves control of the nsec
+        corresponding to the target npub. A candidate cannot self-admit because they have no
+        membership proof in the snapshot root and cannot create a valid existing-moderator
+        vote; duplicate active candidates are rejected by the reducer.
+\end{enumerate}
+
+\section{Removal protocol}
+
+\begin{enumerate}
+  \item An active moderator identifies an active target by \texttt{npub} and submits an
+        anonymous approve vote with action \texttt{remove}. The reducer locates the target's
+        anonymous commitment using an encrypted lookup entry (see \S\ref{sec:lookup}) and
+        verifies the binding.
+  \item The eligibility snapshot root is the group tree with the target leaf set to zero.
+        $N$ is the number of active moderators excluding the target; the target cannot
+        produce a proof against this root. The threshold is
+        $\lfloor N/2\rfloor+1$. A lone moderator (N=0 after exclusion) cannot be removed.
+  \item Approve/reject votes use a Semaphore scope of the decision id, so the target cannot
+        vote and no credential can vote twice. The vote content is encrypted under the
+        current epoch key.
+  \item At threshold, the target leaf is replaced by zero in the LeanIMT and the epoch
+        increments. The transition wraps the new epoch key only to the remaining active
+        members (the removed target's grant tag is required to be absent and is explicitly
+        rejected). The target client detects its removal from the canonical transition and
+        drops local moderator privileges; it cannot decrypt the next epoch and any old-root
+        proof is rejected by the next reducer state.
+  \item Revocation is enforced in every layer: the service's \texttt{assertActive} guard
+        rejects all operations, the state reducer rejects proofs against old roots, the next
+        epoch key is not wrapped to the target, and the app's moderation authorization
+        consults the private governance membership status when enabled. Old vote nullifiers
+        cannot be replayed because epoch and decision contexts differ and old envelopes are
+        ignored as stale.
+\end{enumerate}
+
+\section{Majority calculation}
+For an eligibility set of size $N$,
+\[
+  \mathrm{requiredApprovals} = \left\lfloor \frac{N}{2} \right\rfloor + 1.
+\]
+For admission $N$ is the active membership count at the decision snapshot (candidate not
+included). For removal $N$ is the active count minus the target. The implementation exposes
+\texttt{requiredApprovalsFor(n)} and validates every vote against the snapshot threshold;
+examples:
+\begin{center}
+\begin{tabular}{rrrrrrr}
+\toprule
+N & 3 & 5 & 7 & 9 & 11 & 15\\
+\midrule
+required & 2 & 3 & 4 & 5 & 6 & 8\\
+\bottomrule
+\end{tabular}
+\end{center}
+The snapshot root, $N$, threshold, epoch, round and decision id are fixed when the first
+valid vote creates the decision and are repeated in every vote. Membership changes only
+occur at finalisation and advance the epoch; all pending decisions from the previous epoch
+are cancelled deterministically. Replay proceeds epoch by epoch; within an epoch events are
+decrypted and ordered by the proof-bound millisecond payload timestamp, then signed event
+time and event id. Epoch is the public monotonic membership counter, so same-second Nostr
+timestamps cannot reorder a membership finalisation ahead of the events it unlocks, and
+clients converge regardless of relay delivery order. If multiple decisions reach threshold concurrently, the
+deterministically earliest finalising event is applied; decisions whose snapshot is no
+longer the current epoch are rejected/cancelled (serialization), so one decision can never
+be applied twice and two membership changes cannot fork the state. A rejected decision
+closes only its round; a later proposal gets a new round after the rejection without
+changing membership.
+
+\section{Anonymous credential design}
+
+\subsection{Semaphore v4}
+Membership credentials are Semaphore v4 identities. The Semaphore circuit (Groth16, BN254,
+depth 10; up to $2^{10}$ leaves including tombstones) proves in zero knowledge:
+\begin{itemize}
+  \item knowledge of \texttt{secretScalar} whose Baby Jubjub public key hashes (Poseidon)
+        to a non-zero leaf in the LeanIMT at public root \texttt{merkleTreeRoot};
+  \item derivation of the public nullifier
+        $\mathrm{Nullifier}=\mathrm{Poseidon}(\mathrm{hash}(\mathrm{scope}), \mathrm{secretScalar})$;
+  \item binding of the public \texttt{message} and \texttt{scope} fields into the proof.
+\end{itemize}
+The verifier checks the proof with the official verification key for depth 10 and checks
+that \texttt{merkleTreeRoot} equals the decision snapshot root, \texttt{scope} equals
+$\mathrm{hashToField}(\text{"nostr-pub/gov/scope/v1"}\|\text{decisionId})$, and
+\texttt{message} equals the field hash of the canonical unsigned vote payload. A proof from a
+different tree, a modified choice/target/decision, or a fabricated proof cannot verify.
+The circuit is audited and maintained by the Semaphore/PSE project; this repository does not
+implement a custom circuit. The credential secret is derived deterministically from the local
+nsec and a fresh activation salt, so it can be regenerated on a trusted device from the
+activation token and nsec; the salt rotates on re-admission so old credentials are not
+reused.
+
+\subsection{Credential binding and activation}
+An activation token contains the committed leaf and X25519 encryption key plus a Nostr
+signature (kind 1079 binding event) by the candidate's nsec. The reducer verifies that
+signature, that the participation key equals the target npub, and that the leaf/encryption
+key match before opening an admission decision or inserting the leaf. The credential is thus
+bound to the candidate's Nostr identity without publishing that binding to the public.
+Revocation removes the leaf and produces a new epoch; the activation record is retained only
+inside the opaque lookup entry of active members (and not in public state endpoints).
+
+\section{Zero-knowledge proof design}
+
+The circuit is the unmodified Semaphore v4 membership/nullifier circuit. Its public signals
+are:
+\[
+  (\texttt{merkleTreeRoot},\ \texttt{nullifier},\ H(\texttt{message}),\ H(\texttt{scope})).
+\]
+For a vote we set:
+\begin{align*}
+  \texttt{scopeField} &= \mathrm{SHA256}(\text{"nostr-pub/gov/scope/v1"}\|\text{decisionId}) \bmod r_{\mathrm{BN254}},\\
+  \texttt{messageField} &= \mathrm{SHA256}(\text{"nostr-pub/gov/vote/v1"}\|\mathrm{canonicalJSON}(\text{vote}\setminus\{\mathrm{proof}\})) \bmod r_{\mathrm{BN254}},\\
+  \texttt{root} &= \text{decision snapshot root}.
+\end{align*}
+These fields are bound by Groth16; a change to choice, target lookup id, action, epoch,
+snapshot, expiration or nonce in the vote changes \texttt{messageField} and invalidates the
+proof. Nullifiers are computed by the circuit from the credential secret and scope, so the
+same credential yields a different unlinkable nullifier for each decision (different
+decisionId/scope) but exactly the same nullifier for duplicate attempts on the same
+decision. The reducer stores a per-decision nullifier set; a duplicate nullifier is rejected
+even if delivered through another relay, event id or session. Cross-decision nullifiers
+cannot be linked without the credential secret and are not equal, satisfying unlinkability
+for unrelated decisions. ``One decision per moderator per target/decision'' is thus
+cryptographic, not UI-only.
+
+The deterministic decision id plus epoch/round prevents multiple concurrent decision
+contexts from acting as separate voting opportunities for the same target. A malicious
+relay can withhold or replay events but cannot fabricate a valid witness/proof or alter
+imported events without invalidating signatures and proofs.
+
+\section{Nullifier design}
+
+For decision context $D$:
+\[
+  \mathrm{scope}(D) = H_{\mathrm{field}}(\text{"nostr-pub/gov/scope/v1"}\|D),\qquad
+  \mathrm{nullifier}(sk,D) = \mathrm{Poseidon}(H(\mathrm{scope}(D)), sk_{\mathrm{secret}}).
+\]
+Properties:
+\begin{itemize}
+  \item \textbf{Duplicate prevention:} identical $(sk,D)$ gives identical nullifier; the
+        first valid vote records it, subsequent events with the same nullifier are rejected.
+  \item \textbf{Unlinkability:} different $D$ use different scopes, so nullifiers of the
+        same credential are independent pseudorandom field elements and do not reveal the
+        commitment, npub or other votes.
+  \item \textbf{Replay resistance:} the decision id includes epoch and round, the envelope
+        epoch must match the active state epoch, old roots are rejected and used nullifiers
+        are stored. Relay replay of an old envelope is ignored.
+  \item \textbf{No identity disclosure:} the public envelope contains neither nullifier nor
+        proof (both are inside the epoch-key ciphertext); even to members the nullifier is
+        unlinkable to a credential without the secret.
+\end{itemize}
+
+\section{Credential issuance and revocation lifecycle}
+
+\begin{description}
+  \item[Enrollment / bootstrap.] In root-mediated mode a configured deployment root signs a
+        genesis envelope containing an encrypted checkpoint and opaque key grants to the
+        initial activation commitment(s). Public observers see a root-signed opaque event,
+        not the initial moderator's npub. In rootless open mode the first claimant
+        self-bootstraps with a publicly verifiable activation record (TOFU; intended only
+        for demos or explicitly rootless deployments). Only one deterministic genesis wins.
+  \item[Issuance / admission.] Genesis and later admissions insert a candidate commitment
+        only after a valid majority. The candidate's activation token proves npub control;
+        there is no central issuer and no credential secret is ever sent to another
+        moderator. The next epoch key is ECIES-wrapped to each member's X25519 key and
+        to the candidate; the new member receives a checkpoint containing only current
+        membership/tree/lookup state (no historical decisions).
+  \item[Activation.] A candidate becomes active at finalisation, when their commitment is
+        appended to the LeanIMT, the epoch advances, and they can decrypt epoch events with
+        the new key. Before that they have no valid membership proof.
+  \item[Validation.] Every governance operation verifies the Groth16 proof against the
+        snapshot/current root, the scope/message binding and the nullifier set; the service
+        also checks the local credential is an active leaf before offering UI actions.
+  \item[Revocation.] Removal zeroes the leaf and advances the epoch. The removed member is
+        excluded from the next key grants, cannot decrypt the next epoch, and cannot
+        generate a proof against the new root. The reducer rejects old-root proofs; old
+        nullifiers are scoped to old decisions. Revocation status for local permission gates
+        is derived from the canonical state, not from cached UI.
+  \item[Rotation.] A fresh random 256-bit epoch key is generated for every membership
+        change. Old epoch keys are not re-wrapped to new members, so new members cannot
+        decrypt historical epoch events; removed members retain any old keys they already
+        had (forward secrecy after removal is not retroactive; see limitations). Re-admission
+        requires a fresh activation salt and majority vote, yielding a new commitment.
+\end{description}
+
+\subsection{Encrypted lookup entries}\label{sec:lookup}
+The checkpoint contains, for each active leaf, an opaque lookup id
+\[
+  \mathrm{lookupId}(npub)=\mathrm{SHA256}(\text{"nostr-pub/gov/lookup-id/v1"}\|npub)
+\]
+and a lookup box encrypted with a key derived from the npub (ChaCha20-Poly1305) containing
+the activation binding and commitment. The public state never contains npubs. A current
+moderator who already knows a target npub (for example from a report or a trusted moderator
+relationship) can decrypt that single lookup entry and propose removal by npub, while a new
+moderator who does not know npubs sees only opaque boxes/hashes and cannot enumerate the
+roster. This is deliberately not a public directory. It does mean a current member holding
+the checkpoint can test a \emph{guessed} npub against the lookup table; this membership-test
+limitation is documented in \S\ref{sec:limitations} and is mitigated by keeping checkpoints
+member-only, not exposing lookup queries through relays/APIs, and rotating keys on
+membership changes.
+
+\section{Nostr communication architecture}
+
+\subsection{Event format and metadata minimisation}
+Governance events use \texttt{kind 1077} with only the deployment hashtag tag and the
+standard client tag; there are no \texttt{p}, \texttt{e}, \texttt{d}, target, action,
+candidate or moderator tags. Non-genesis envelopes are signed with a fresh random secp256k1
+key per event, so event authors are unlinkable to their persistent Nostr identity. The
+content JSON has a fixed public envelope shape:
+\begin{lstlisting}
+{
+  "v": 1, "type": "gov-envelope",
+  "epoch": 3,
+  "body": { "alg": "chacha20-poly1305", "nonce": "...", "ct": "..." },
+  "transition": {             // optional, only meaningful if this vote finalises
+    "decisionId": "...", "newEpoch": 4, "checkpointHash": "...",
+    "grants": [ { "tag": "...", "box": { "epk": "...", "nonce": "...", "ct": "..." } } ],
+    "checkpoint": { "alg": "chacha20-poly1305", "nonce": "...", "ct": "..." }
+  }
+}
+\end{lstlisting}
+Bodies are AEAD-encrypted with the epoch key using associated data
+\texttt{nostr-pub/gov/body/v1|epoch|envelopeType}; checkpoints use
+\texttt{nostr-pub/gov/checkpoint/v1|epoch}. Key grants use X25519 ECDH, HKDF/SHA-256 key
+derivation and ChaCha20-Poly1305 with per-grant nonces and AAD. Grant recipient tags are
+SHA-256 of the new epoch and the recipient's X25519 public key; no grant contains a recipient
+npub. Expected recipient tags are verified by members against the active set; tags for a
+removed target are forbidden; dummy grants pad the grant list into power-of-two buckets so
+the exact active count is not exposed directly in the envelope. (A relay can still observe
+bucket ranges, event timing, sizes and network metadata.)
+
+\subsection{Relay delivery, replay and consistency}
+All clients subscribe to kind 1077 with the hashtag filter and replay valid envelope events
+epoch by epoch in deterministic proof-bound payload timestamp order from the genesis (or
+from the earliest decryptable checkpoint for newly admitted members). Event signatures are verified
+with \texttt{verifySignedEvent}; envelopes from wrong roots/genesis or malformed content are
+ignored. A relay can suppress events (liveness failure) or reorder them (eventual replay
+converges because order is deterministic); it cannot forge a proof, alter ciphertext without
+failing AEAD, or make a replay count twice because event ids, epoch, roots and nullifiers
+are checked. A malicious relay observing traffic can see event timing, sizes, IP/connection
+metadata and kind; this is not claimed to be anonymous against a global network observer.
+Encrypted Nostr events alone are not an anonymity network; metadata limitations are
+documented and the app keeps relay lists user-controlled.
+
+\subsection{Encryption of historical state and new-member isolation}
+On every membership change a fresh epoch key is generated and wrapped only to the next active
+set. The checkpoint ciphertext under the new key contains only the current anonymous leaves,
+active descriptors, lookup boxes, token/round metadata and revocation hashes; pending
+decisions from the old epoch are cancelled and not included. Therefore a newly admitted
+moderator receives current membership state but cannot decrypt old epoch bodies/checkpoints
+and does not receive old proposals, votes, targets or outcomes. Existing moderators who
+were present keep old epoch keys locally if they retain their own storage; they can still
+decrypt old ciphertexts from relays, while a new member cannot. Removed members are omitted
+from new grants and cannot read future epochs.
+
+\section{Threat model}
+
+\paragraph{Assumptions.} Honest clients execute the published reducer and verify proofs and
+signatures. A majority of active credentials is honest for liveness and for the integrity of
+majority decisions. The local device/nsec is trusted while a moderator is active; a
+compromised device can act as that moderator until removed (no protocol can prevent an
+authorised key from voting). Relays are untrusted for privacy/liveness but cannot forge
+cryptographic proofs or signatures. The Semaphore/PSE circuit, noble libraries and WebCrypto/
+native browser primitives are not broken. Configured roots are trusted only for genesis
+bootstrap in root mode; after genesis the root cannot unilaterally change membership in the
+new layer.
+
+\paragraph{What is protected.}
+\begin{itemize}
+  \item Public observers and relays cannot see npubs of moderators, candidate/target of
+        admission/removal, individual votes, nullifiers, vote counts, pending decisions or
+        governance outcomes. They see opaque kind-1077 envelopes from ephemeral keys.
+  \item An active moderator sees only current-epoch proposals/decisions and anonymous
+        membership commitments; they cannot see voter identities, credential secrets, other
+        moderators' npubs in cleartext, or historical decisions they were not present for.
+  \item Nullifiers prevent one credential from voting twice and are unlinkable across
+        unrelated decisions; proofs prevent unauthorized users from manufacturing valid
+        votes.
+  \item Removal immediately eliminates the target's proof eligibility and epoch-key access;
+        old tree roots and old nullifiers are rejected.
+\end{itemize}
+
+\paragraph{Trusted setup note.} Semaphore uses Groth16 with the official PSE circuit-specific
+ceremony artifacts. The verifier trusts those published artifacts; no local custom trusted
+setup is performed. The depth-10 circuit supports up to 1024 cumulative admissions per
+governance lifetime; exceeding that requires a depth bump/new artifact version and is
+documented as a capacity limit.
+
+\section{Privacy analysis}
+
+\paragraph{Public view.} The only public fields are kind, relay hashtag, event time,
+ephemeral signer, ciphertext sizes, grant bucket count and opaque tags. Event content does not
+contain npubs, targets, actions, nullifiers, proofs, member counts or tallies. Genesis in root
+mode is signed by the deployment root (already public in configuration) and its contents are
+encrypted; open rootless genesis necessarily reveals the first claimant's npub in its
+verification record (trust-on-first-use limitation).
+
+\paragraph{Moderator view.} Current members can decrypt current epoch bodies and see
+proposals/targets that need a decision (the target npub exception is unavoidable for
+admission/removal). They see anonymous credential commitments, not the mapping to npubs; the
+lookup boxes are keyed by npub hashes and are opaque without knowing the npub. They cannot
+determine which nullifier belongs to which member without the credential secret. New
+members only decrypt from their admission epoch onward; the checkpoint has no historical
+decisions. Removed members lose future keys but retain any old ciphertext/keys they already
+possessed.
+
+\paragraph{User moderation privacy.} Governance authorization does not grant access to
+Dating private profiles, matches, match messages, private photos, private preferences or
+other users' encrypted data. Existing report sealing and ordinary moderation access controls
+remain unchanged; moderation scopes continue to restrict what a moderator may view. The new
+governance state contains no private user communications.
+
+\paragraph{Metadata and correlation.} Relays and network observers can still correlate
+timing, event sizes, IP addresses, grants bucket sizes and traffic patterns; a global passive
+observer or malicious relay colluding with timing can infer that some governance event
+occurred and approximate participant count. Ephemeral event signing prevents direct author
+linkage on-relay but cannot defeat network-level correlation; no Tor/mixnet transport is
+claimed. NIP-44/ChaCha20-Poly1305 content encryption alone is not claimed to provide
+anonymity; anonymity comes from membership proofs and ephemeral transport.
+
+\section{Attack scenarios and defences}
+
+\begin{enumerate}[leftmargin=*]
+  \item \textbf{Malicious user becomes a moderator.} Admission requires a valid activation
+        proof (npub control) plus strict majority of active anonymous credentials. Once
+        admitted, an infiltrator can read current proposals and vote; they cannot read old
+        epochs or identify voters. Rate limits/audit state and revocation handle abuse;
+        protection against an authorised malicious moderator misusing their legitimate
+        permissions is limited to revocation and permission separation (no proof can make a
+        validly issued credential honest).
+  \item \textbf{New moderator attempts to discover every other moderator.} Only anonymous
+        leaves/lookup hashes are provided; old epoch keys are not wrapped to them. They
+        cannot enumerate npubs from hashes/commitments; known-npub membership testing against
+        opaque lookup boxes is a documented residual limitation.
+  \item \textbf{Vote multiple times.} Semaphore nullifier is fixed per credential and
+        decision scope; duplicate nullifier rejected; event replay/duplicate ids ignored.
+  \item \textbf{Vote using multiple Nostr identities.} Each credential must be separately
+        admitted by majority and bound to a distinct activation/npub; an unadmitted key has
+        no valid membership proof. If a majority admits two credentials controlled by one
+        person, they legitimately hold two moderator seats; this is a Sybil-at-admission
+        governance assumption.
+  \item \textbf{Impersonate another moderator.} No public identity is used in the proof;
+        forging requires the victim's Semaphore secret/nsec or breaking Groth16. Stealing nsec
+        compromises the account until revocation.
+  \item \textbf{Removed moderator reuses old credential.} Leaf is zeroed, new root is used
+        for all current decisions, old-root proofs are rejected, old epoch key is not wrapped
+        to them, and revocation removes local service privileges. Re-admission needs a fresh
+        activation salt and a new majority vote.
+  \item \textbf{Malicious relay replays old governance events.} Reducer sorts/dedupes event
+        ids and rejects stale epochs, old snapshot roots, closed decisions and duplicate
+        nullifiers; signatures/AEAD prevent modification.
+  \item \textbf{Relay suppresses valid governance events.} No system can force a relay to
+        deliver; clients use multiple relays, publish to all, and retry/resubscribe. Liveness
+        fails closed (no threshold, no action) rather than unilaterally changing membership.
+  \item \textbf{Moderator manipulates majority threshold.} Threshold and $N$ are fixed at
+        the decision snapshot; concurrent proposals for the same target share one decision;
+        membership changes cancel old pending decisions and bump epoch; target/candidate
+        exclusion is enforced in the snapshot tree/count; duplicate vote/nullifier and
+        round/epoch checks prevent threshold inflation.
+  \item \textbf{Several membership changes concurrently.} Events are sorted
+        deterministically; only the earliest valid finalisation in an epoch applies, epoch
+        advances, and all other old-snapshot decisions are cancelled/rejected. A decision is
+        finalized at most once.
+  \item \textbf{Candidate approves own admission.} Candidate is not in the active snapshot
+        tree/root and cannot create a valid existing-moderator proof; target is also
+        explicitly rejected if already active. Activation only proves key control.
+  \item \textbf{Moderator influences own removal.} Eligibility snapshot zeroes the target
+        leaf and excludes target from $N$; target cannot build a valid proof for that root.
+  \item \textbf{Conflicting decisions for same target.} Same action/target/epoch/round maps
+        to one deterministic decision id; both approve and reject votes are counted against
+        the same threshold; once one side reaches strict majority the decision closes and
+        the other side is rejected. Approval changes epoch so old conflicting decisions expire.
+  \item \textbf{Discover who supported/opposed.} Votes contain only Semaphore proof and
+        nullifier inside epoch ciphertext; no moderator npub/commitment is attached. Nullifiers
+        are unlinkable across decisions and voter choice is only aggregated, not attributed.
+        Traitorous member could reveal their own choice; no mechanism can prevent self-
+        disclosure.
+  \item \textbf{Correlate encrypted messages to participants.} Ephemeral event signatures,
+        no recipient/target tags, padded grant buckets, and encrypted bodies reduce metadata.
+        Relay/network timing correlation and bucket sizes remain; not claiming anonymity
+        against a global adversary.
+  \item \textbf{Compromised moderator uses permissions after revocation.} Honest verifiers
+        reject proofs against the new root and deny old credential access; other local
+        services gate on canonical membership state. A compromised client could ignore its
+        own UI but cannot convince honest verifiers; old signed historical actions remain
+        auditable as past acts, and no new valid governance proof can be produced against the
+        new tree.
+\end{enumerate}
+
+\section{State consistency}
+
+The canonical governance state is a typed encrypted checkpoint:
+\begin{lstlisting}
+GovState {
+  v: 1, type: "gov-state", epoch: number,
+  leaves: string[],                 // LeanIMT leaves, "0" for removed slots
+  members: { leafIndex, commitment, encPubKey, lookupId, lookupBox,
+             scopes, addedEpoch }[],
+  pending: Record<decisionId, GovPendingDecision>,
+  targetRounds: Record<action|lookupId, number>,
+  closedDecisions: string[],
+  revokedLookupIds: string[],
+  revokedAt: Record<lookupHash, finalizedAt>,   // hashes only, never npubs
+  createdAt, updatedAt
+}
+\end{lstlisting}
+A decision stores only its action/target-inside-ciphertext metadata needed by current
+members, snapshot root/epoch/N/threshold, nullifier set, aggregate approve/reject counts,
+expiration and (when needed) activation/target-commitment reference. It never stores voter
+identities. Finalisation:
+\begin{enumerate}
+  \item Verify envelope signature, epoch, AEAD, canonical vote fields, Semaphore proof root/
+        scope/message, activation/removal binding at proposal, nullifier uniqueness and expiry.
+  \item Count approve/reject; at strict majority close decision. Rejection records a closed
+        decision id and advances the round for that target, no membership change. Approval
+        verifies the epoch-transition package against the deterministically computed new
+        state: epoch+1, updated leaves/members, cleared pending/target-round state,
+        revocation hash updates and expected recipient grant tags (including candidate for
+        admission; excluding and forbidding removed target for removal), checks the
+        checkpoint hash/ciphertext, then applies the new epoch key and checkpoint exactly
+        once.
+  \item Events are replayed in deterministic order from genesis (or earliest decryptable
+        checkpoint for new members), so out-of-order or duplicated relay delivery converges.
+\end{enumerate}
+Decision expiry uses a fixed 7-day signed timestamp window from the proposal; votes after
+expiry are rejected, and a new round may be opened after expiry. Local UI wall-clock is never
+used to grant privileges; state transitions use signed event timestamps and reducer state.
+
+\section{Testing strategy}
+
+\begin{itemize}
+  \item \textbf{Unit cryptography/protocol tests}: activation binding verification, key
+        grant wrapping/unwrapping and forbidden/expected recipient tags, checkpoint AEAD and
+        hash, decision ids/rounds, strict majority examples (3,5,7,9,11,15), canonical
+        message/scope binding and proof mutation rejection.
+  \item \textbf{Functional reducer/service tests} with real Semaphore proofs and
+        vendored artifacts (not mocked): admission approval (N=3 requires 2; N=5 requires 3),
+        rejection finalises without admission, removal approval, removal rejection, target
+        exclusion, candidate exclusion, automatic activation/revocation, no admin action,
+        epoch/key rotation.
+  \item \textbf{Security tests}: duplicate nullifier, proof replay across relays/events,
+        wrong/stale root, tampered message/choice/target, revoked credential after removal,
+        self-admission/self-removal vote failure, cross-decision nullifier isolation,
+        concurrent decisions/epoch serialization, membership snapshot consistency, forged
+        activation, timestamp/epoch mismatch.
+  \item \textbf{Privacy tests}: public envelope JSON contains no npub/target/action/nullifier/
+        proof/roster; relay events signed by ephemeral distinct keys; grant tags do not
+        contain npubs; new member checkpoint lacks historical pending decisions/targets;
+        non-moderator status returns no roster/pending decisions; lookup box cannot be
+        decrypted without npub; revoked member unable to decrypt next epoch or produce valid
+        proof; ordinary user data/report privacy functions remain separate.
+  \item \textbf{Integration}: tests exercise real Nostr event signing/verification
+        (\texttt{verifySignedEvent}), kind-1077 event format, subscription/filter ingest and
+        relay round trips where available; cryptographic validation is never mocked.
+\end{itemize}
+The verification commands are \texttt{npm run typecheck}, \texttt{npm test},
+\texttt{npm run build}, relevant Playwright e2e specs and \texttt{npm run android:apk} so web
+and Android bundle the same implementation.
+
+\section{Implementation phases}
+\begin{enumerate}
+  \item Add protocol constants/types, activation records, key derivation, X25519/ChaCha20
+        grant wrapping, AEAD checkpoint helpers and Semaphore credential helpers; vendor PSE
+        depth-10 artifacts.
+  \item Implement deterministic governance reducer: genesis, vote validation, majority
+        finalisation, encrypted checkpoints, epoch transitions, revocation and lookup
+        entries.
+  \item Implement \texttt{AnonymousGovernanceService}: local activation token storage,
+        round-trip encrypted replay from kind-1077 Nostr envelopes, ephemeral signing,
+        propose/approve/reject APIs, immediate local revocation checks and key rotation.
+  \item Expose discreet moderator-only UI/API for admission/removal by npub and
+        approve/reject without roster/vote identity display; integrate permission gate with
+        existing moderation service where safe.
+  \item Add comprehensive unit/integration tests and run typecheck, tests, build, Playwright
+        and Android APK build; update docs under \texttt{docs/} only.
+\end{enumerate}
+
+\section{Cryptographic limitations and trade-offs}\label{sec:limitations}
+\begin{itemize}
+  \item \textbf{Anonymity set size.} Semaphore docs correctly note groups of 1--2 members are
+        not meaningfully anonymous. A bootstrap with one moderator gives no anonymity until
+        more moderators are admitted; the threshold rule still works.
+  \item \textbf{Metadata leakage.} Relays/network observers see kind-1077 timing, sizes,
+        grant bucket counts/opaque tags and connection metadata. Ephemeral keys prevent
+        on-relay author linkage but not traffic correlation. Padding grants hides exact
+        member count only within a bucket.
+  \item \textbf{Residual membership test.} A current member can test a \emph{guessed} npub
+        against the encrypted lookup table to check whether that npub is a member (needed to
+        support removal by npub without revealing the full roster). Brute-forcing npubs is
+        infeasible, but a known-target infiltrator can probe known npubs. No relay query or
+        public endpoint exposes this table; it exists only in member-only checkpoints.
+  \item \textbf{Retroactive access.} Removing a moderator cannot erase ciphertext/keys they
+        already downloaded; forward secrecy applies only to future epochs. Similarly new
+        members cannot decrypt old epochs, but old members can retain historical access.
+        Compromise of an active nsec allows its credential to vote until revoked.
+  \item \textbf{Key-grant liveness/DoS.} A malicious threshold-reaching voter could publish
+        malformed key grants for other members (or withhold events); honest members fail
+        closed and require resync/another publication. The threshold proof remains valid,
+        but liveness for legitimate members can be disrupted until honest relay delivery or
+        retry. Recipients verify their own grant tags/boxes and can reject malformed
+        transitions locally.
+  \item \textbf{New-member checkpoint trust.} A newly admitted member cannot verify the old
+        epoch vote history because it lacks old keys; it trusts the encrypted transition
+        checkpoint matched to its activation commitment, and honest members verify the
+        canonical transition. A malicious member can grief a candidate with decoy transition
+        events; it cannot make honest members accept invalid membership state because
+        existing members recompute/verify the checkpoint hash against the deterministic
+        transition.
+  \item \textbf{Genesis trust.} Root-mode genesis trusts configured deployment roots (same
+        trust anchor as before); open rootless genesis is TOFU/first-claimant and reveals the
+        first claimant's npub in its activation record. Production deployments should use
+        root-mediated bootstrap.
+  \item \textbf{Capacity.} Depth-10 Semaphore artifacts support up to 1024 cumulative
+        admitted leaves per epoch lifetime; a deployment needing more members needs a larger
+        depth artifact and versioned protocol. Semaphore proof generation costs roughly
+        O(1) seconds in a browser and requires ~4 MB vendored artifacts; Android bundles them.
+  \item \textbf{No independent audit.} Semaphore/PSE and noble libraries are established and
+        audited as libraries, but this application's composition, Nostr transport,
+        encrypted-state replay and UI have not had an independent third-party security audit.
+        This report does not claim absolute anonymity or encryption-only anonymity.
+  \item \textbf{Ordinary moderation compatibility.} The new governance layer protects
+        moderator admission/removal and governance votes and never emits a public roster.
+        The pre-existing ordinary 1-of-N content moderation/report workflow (kind 1076/30094
+        and its legacy compatibility API) remains separate for backward compatibility and
+        retains its documented public-audit/privacy trade-offs; it is not used by the
+        anonymous governance flow. Revocation hashes and timestamps are propagated through
+        the local permission gate so honest moderation reducers reject actions signed at or
+        after revocation. Existing user communications remain encrypted and inaccessible to
+        moderators.
+\end{itemize}
+
+\section{Conclusion}
+The design replaces public moderator elections/roster changes with continuous private
+consensus: Semaphore anonymous membership proofs give one-unlinkable-vote-per-credential,
+nullifiers prevent duplication, strict-majority thresholding over a deterministic snapshot
+automatically admits/revokes, encrypted epoch checkpoints rotate access to exclude removed
+moderators and historical data from new ones, and ephemeral kind-1077 Nostr envelopes avoid
+publishing governance decisions or a roster. The implementation and tests follow this
+protocol; the residual limitations above are explicit and are not hidden behind stronger
+privacy claims than the construction provides.
+\end{document}

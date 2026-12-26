@@ -29,6 +29,7 @@ import type {
   DatingModerationActionType,
 } from './datingProtocol'
 import { ALL_MODERATOR_SCOPES } from './datingProtocol'
+import { isGovernanceRevokedAt } from './governanceGate'
 
 export interface DatingGovernanceEventRecord {
   eventId: string
@@ -685,6 +686,9 @@ export function applyModerationAction(
   const p = record.payload
   const actor = record.signerPubkey.toLowerCase()
   if (p.actorPubkey !== actor) return { applied: false, error: 'Action actor does not match signer' }
+  if (isGovernanceRevokedAt(actor, p.createdAt)) {
+    return { applied: false, error: 'Moderator credential has been revoked' }
+  }
   if (
     !Number.isFinite(record.eventCreatedAtSec) ||
     Math.abs(record.eventCreatedAtSec * 1000 - p.createdAt) > 5 * 60_000

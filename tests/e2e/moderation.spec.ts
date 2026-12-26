@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test'
-import { FAST, newClient, relayEvents, resetRelay, type Client } from './helpers'
+import { FAST, newClient, relayEvents, resetRelay, showGlobalFeed, type Client } from './helpers'
 
 const MOD_QUERY = `${FAST}&datingReportCooldownMs=0`
 const PNG_DATA_URL =
@@ -486,6 +486,7 @@ test.describe('Unified moderation report modal UI', () => {
     const post = await mod.page.evaluate(async () =>
       await window.NostrPub.social.publish({ title: 'Reportable post', body: 'Posted by the governance root for report UI testing' }),
     )
+    await showGlobalFeed(member.page)
     const article = member.page.locator(`article[data-event-id="${post.eventId}"]`)
     await expect(article).toBeVisible({ timeout: 25_000 })
     await article.locator('[data-testid="social-report-post-btn"]').click()
