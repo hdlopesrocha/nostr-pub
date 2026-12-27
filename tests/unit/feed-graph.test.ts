@@ -53,6 +53,17 @@ describe('Global and Following feeds without application hashtags', () => {
     const bob = createFakeNostrClient(hub)
     const { lists, graph, feed } = setupFeed(bob)
     try {
+      // Global is opt-in: no global subscription or notes on startup.
+      await flush(30)
+      expect(feed.activeFeed.value).toBe('following')
+      expect(feed.globalPosts.value).toEqual([])
+      expect(
+        [...hub.subscribers].some((sub) => sub.filters.some((f) => f.kinds?.includes(1) && !('authors' in f))),
+      ).toBe(false)
+      feed.setActiveFeed('global')
+      await flush(20)
+      expect(JSON.parse(localStorage.getItem('nw.v1.social.feed.active.v2') || '"following"')).toBe('global')
+
       const note = makeNote(alice, 'Hello from another Nostr client', { tags: [['t', 'nostr']] })
       hub.publish(note)
       await flush(40)
@@ -116,11 +127,16 @@ describe('Global and Following feeds without application hashtags', () => {
     for (let i = 0; i < 9; i++) {
       hub.publish(makeNote(alice, `Note ${i}`, { createdAt: base + i * 10 }))
     }
+    // Legacy v1 preference pointing at Global must be ignored on upgrade.
+    localStorage.setItem('nw.v1.social.feed.active.v1', JSON.stringify('global'))
     const { lists, graph, feed } = setupFeed(bob, { pageLimit: 4 })
     try {
       // Default feed is Subscriptions (following), not Global.
       expect(feed.activeFeed.value).toBe('following')
       await flush(40)
+      expect(feed.globalPosts.value).toEqual([])
+      feed.setActiveFeed('global')
+      await flush(50)
       expect(feed.globalPosts.value).toHaveLength(4)
       expect(feed.globalPosts.value[0].payload.body).toBe('Note 8')
       expect(feed.hasMoreGlobal.value).toBe(true)
@@ -134,9 +150,13 @@ describe('Global and Following feeds without application hashtags', () => {
       expect(feed.globalPosts.value[0].payload.body).toBe('Note 8')
       feed.setActiveFeed('following')
       expect(feed.activeFeed.value).toBe('following')
-      expect(JSON.parse(localStorage.getItem('nw.v1.social.feed.active.v1') || '"global"')).toBe('following')
+      expect(JSON.parse(localStorage.getItem('nw.v1.social.feed.active.v2') || '"global"')).toBe('following')
       expect(feed.globalPosts.value.length).toBeGreaterThanOrEqual(4)
+      expect(
+        [...hub.subscribers].some((sub) => sub.filters.some((f) => f.kinds?.includes(1) && !('authors' in f))),
+      ).toBe(false)
       feed.setActiveFeed('global')
+      await flush(50)
       expect(feed.globalPosts.value.some((p) => p.payload.body === 'Note 8')).toBe(true)
     } finally {
       feed.stop()
@@ -183,7 +203,14 @@ describe('Global and Following feeds without application hashtags', () => {
       await flush(60)
       expect(feed.followingPosts.value.some((p) => p.eventId === aliceNote.id)).toBe(true)
       expect(feed.followingPosts.value.some((p) => p.eventId === daveNote.id)).toBe(false)
+      // The un-followed author's note was never fetched into the default feed.
+      expect(feed.globalPosts.value.some((p) => p.eventId === daveNote.id)).toBe(false)
+      // Global remains available only as an explicit opt-in.
+      feed.setActiveFeed('global')
+      await flush(50)
       expect(feed.globalPosts.value.some((p) => p.eventId === daveNote.id)).toBe(true)
+      feed.setActiveFeed('following')
+      await flush(20)
 
       // Live new post from followed author arrives in Following feed.
       const live = makeNote(alice, 'Live followed post')

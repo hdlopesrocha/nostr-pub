@@ -1219,7 +1219,7 @@ export const api = {
     }),
     loadOlder: async (feed?: 'global' | 'following') => await socialService.feed.loadOlder(feed),
     refreshGlobal: async () => await socialService.feed.refreshGlobal(),
-    refreshFollowing: () => socialService.feed.refresh(),
+    refreshFollowing: () => socialService.feed.refreshFollowing(),
     thread: async (eventId: string) => {
       await socialService.feed.loadThread(eventId)
       return socialService.repliesFor(eventId).map(summarizeSocialPost)

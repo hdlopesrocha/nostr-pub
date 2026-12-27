@@ -72,13 +72,22 @@ const myNpub = computed(() => nostr.npub.value)
 const feed = socialService.feed
 const activeFeed = computed(() => feed.activeFeed.value)
 const activeFeedLabel = computed(() => (activeFeed.value === 'following' ? 'subscriptions' : 'global'))
-const posts = computed(() => {
-  void feed.revision.value
-  return feed.globalPosts.value
-})
+// A profile/notification/thread deep-link can show one focused conversation
+// inside Subscriptions without switching to Global or fetching the global feed.
+const focusedPostId = ref('')
 const feedPosts = computed(() => {
   void feed.revision.value
-  return activeFeed.value === 'following' ? feed.followingPosts.value : feed.globalPosts.value
+  if (activeFeed.value === 'global') return feed.globalPosts.value
+  const base = feed.followingPosts.value
+  const focusId = focusedPostId.value
+  if (!focusId) return base
+  const focused = feed.getPost(focusId)
+  if (!focused) return base
+  const baseIds = new Set(base.map((post) => post.eventId))
+  const focusedThread = [focused, ...feed.directRepliesFor(focusId)].filter(
+    (post, index, list) => !baseIds.has(post.eventId) && list.findIndex((p) => p.eventId === post.eventId) === index,
+  )
+  return focusedThread.length ? [...focusedThread, ...base] : base
 })
 const feedLoading = computed(() => {
   void feed.revision.value
@@ -103,6 +112,7 @@ const pullRefreshing = ref(false)
 
 function switchFeed(next: 'global' | 'following'): void {
   if (activeFeed.value === next) return
+  focusedPostId.value = ''
   if (feedEl.value) feedScrollByFeed[activeFeed.value] = feedEl.value.scrollTop
   feed.setActiveFeed(next)
   void nextTick(() => {
@@ -198,7 +208,7 @@ async function openPost(eventId: string): Promise<void> {
     if (!socialService.getPost(id)) await feed.loadEvent(id)
     openedThreads.value = { ...openedThreads.value, [id]: true }
     await feed.loadThread(id)
-    feed.setActiveFeed('global')
+    focusedPostId.value = id
     await nextTick()
     const el = document.querySelector(`[data-event-id="${id}"]`)
     el?.scrollIntoView({ behavior: 'smooth', block: 'center' })
@@ -366,7 +376,7 @@ const copiedValue = ref('')
 const donationOnlyFilter = reactive<Record<string, boolean>>({})
 const replyCounts = computed(() => {
   const counts = new Map<string, number>()
-  for (const post of socialService.posts.value) {
+  for (const post of feedPosts.value) {
     if (post.payload.replyTo) {
       const rootId = socialService.rootIdFor(post)
       counts.set(rootId, (counts.get(rootId) ?? 0) + 1)
@@ -1066,7 +1076,7 @@ onBeforeUnmount(() => {
             <div v-else-if="!feedPosts.length && activeFeed === 'following'" class="panel feed-empty" data-testid="social-following-empty">
               <Users :size="28" />
               <h3>Your Subscriptions feed is quiet</h3>
-              <p class="muted">Subscribe (follow) accounts using NIP-02 kind-3 contact lists to see their posts here. Open a profile or search for an npub, or switch to Global to discover public notes.</p>
+              <p class="muted">Subscribe (follow) accounts using NIP-02 kind-3 contact lists to see their posts here. Open a profile or search for an npub to get started.</p>
             </div>
             <div v-else-if="!feedPosts.length" class="panel feed-empty" data-testid="social-global-empty">
               <MessageSquare :size="28" />

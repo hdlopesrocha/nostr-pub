@@ -1,10 +1,12 @@
 /**
  * Interoperable social feed service.
  *
+ * - Subscriptions (following) is the default and also powers the Home preview;
+ *   it uses the canonical NIP-02 kind-3 contact list, batches author filters,
+ *   merges/deduplicates events and paginates independently.
  * - Global feed subscribes to public kind-1 notes without any application
- *   hashtag requirement, using bounded relay queries and pagination.
- * - Following feed uses the canonical NIP-02 kind-3 contact list, batches
- *   author filters, merges/deduplicates events and paginates independently.
+ *   hashtag requirement only when explicitly selected, using bounded relay
+ *   queries and pagination. No Global subscription/fetch runs in the background.
  * - Both feeds share a bounded local event cache, persistent seen/cursor state,
  *   live updates, NIP-09 deletion handling, NIP-51 mutes/words/hashtags and
  *   existing Nostr Pub platform moderation filters.
@@ -27,7 +29,9 @@ import { relayListService } from './relayListService'
 export type FeedName = 'global' | 'following'
 
 const CACHE_STORAGE = 'nw.v1.social.feed.cache.v1'
-const ACTIVE_FEED_STORAGE = 'nw.v1.social.feed.active.v1'
+// v2 intentionally ignores legacy persisted `global` selections from v1.2 so
+// upgraded clients always start on Subscriptions. Global remains explicit opt-in.
+const ACTIVE_FEED_STORAGE = 'nw.v1.social.feed.active.v2'
 const MAX_CACHE_EVENTS = 1200
 const MAX_SEEN_EVENTS = 5000
 const AUTHOR_BATCH_SIZE = 80
@@ -199,14 +203,18 @@ export class FeedService {
   }
 
   refresh(): void {
-    void this.refreshGlobal()
+    if (this.activeFeed.value === 'global') void this.refreshGlobal()
+    else this.refreshFollowing()
+  }
+
+  refreshFollowing(): void {
     this.setupFollowingSubscription()
   }
 
   async refreshGlobal(): Promise<void> {
     this.feedError.value = ''
+    if (this.activeFeed.value === 'global') this.setupGlobalSubscription()
     this.loadingGlobal.value = true
-    this.setupGlobalSubscription()
     try {
       const events = await this.nostr.fetchEvents(
         { kinds: [KINDS.NOTE], limit: this.pageSize },
@@ -221,8 +229,22 @@ export class FeedService {
   }
 
   setActiveFeed(feed: FeedName): void {
-    this.activeFeed.value = feed === 'following' ? 'following' : 'global'
-    store(ACTIVE_FEED_STORAGE, this.activeFeed.value)
+    const next = feed === 'following' ? 'following' : 'global'
+    const changed = this.activeFeed.value !== next
+    this.activeFeed.value = next
+    store(ACTIVE_FEED_STORAGE, next)
+    if (!this.started) return
+    if (next === 'global') {
+      if (changed || !this.globalUnsub) void this.refreshGlobal()
+      return
+    }
+    this.clearGlobalSubscription()
+    this.setupFollowingSubscription()
+  }
+
+  private clearGlobalSubscription(): void {
+    this.globalUnsub?.()
+    this.globalUnsub = null
   }
 
   private loadCache(): void {
@@ -279,14 +301,17 @@ export class FeedService {
   }
 
   private setupSubscriptions(): void {
-    this.setupGlobalSubscription()
+    // Home and Social Subscriptions both stay live from the following graph.
+    // Global relays are queried only when the user explicitly opens Global.
     this.setupFollowingSubscription()
+    if (this.activeFeed.value === 'global') this.setupGlobalSubscription()
+    else this.clearGlobalSubscription()
   }
 
   private setupGlobalSubscription(): void {
     this.globalUnsub?.()
     this.globalUnsub = null
-    if (!this.started) return
+    if (!this.started || this.activeFeed.value !== 'global') return
     this.loadingGlobal.value = this.postMap.size === 0
     const filter: Filter = { kinds: [KINDS.NOTE], limit: this.pageSize }
     const deletionFilter: Filter = { kinds: [5], limit: 100 }

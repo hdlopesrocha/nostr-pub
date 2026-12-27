@@ -70,7 +70,11 @@ const locatedStores = computed(
   () => visibleStores.value.filter((store) => !!storeService.payloadFor(store)?.location).length,
 )
 
-const rootPosts = computed(() => socialService.rootPosts())
+// Home only previews the people you follow (Subscriptions). Global public
+// notes stay out of the landing page and are never fetched until explicitly opened.
+const rootPosts = computed(() =>
+  socialService.followingPosts.value.filter((post) => !post.payload.replyTo),
+)
 const recentPosts = computed(() => rootPosts.value.slice(0, 4))
 const liveAudioRooms = computed(() => audioService.rooms.value.filter((room) => room.live))
 const activeGames = computed(() => {
@@ -255,7 +259,7 @@ function postDonationTotal(postEventId: string): number {
           <div class="preview-head">
             <div>
               <h2><Newspaper :size="17" /> Around the Pub</h2>
-              <p>Fresh conversations and ideas from the community.</p>
+              <p>Fresh conversations from people you follow.</p>
             </div>
             <a class="btn btn-ghost btn-sm" href="#/social">Open Social <ArrowRight :size="14" /></a>
           </div>
@@ -280,10 +284,10 @@ function postDonationTotal(postEventId: string): number {
               </div>
             </article>
           </div>
-          <div v-else class="preview-empty">
+          <div v-else class="preview-empty" data-testid="home-following-empty">
             <MessageSquare :size="20" />
-            <span>No conversations yet. Be the first to pull up a chair and say hello.</span>
-            <a class="btn btn-soft btn-sm" href="#/social">Start a Conversation</a>
+            <span>Your Subscriptions feed is quiet. Follow people on Nostr to see their conversations here.</span>
+            <a class="btn btn-soft btn-sm" href="#/social">Open Social</a>
           </div>
           <div v-if="popularPosts.length" class="popular-strip">
             <span class="field-label">Popular corners</span>
@@ -376,7 +380,7 @@ function postDonationTotal(postEventId: string): number {
             <div class="preview-head">
               <div>
                 <h2><Users :size="17" /> People in the Pub</h2>
-                <p>Regulars active around recent posts and audio tables.</p>
+                <p>Regulars active around your Subscriptions and audio tables.</p>
               </div>
             </div>
             <div class="people-row">
