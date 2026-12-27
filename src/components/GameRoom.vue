@@ -185,7 +185,9 @@ function formatTime(ts: number): string {
 
 function formatSync(): string {
   if (syncing.value) return 'Syncing from Nostr relays…'
-  if (gamesService.syncError.value) return `Relay issue: ${gamesService.syncError.value}`
+  if (gamesService.syncError.value) {
+    return `Relay issue: ${gamesService.syncError.value}${gamesService.syncRetrying.value ? ' (retrying automatically)' : ''}`
+  }
   if (!gamesService.lastSyncAt.value) return 'Waiting for relays'
   const sec = Math.round((Date.now() - gamesService.lastSyncAt.value) / 1000)
   return sec < 5 ? 'Synced just now' : `Synced ${sec}s ago`

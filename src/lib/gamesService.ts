@@ -93,6 +93,7 @@ const MAX_CACHED_LOBBIES = 300
 const MAX_CACHED_ACTIONS = 2500
 const ACTION_RETRY_ATTEMPTS = 4
 const ACTION_CONFLICT_WAIT_MS = 45
+const DEFAULT_SYNC_RETRY_DELAYS_MS = [2500, 5000, 10000, 20000, 30000]
 
 export interface GameInvitationRecord {
   inviteId: string
@@ -287,6 +288,8 @@ export interface GamesServiceOptions {
   relayLists?: RelayListService
   socialGraph?: SocialGraphService
   actionsWaitMs?: number
+  /** Backoff schedule for automatic relay resubscription after all relays fail. */
+  syncRetryDelaysMs?: number[]
 }
 
 export interface CreateGameInput {
@@ -309,6 +312,7 @@ export class GamesService {
   readonly syncing = ref(false)
   readonly lastSyncAt = ref(0)
   readonly syncError = ref('')
+  readonly syncRetrying = ref(false)
   readonly loadingGame = reactive<Record<string, boolean>>({})
   readonly gameErrors = reactive<Record<string, string>>({})
 
@@ -317,6 +321,7 @@ export class GamesService {
   private readonly socialGraph: SocialGraphService
   private readonly push = pushNotification
   private readonly actionsWaitMs: number
+  private readonly syncRetryDelaysMs: number[]
 
   private started = false
   private unsub: (() => void) | null = null
@@ -327,6 +332,9 @@ export class GamesService {
   private suppressNotifications = true
   private cacheLoaded = false
   private cachePersistTimer: ReturnType<typeof setTimeout> | null = null
+  private syncRetryTimer: ReturnType<typeof setTimeout> | null = null
+  private syncRetryAttempt = 0
+  private subscriptionClosed = false
 
   private lobbies = new Map<string, GameLobbyRecord>()
   private lobbyEvents = new Map<string, Event>()
@@ -351,7 +359,43 @@ export class GamesService {
     this.relayLists = opts.relayLists ?? relayListService
     this.socialGraph = opts.socialGraph ?? socialGraphService
     this.actionsWaitMs = Math.max(5, opts.actionsWaitMs ?? ACTION_CONFLICT_WAIT_MS)
+    this.syncRetryDelaysMs = (opts.syncRetryDelaysMs?.length ? opts.syncRetryDelaysMs : DEFAULT_SYNC_RETRY_DELAYS_MS)
+      .map((delay) => Math.max(10, Math.floor(delay)))
     this.push = (input) => pushNotification(input)
+  }
+
+  private clearSyncRetryTimer(): void {
+    if (this.syncRetryTimer) clearTimeout(this.syncRetryTimer)
+    this.syncRetryTimer = null
+  }
+
+  private markSyncHealthy(): void {
+    this.syncError.value = ''
+    this.syncRetrying.value = false
+    this.syncRetryAttempt = 0
+  }
+
+  private scheduleSyncRetry(): void {
+    if (!this.started || this.syncRetryTimer) return
+    const index = Math.min(this.syncRetryAttempt, this.syncRetryDelaysMs.length - 1)
+    const delay = this.syncRetryDelaysMs[index] ?? DEFAULT_SYNC_RETRY_DELAYS_MS[DEFAULT_SYNC_RETRY_DELAYS_MS.length - 1]
+    this.syncRetryAttempt++
+    this.syncRetrying.value = true
+    this.syncRetryTimer = setTimeout(() => {
+      this.syncRetryTimer = null
+      if (!this.started) return
+      this.resubscribe(true)
+    }, delay)
+  }
+
+  private describeSyncError(reason: unknown): string {
+    const raw = typeof reason === 'string'
+      ? reason.trim()
+      : ((reason as { message?: string } | null)?.message ?? '').trim()
+    const lower = raw.toLowerCase()
+    if (lower.includes('timed out')) return 'Relay connection timed out'
+    if (lower.includes('connection') || lower.includes('websocket')) return 'Relay connection failed'
+    return raw.slice(0, 200) || 'Relay subscription closed'
   }
 
   start(): void {
@@ -393,6 +437,8 @@ export class GamesService {
     if (typeof window !== 'undefined') {
       this.onlineHandler = () => {
         if (!this.started) return
+        this.syncRetryAttempt = 0
+        this.resubscribe()
         void this.refreshAll()
       }
       window.addEventListener('online', this.onlineHandler)
@@ -404,6 +450,10 @@ export class GamesService {
     this.started = false
     this.unsub?.()
     this.unsub = null
+    this.clearSyncRetryTimer()
+    this.syncRetryAttempt = 0
+    this.syncRetrying.value = false
+    this.subscriptionClosed = false
     this.stopIdentityWatch?.()
     this.stopRelayWatch?.()
     this.stopIdentityWatch = null
@@ -440,10 +490,16 @@ export class GamesService {
   // Subscriptions, fetching and cache
   // -------------------------------------------------------------------------
 
-  private resubscribe(): void {
+  private resubscribe(keepRetryBackoff = false): void {
     this.unsub?.()
     this.unsub = null
+    this.clearSyncRetryTimer()
+    if (!keepRetryBackoff) {
+      this.syncRetryAttempt = 0
+      this.syncRetrying.value = false
+    }
     if (!this.started) return
+    this.subscriptionClosed = false
     const me = this.me()
     const filters: Filter[] = [
       { kinds: [KINDS.GAME_LOBBY], '#t': [GAME_MARKER], limit: 500 },
@@ -453,6 +509,7 @@ export class GamesService {
     this.loading.value = true
     this.unsub = this.nostr.subscribe(filters, {
       onevent: (event) => {
+        this.markSyncHealthy()
         if (event.kind === KINDS.GAME_LOBBY) this.ingestLobbyEvent(event, !this.suppressNotifications)
         else if (event.kind === KINDS.GAME_ACTION) this.ingestActionEvent(event, !this.suppressNotifications)
         else if (event.kind === KINDS.GIFT_WRAP) this.handleGiftWrap(event)
@@ -461,18 +518,26 @@ export class GamesService {
         this.loading.value = false
         this.syncing.value = false
         this.lastSyncAt.value = Date.now()
+        this.markSyncHealthy()
         this.suppressNotifications = false
         this.baselineDone = true
+        this.revision.value++
       },
       onclose: (reasons) => {
         this.loading.value = false
-        if (reasons.length) this.syncError.value = reasons[0]?.reason || 'Relay subscription closed'
+        if (!this.started) return
+        this.subscriptionClosed = true
+        const reason = reasons.find((r) => r?.reason && r.reason !== 'closed by caller')?.reason ?? reasons[0]?.reason
+        this.syncError.value = this.describeSyncError(reason || 'Relay subscription closed')
+        this.scheduleSyncRetry()
+        this.revision.value++
       },
     })
   }
 
   async refreshAll(): Promise<void> {
     if (this.syncing.value) return
+    if (this.subscriptionClosed) this.resubscribe()
     this.syncing.value = true
     this.syncError.value = ''
     const prevSuppress = this.suppressNotifications
@@ -484,26 +549,26 @@ export class GamesService {
         { kinds: [KINDS.GAME_ACTION], '#t': [GAME_MARKER], limit: 1500 },
       ]
       if (me) filters.push({ kinds: [KINDS.GIFT_WRAP], '#p': [me], limit: 300 })
-      for (const filter of filters) {
-        const events = await this.nostr.fetchEvents(filter, { timeoutMs: 5500 })
+      // Run the three bounded queries concurrently; worst-case sync latency is one
+      // relay timeout instead of three sequential ones.
+      const resultSets = await Promise.all(
+        filters.map((filter) => this.nostr.fetchEvents(filter, { timeoutMs: 5500 })),
+      )
+      for (const events of resultSets) {
         for (const event of events) {
           if (event.kind === KINDS.GAME_LOBBY) this.ingestLobbyEvent(event, false)
           else if (event.kind === KINDS.GAME_ACTION) this.ingestActionEvent(event, false)
           else if (event.kind === KINDS.GIFT_WRAP) this.handleGiftWrap(event)
         }
       }
-      this.lastSyncAt.value = Date.now()
+      if (!this.syncError.value) this.lastSyncAt.value = Date.now()
     } catch (err) {
-      this.syncError.value = (err as Error)?.message ?? 'Could not sync games from relays'
+      this.syncError.value = this.describeSyncError(err)
     } finally {
       this.syncing.value = false
-      this.loading.value = false
       this.revision.value++
       // Once the initial subscription baseline is done (or this is a refresh), allow live notifications again.
       this.suppressNotifications = prevSuppress && !this.baselineDone
-      if (!this.baselineDone) {
-        // If no subscription EOSE arrived (e.g. test/fake relay), keep baseline pending until subscription does.
-      }
     }
   }
 
@@ -1930,7 +1995,8 @@ export class GamesService {
         try {
           await this.invitePlayer(payload.gameId, invitee, { message: input.inviteMessage })
         } catch (err) {
-          this.syncError.value = (err as Error)?.message ?? 'Invitation failed'
+          const message = (err as Error)?.message ?? 'Invitation failed'
+          this.nostr.log('warn', 'games', message)
         }
       }
     }

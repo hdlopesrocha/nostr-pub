@@ -404,9 +404,13 @@ const STATUS_OPTIONS = [
         </header>
 
         <div class="games-sync panel" :class="{ warn: !!gamesService.syncError.value }">
-          <component :is="gamesService.syncError.value ? WifiOff : Wifi" :size="14" />
-          <span v-if="gamesService.loading.value">Loading games from configured relays…</span>
-          <span v-else-if="gamesService.syncError.value">{{ gamesService.syncError.value }} — showing cached signed events; local cache never overrides relay history.</span>
+          <component :is="gamesService.syncError.value && !gamesService.loading.value && !gamesService.syncing.value ? WifiOff : Wifi" :size="14" />
+          <span v-if="gamesService.loading.value || gamesService.syncing.value">
+            {{ gamesService.syncing.value && !gamesService.loading.value ? 'Syncing games from configured relays…' : 'Loading games from configured relays…' }}
+          </span>
+          <span v-else-if="gamesService.syncError.value">
+            {{ gamesService.syncError.value }} — showing cached signed events<span v-if="gamesService.syncRetrying.value">; retrying automatically</span>; local cache never overrides relay history.
+          </span>
           <span v-else>
             Synced from Nostr relays{{ gamesService.lastSyncAt.value ? ` at ${new Date(gamesService.lastSyncAt.value).toLocaleTimeString()}` : '' }} ·
             {{ globalGames.length }} public lobby{{ globalGames.length === 1 ? '' : 's' }} · {{ activeCount }} active · {{ pendingCount }} invitation{{ pendingCount === 1 ? '' : 's' }}

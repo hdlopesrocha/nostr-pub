@@ -6,7 +6,11 @@ import { SocialGraphService } from '../../src/lib/socialGraphService'
 import { FakeRelayHub, createFakeNostrClient, flush, makeMemoryStorage, type FakeNostrClient } from './socialTestUtils'
 import { KINDS } from '../../src/lib/protocol'
 import { resetNotificationsForTests, notifications } from '../../src/lib/notifications'
-import { unwrapGamePrivateRumor } from '../../src/lib/gamesProtocol'
+import {
+  buildGameLobbyTemplate,
+  makeGameLobbyPayload,
+  unwrapGamePrivateRumor,
+} from '../../src/lib/gamesProtocol'
 
 let prevStorage: unknown
 beforeEach(() => {
@@ -100,6 +104,76 @@ function reloadHarness(harness: Harness): Harness {
 }
 
 describe('GamesService multi-client Nostr protocol', () => {
+  it('shows cached signed events during an all-relay timeout and auto-retries until the subscription recovers', async () => {
+    const hub = new FakeRelayHub()
+    const client = createFakeNostrClient(hub)
+    const relays = new RelayListService(client.nostr)
+    const graph = new SocialGraphService(client.nostr)
+    graph.start()
+    const cachedPayload = makeGameLobbyPayload({
+      gameType: 'chess',
+      title: 'Cached Chess Lobby',
+      creator: client.pk,
+      visibility: 'public',
+      minPlayers: 2,
+      maxPlayers: 2,
+      spectatorPolicy: 'allowed',
+      timeControl: null,
+      rematchOf: null,
+      swapSides: false,
+      createdAt: Date.now(),
+    })
+    const cachedLobby = client.signTemplate(buildGameLobbyTemplate(cachedPayload))
+    localStorage.setItem(
+      'nw.v1.games.cache.v1',
+      JSON.stringify({ v: 1, savedAt: Date.now(), lobbies: [cachedLobby], actions: [] }),
+    )
+
+    let handlers: any = null
+    let subscribeCount = 0
+    ;(client.nostr as any).subscribe = (_filters: unknown, nextHandlers: any) => {
+      subscribeCount++
+      handlers = nextHandlers
+      return () => {}
+    }
+    ;(client.nostr as any).fetchEvents = async () => []
+    const service = new GamesService(client.nostr, {
+      relayLists: relays,
+      socialGraph: graph,
+      actionsWaitMs: 5,
+      syncRetryDelaysMs: [20],
+    })
+    service.start()
+    try {
+      await flush(15)
+      expect(service.getGameSummary(cachedPayload.gameId)?.title).toBe('Cached Chess Lobby')
+      const firstSubscribeCount = subscribeCount
+
+      // All configured relays fail to connect: cached signed events stay visible,
+      // the raw nostr-tools timeout becomes a clear status, and retry is scheduled.
+      handlers?.onclose?.([{ url: 'wss://mock-relay', reason: 'connection timed out' }])
+      expect(service.syncError.value).toBe('Relay connection timed out')
+      expect(service.syncRetrying.value).toBe(true)
+      expect(service.loading.value).toBe(false)
+      expect(service.getGameSummary(cachedPayload.gameId)?.title).toBe('Cached Chess Lobby')
+
+      // Automatic backoff resubscribes without user action.
+      await flush(40)
+      expect(subscribeCount).toBeGreaterThan(firstSubscribeCount)
+      expect(service.syncRetrying.value).toBe(true)
+
+      // A successful EOSE clears the timeout status and stops retries.
+      handlers?.oneose?.()
+      expect(service.syncError.value).toBe('')
+      expect(service.syncRetrying.value).toBe(false)
+      expect(service.loading.value).toBe(false)
+      expect(service.lastSyncAt.value).toBeGreaterThan(0)
+    } finally {
+      service.stop()
+      graph.stop()
+    }
+  })
+
   it('runs a complete chess game between independent identities with convergence, rejection and reload recovery', async () => {
     const { clients } = await setupClients(3)
     const [alice, bob, carol] = clients
