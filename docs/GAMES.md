@@ -342,8 +342,14 @@ Android WebView:
   hands or unrevealed coin choices. Tests inspect relay payloads and wraps for absence of private cards/coins/guesses/nonces.
 - **Recovery/reconnect:** clients subscribe to kind 30100 and kind 1080 (`#g`/`#t`), plus their gift wraps; on reconnect,
   reload, identity/relay change, `online` or manual refresh they refetch from relays, merge deduplicated events and
-  replay deterministically. Local cache never overrides signed relay history. Out-of-order/missing predecessor events
-  are kept pending until the chain fills; conflicting valid actions converge to the same winner by event-ID tie-break.
+  replay deterministically. Local cache never overrides signed relay history. The three bounded refresh queries run
+  concurrently (one worst-case relay timeout instead of three sequential waits). If **all** relays fail/close, cached
+  signed events stay visible with a friendly status (`Relay connection timed out` / `Relay connection failed`),
+  the UI shows that it is retrying automatically, and the client resubscribes with bounded backoff (2.5s, 5s, 10s,
+  20s, 30s); any received event or EOSE clears the warning immediately, and manual refresh/`online` reconnects and
+  resets backoff.
+  Out-of-order/missing predecessor events are kept pending until the chain fills; conflicting valid actions converge
+  to the same winner by event-ID tie-break.
 - **Spectator updates:** action events are public and live subscriptions push new events to players and spectators;
   watchers joined via `spectator-join` (or local watch list) get the same reconstructed public state and history.
 
@@ -366,7 +372,7 @@ Android WebView:
 | `resign(gameId)` / `drawOffer(gameId)` / `drawAccept(gameId)` / `drawDecline(gameId)` | Resign or Chess/Damas draw actions. |
 | `requestRematch(gameId)` | Create a new rematch lobby with fresh ID/history, reversed Chess/Damas sides and invitations to previous players. |
 | `getAvailableGameTypes()` / `getRules(gameType)` / `types()` | Static game metadata/rulesets. |
-| `refresh()` / `refreshGame(gameId)` | Resync all games or one game from relays. |
+| `refresh()` / `refreshGame(gameId)` | Resync all games or one game from relays (also re-subscribes if the live relay subscription had closed; automatic backoff retry runs otherwise). |
 | `shareReference(gameId)` / `shareToSocial(gameId)` / `shareResult(gameId)` | Copyable `nostr:nevent` reference / publish public kind-1 share note / publish completed game result (for Moedinha includes complete first-to-last standings, final-duel score and game reference). |
 | `submitChessMove(gameId, { from, to, promotion? })` / `chessLegalMoves(gameId, from?)` | Submit/query Chess moves. |
 | `submitDamasMove(gameId, move)` / `damasLegalMoves(gameId)` | Submit/query Damas legal moves (max capture + quality rules). |

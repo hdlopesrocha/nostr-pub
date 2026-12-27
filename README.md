@@ -149,6 +149,9 @@ responsive/mobile layout.
   first-to-three-wins final duel whose winner finishes penultimate and loser last; complete final ranking/history is
   shareable through Nostr. Areas: Discover, Global Games, Following Games (NIP-02 follow graph), My Games, Invitations,
   Active Games, Spectating, Game History; actions: create/join/watch/share/invite/accept/decline/revoke/rematch/resign.
+  All state is signed kind-30100/1080 events plus NIP-59 kind-1059 private wraps; when every relay is unreachable cached
+  signed events stay usable with a clear timeout status and bounded automatic resubscription/backoff (manual refresh or
+  reconnect clears it on the first EOSE/event).
   GameRoom shows live signed action history, conflict/rejection counts, players/teams/spectators, sync/reconnect state
   and rules with honest trust limitations (Chess clocks display-only/no trustless timeout; Sueca dealer shuffle trust +
   honest-client follow-suit; Moedinha pauses without server timeout; no betting). API: `window.NostrPub.games`; full
