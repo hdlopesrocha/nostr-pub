@@ -72,15 +72,38 @@ const route = ref<Route>(routeFromHash())
 function onHashChange(): void {
   route.value = routeFromHash()
 }
+function navigateHash(href: string): void {
+  if (location.hash !== href) location.hash = href
+  // Update immediately as well: some embedded WebViews delay or drop
+  // hashchange, which previously left every topbar link looking dead.
+  route.value = routeFromHash()
+}
+function onDocumentClick(ev: MouseEvent): void {
+  if (ev.defaultPrevented || ev.button !== 0 || ev.metaKey || ev.ctrlKey || ev.shiftKey || ev.altKey) return
+  const target = ev.target as Element | null
+  const anchor = target?.closest?.('a[href]') as HTMLAnchorElement | null
+  if (!anchor) return
+  if (anchor.hasAttribute('download')) return
+  const linkTarget = anchor.getAttribute('target')
+  if (linkTarget && linkTarget !== '_self') return
+  const href = anchor.getAttribute('href') || ''
+  if (!href.startsWith('#/') && href !== '#donate-options') return
+  ev.preventDefault()
+  navigateHash(href)
+}
 function onOpenSettingsEvent(): void {
   showSettings.value = true
 }
 onMounted(() => {
   window.addEventListener('hashchange', onHashChange)
+  window.addEventListener('popstate', onHashChange)
+  document.addEventListener('click', onDocumentClick)
   window.addEventListener('nw:open-settings', onOpenSettingsEvent)
 })
 onBeforeUnmount(() => {
   window.removeEventListener('hashchange', onHashChange)
+  window.removeEventListener('popstate', onHashChange)
+  document.removeEventListener('click', onDocumentClick)
   window.removeEventListener('nw:open-settings', onOpenSettingsEvent)
 })
 
