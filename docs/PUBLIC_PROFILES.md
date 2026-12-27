@@ -37,7 +37,7 @@ shell, and the privacy-first Dating OPRF Love/PSI matching integrated into it.
   - Global and Subscriptions/Following feeds, posts, comments/replies and media post
     headers (`SocialView.vue`);
   - search results (post authors and user rows);
-  - Home recent posts, donations and active people;
+  - Home recent posts from followed accounts (Subscriptions only), donations and active people;
   - profile posts, replies, mentions, follower/following rows and reposted posts;
   - Messenger contact/thread headers and message avatars;
   - social notifications (Profile action from the bell modal) and Nostr mentions;

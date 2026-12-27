@@ -223,7 +223,7 @@ assumptions. Key points:
 ## Interoperable Nostr client (follow-up 4)
 
 - **Social feed & graph:** `socialService` owns `feedService`, which implements Global/Following
-  kind-1 feeds — defaulting to the Subscriptions (NIP-02 follow) feed, with Global public notes behind an explicit opt-in tab — without any application hashtag requirement (bounded queries, local cache,
+  kind-1 feeds — defaulting to the Subscriptions (NIP-02 follow) feed, with Global public notes behind an explicit opt-in tab, never loaded in the background or on Home, and legacy `global` storage preferences ignored — without any application hashtag requirement (bounded queries, local cache,
   dedupe, live updates, independent `until` pagination, NIP-09/NIP-51/moderation filtering).
   `socialGraphService` is the canonical NIP-02 kind-3 follow graph shared by Social Following
   and Messenger contacts (local contact migration, petnames, followers index, unknown tag and

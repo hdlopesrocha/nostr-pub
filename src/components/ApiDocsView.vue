@@ -1767,9 +1767,9 @@ function onDocsClick(ev: MouseEvent): void {
                 <tr><th>Member</th><th>Description</th></tr>
               </thead>
               <tbody>
-                <tr><td><code>social.activeFeed()</code> / <code>setActiveFeed(feed)</code></td><td>Active Social feed: <code>'following'</code> (Subscriptions, the default) or <code>'global'</code> (explicit opt-in). Persists <code>nw.v1.social.feed.active.v1</code>.</td></tr>
+                <tr><td><code>social.activeFeed()</code> / <code>setActiveFeed(feed)</code></td><td>Active Social feed: <code>'following'</code> (Subscriptions, the default, also used by Home) or <code>'global'</code> (explicit opt-in; no Global subscription/fetch until selected). Persists <code>nw.v1.social.feed.active.v2</code>; legacy v1 <code>global</code> preferences are ignored on upgrade.</td></tr>
                 <tr><td><code>social.globalFeed()</code> / <code>followingFeed()</code> / <code>feedState()</code></td><td>Post summaries for Global and Subscriptions (following) feeds plus loading/cursor/error/count state.</td></tr>
-                <tr><td><code>social.loadOlder(feed?)</code> / <code>refreshGlobal()</code> / <code>refreshFollowing()</code></td><td>Independent bounded pagination and refresh for either feed.</td></tr>
+                <tr><td><code>social.loadOlder(feed?)</code> / <code>refreshGlobal()</code> / <code>refreshFollowing()</code></td><td>Independent bounded pagination and refresh for either feed; <code>refreshGlobal()</code> is only needed when explicitly loading Global.</td></tr>
                 <tr><td><code>social.thread(eventId)</code> / <code>loadEvent(eventId)</code></td><td>Fetches NIP-10 replies for an event or loads a specific event (including by id from search/entity resolution).</td></tr>
                 <tr><td><code>social.react(eventId, content, opts?)</code> / <code>removeReaction(eventId)</code> / <code>reactionSummary(eventId)</code> / <code>reactions(eventId)</code></td><td>NIP-25 kind-7 reactions (<code>+</code>/<code>-</code>/emoji) with optional <code>{ targetAuthor?, targetKind? }</code>; latest per author replaces earlier, removal publishes NIP-09; per-user summaries.</td></tr>
                 <tr><td><code>social.repost(eventId, opts?)</code> / <code>unrepost(eventId)</code> / <code>repostSummary(eventId)</code> / <code>reportsBy(pubkey)</code></td><td>NIP-18 kind-6 (kind-1) / kind-16 generic reposts with <code>e</code>/<code>p</code>/<code>k</code> tags; duplicate prevention; unrepost publishes NIP-09.</td></tr>
@@ -2298,6 +2298,12 @@ function onDocsClick(ev: MouseEvent): void {
           <CodeBlock :code="filterSamples" language="js" title="Filters used by the app (proprietary vs standard NIP reads)" />
           <ul class="doc-list">
             <li>
+              <strong>Navigation resilience:</strong> the topbar/footer/brand hash links use a document-level click delegate that
+              updates the route immediately (<code class="inline-code">location.hash</code> + reactive route) and also
+              listens to <code class="inline-code">hashchange</code>/<code class="inline-code">popstate</code>, so embedded
+              WebViews or delayed hash events no longer leave all navigation tabs unresponsive.
+            </li>
+            <li>
               <strong>Why separate answer and signal subscriptions?</strong> The host subscribes to answers and signals
               both <code class="inline-code">#p</code>-tagged to its own pubkey, so one relay-side filter index serves
               every routing decision. Guests hold one ephemeral signal subscription on their own pubkey.
@@ -2315,8 +2321,10 @@ function onDocsClick(ev: MouseEvent): void {
             </li>
             <li>
               <strong>Feeds default to Subscriptions.</strong> On load the active feed is
-              <code class="inline-code">'following'</code> (NIP-02 kind-3 authors); global public kind-1 notes are fetched
-              only for the explicit Global tab / refresh and are never shown in the default Subscriptions view.
+              <code class="inline-code">'following'</code> (NIP-02 kind-3 authors); Home and default Social never show or
+              fetch Global notes. Global public kind-1 notes are subscribed/fetched only when the explicit Global tab is
+              selected (or <code class="inline-code">refreshGlobal()</code> is called); legacy v1 <code class="inline-code">global</code>
+              preference storage is ignored on upgrade.
             </li>
             <li>
               <strong>Bounded queries.</strong> Global uses <code class="inline-code">{ kinds: [1], limit: 40 }</code>
@@ -3009,11 +3017,12 @@ function onDocsClick(ev: MouseEvent): void {
             <strong>Subscriptions</strong> is the default feed: kind-1 notes from the canonical NIP-02 kind-3 follow
             list (also the Messenger contact list), batched into author filters of 80 (at most 24 filters), with
             NIP-65-discovered read relays merged for a bounded prefix when available. <strong>Global</strong> public
-            kind-1 notes are <strong>not shown by default</strong>; the Global tab is an explicit opt-in that reads
-            public notes with no hashtag required. Both feeds use bounded queries, signature verification, dedupe,
-            local cache (<code class="inline-code">nw.v1.social.feed.cache.v1</code>), live updates, independent
-            <code class="inline-code">until</code>/<code class="inline-code">limit</code> pagination and NIP-09/NIP-51/
-            platform-moderation filtering.
+            kind-1 notes are <strong>not shown or fetched by default</strong> (including on Home); the Global tab is an explicit
+            opt-in that reads public notes with no hashtag required. Both feeds use bounded queries, signature verification,
+            dedupe, local cache (<code class="inline-code">nw.v1.social.feed.cache.v1</code>), live updates while active,
+            independent <code class="inline-code">until</code>/<code class="inline-code">limit</code> pagination and
+            NIP-09/NIP-51/platform-moderation filtering. Deep-linked profile/notification posts open as a focused
+            conversation inside Subscriptions without switching to Global.
           </p>
           <CodeBlock :code="quickSocial" language="js" title="Social client — feeds, search, follows, lists, articles, zaps, relays &amp; signer" />
           <h3>Implemented NIP matrix and honest limits</h3>
@@ -4350,7 +4359,7 @@ function onDocsClick(ev: MouseEvent): void {
             <li>The host file system lives unencrypted (files base64-encoded) in <code class="inline-code">localStorage</code> under <code class="inline-code">nw.v1.fs.tree</code> / <code class="inline-code">nw.v1.fs.blob.&lt;id&gt;</code>. Base64 is an encoding, not encryption: any script running on the same origin can read it. Only effectively shared files can be requested, and deleted files have their blob keys removed. Guests cannot upload files into the host's system in v1.</li>
             <li>Guests cannot tamper with the shared tree: the host only ever sends metadata to guests and validates every download request against its own file system and effective sharing rules.</li>
             <li>The UI supports one hosted room or one guest session per tab; the API enforces the same and throws a descriptive error otherwise.</li>
-            <li>Store, social and Messenger caches live in <code class="inline-code">localStorage</code>: <code class="inline-code">nw.v1.store.draft.&lt;pubkey&gt;</code> (payload, images, password for own private auto-unlock), <code class="inline-code">nw.v1.cart.meta.&lt;pubkey&gt;</code> (product snapshot fallback), <code class="inline-code">nw.v1.contacts.&lt;pubkey&gt;</code>, <code class="inline-code">nw.v1.messenger.read.&lt;pubkey&gt;</code>, <code class="inline-code">nw.v1.social.feed.cache.v1</code>, <code class="inline-code">nw.v1.social.feed.active.v1</code>, NIP-05 cache, NIP-51/relay list caches and <code class="inline-code">nw.v1.geo.user</code> (the reader's chosen reference location for distance sorting; never published). Treat the browser profile as the trust boundary. Orders and public stores (including categories, product timestamps and GPS location) are visible on relays; private store content and NIP-17/legacy DM content are not readable without the password or the private keys. Escrow Bitcoin keys and the default self-custodial wallet are deterministically derived from the Nostr secret key and order id — anyone who obtains the nsec can also derive those Bitcoin keys, so protect the nsec accordingly. Escrow contract/action events (kinds 30073/1074) are public plaintext JSON.</li>
+            <li>Store, social and Messenger caches live in <code class="inline-code">localStorage</code>: <code class="inline-code">nw.v1.store.draft.&lt;pubkey&gt;</code> (payload, images, password for own private auto-unlock), <code class="inline-code">nw.v1.cart.meta.&lt;pubkey&gt;</code> (product snapshot fallback), <code class="inline-code">nw.v1.contacts.&lt;pubkey&gt;</code>, <code class="inline-code">nw.v1.messenger.read.&lt;pubkey&gt;</code>, <code class="inline-code">nw.v1.social.feed.cache.v1</code>, <code class="inline-code">nw.v1.social.feed.active.v2</code>, NIP-05 cache, NIP-51/relay list caches and <code class="inline-code">nw.v1.geo.user</code> (the reader's chosen reference location for distance sorting; never published). Treat the browser profile as the trust boundary. Orders and public stores (including categories, product timestamps and GPS location) are visible on relays; private store content and NIP-17/legacy DM content are not readable without the password or the private keys. Escrow Bitcoin keys and the default self-custodial wallet are deterministically derived from the Nostr secret key and order id — anyone who obtains the nsec can also derive those Bitcoin keys, so protect the nsec accordingly. Escrow contract/action events (kinds 30073/1074) are public plaintext JSON.</li>
             <li>Store GPS coordinates and live location are sensitive: a public store's <code class="inline-code">location</code> is plaintext on relays (use a private encrypted store if the location should not be public), while live-location updates are encrypted NIP-04 DMs whose timing/metadata stays visible to relays and are retained as encrypted DMs. Geolocation requires browser permission; OpenStreetMap tiles and Nominatim place search contact third-party servers with your IP and viewed/search area. Never enter a home/work location you do not want exposed; use a coarse label or a nearby public point for stores that need distance sorting.</li>
             <li>Self escrow (2-of-2 P2WSH multisig) has <strong>no third-party custodian or arbitrator, no timeout/CSV refund path, and no platform recovery</strong>. Release/refund require both buyer and seller signatures via PSBT exchange; an unresponsive party or lost key can leave funds locked indefinitely. Fixed fee is 1,000 sats by default and outputs must exceed dust; the chain API (Esplora) sees addresses, UTXO queries and broadcasts; broadcasting raw transactions is irreversible. Verify contract terms, escrow address, network, amount, fee and payout/refund addresses before sending BTC; use testnet for experiments.</li>
             <li>Community reports (NIP-56 kind 1984) are public, immutable plaintext events. Nostr Pub hides reported stores/products by deterministic client rules (self-report immediate, <code class="inline-code">reportThreshold</code> unique reporters default 2, or stale store + <code class="inline-code">seller_inactive</code> after <code class="inline-code">staleDays</code> default 30). Hiding is client-side: relays still hold the reported store/product events and only their authors can publish accepted kind-5 deletions. Permissionless identities allow Sybil reports in theory; use trusted relays or local moderation for stronger guarantees, and avoid putting private information in report notes.</li>

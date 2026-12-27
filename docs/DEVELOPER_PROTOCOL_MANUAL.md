@@ -76,7 +76,7 @@ discovery metadata only**; live audio never travels through Nostr.
 | `src/components/DonationView.vue` | Buy me a beer page (`#/donate`) with Lightning LNURL-pay invoice/QR + Bitcoin Silent Payments QR |
 | `src/components/DevelopersView.vue` | Website Developer Documentation page (`#/developers`) |
 | `src/lib/datingProtocol.ts`, `datingCrypto.ts`, `datingZk.ts`, `datingMedia.ts`, `datingGovernance.ts`, `datingService.ts` | Decentralized Dating protocol, encrypted profiles/photos, ZK 18+ proof + issuer credentials, sealed reports/evidence, governance/moderation reducer |
-| `src/lib/feedService.ts` | Subscriptions (default following feed) and opt-in Global feeds without app-hashtag requirement: bounded relay queries, local cache, dedupe, author batching, NIP-65 discovery, independent pagination, deletion/mute/moderation filtering |
+| `src/lib/feedService.ts` | Subscriptions (default following feed, also used by Home) and lazy opt-in Global feed without app-hashtag requirement: bounded relay queries, local cache, dedupe, author batching, NIP-65 discovery, independent pagination, deletion/mute/moderation filtering |
 | `src/lib/socialGraphService.ts` | **Single source of truth for social Following:** canonical NIP-02 kind-3 contact/follow graph shared by profiles, Social Following, search status, Messenger and Games; NIP-01 replaceable resolution, latest-fetch serialized follow/unfollow/petname publishing with metadata/content preservation + rollback, profile graph loading/error/live watch state, followers index, legacy contact migration |
 | `src/lib/listService.ts` | NIP-51 mutes/pins/bookmarks/custom lists, public + NIP-44 private entries, legacy private forms, NIP-09 deletion ownership |
 | `src/lib/socialInteractionService.ts` | NIP-25 reactions, NIP-18 reposts, NIP-56 reports, NIP-10 thread queries |
@@ -1595,9 +1595,14 @@ listed in §1.
 
 `SocialService` owns a `FeedService`. The default active feed is **Subscriptions** (internal
 `FeedName = 'following'`): notes authored by the canonical NIP-02 kind-3 follow list
-(`SocialGraphService`). Public **Global** notes from configured read relays are read with **no
-application hashtag filter** only when the user explicitly opens the Global tab; Global posts
-are not shown in the default Social view. Implementation details:
+(`SocialGraphService`). The Home "Around the Pub" preview also uses Subscriptions only. Public
+**Global** notes from configured read relays are read with **no application hashtag filter**
+only when the user explicitly opens the Global tab (or calls `refreshGlobal()`); while
+Subscriptions is active there is no Global relay subscription or background fetch, and Global
+posts are not shown on Home or in the default Social view. The legacy persisted
+`nw.v1.social.feed.active.v1` value is ignored on upgrade so an old `global` preference cannot
+leak spam into the default view; the current preference is stored in
+`nw.v1.social.feed.active.v2`. Implementation details:
 
 - Initial subscriptions/one-shot queries are bounded (`limit = pageSize`, default 40, override
   `?feedLimit=5..200`); Following batches authors into filters of 80 with at most 24 author
@@ -1605,10 +1610,12 @@ are not shown in the default Social view. Implementation details:
   Nostr service. Failures fall back to configured read relays.
 - Events are verified, parsed (standard kind-1 notes without Nostr Pub tags are accepted),
   deduplicated by id, cached locally (`nw.v1.social.feed.cache.v1`, bounded 1200 events) and
-  sorted newest-first. Live subscriptions continue updating both feeds; each feed keeps its own
+  sorted newest-first. The Subscriptions live subscription stays active for Home/Social; the
+  Global subscription exists only while Global is the active tab. Each feed keeps its own
   `until` pagination cursor (`loadOlder`), active tab persists in
-  `nw.v1.social.feed.active.v1`, and existing platform moderation plus NIP-51 mutes/words and
-  NIP-09 deletions filter presentation.
+  `nw.v1.social.feed.active.v2`, and existing platform moderation plus NIP-51 mutes/words and
+  NIP-09 deletions filter presentation. Deep-linked posts from profiles/notifications open as a
+  focused conversation inside Subscriptions instead of switching to Global.
 - Posts from followed authors do not require any hashtag. Published Nostr Pub notes still add
   the legacy `t nostr-pub`/marker tags for older Nostr Pub clients, which standard parsers
   ignore.

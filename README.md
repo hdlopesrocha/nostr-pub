@@ -78,8 +78,10 @@ responsive/mobile layout.
   decorative textures/gradients), icon-only top navigation with tooltips and screen-reader labels that keeps every
   section visible on desktop and mobile (wrapping to a compact 7-column icon grid on phones), touch-friendly controls
   and accessible focus/reduced-motion rules.
-- **Social-first home & notifications** — the homepage surfaces recent posts, active discussions, live audio tables,
-  people in the Pub, confirmed community Bitcoin support and shop previews without overloading technical stats. A
+- **Social-first home & notifications** — the homepage surfaces recent posts from the people you follow (Subscriptions),
+  active discussions, live audio tables, people in the Pub, confirmed community Bitcoin support and shop previews
+  without overloading technical stats. Global public notes never appear on Home and are not fetched until you
+  explicitly open the Global tab. A
   unified bell notification center merges social notifications (replies, mentions, reactions, reposts, new followers,
   NIP-17/legacy DMs and validated zap receipts) with speaking requests/approvals/revocations, confirmed donations and
   shop order updates locally and unobtrusively; social notifications respect mute words/pubkeys and deletion state.
@@ -87,9 +89,11 @@ responsive/mobile layout.
   feed, internal `'following'`): kind-1 notes from the canonical NIP-02 kind-3 follow list, batched into author
   filters (80 authors/filter, bounded filters), with NIP-65-discovered read relays merged when available, live updates
   on follow/unfollow, local cache, `until`/`limit` pagination, deduplication, signature verification and NIP-09/NIP-51/
-  moderation filtering. Global public notes are **not shown by default**; the **Global** tab is an explicit opt-in
-  that reads public kind-1 notes from the configured read relays with no application hashtag required (also merged/
-  deduplicated, cached, live-updated and paginated). Neither feed requires the app hashtag. Standard interactions publish NIP-25 kind-7 reactions
+  moderation filtering. Global public notes are **not shown by default**, are not subscribed or fetched in the background,
+  and never appear on Home; the **Global** tab is an explicit opt-in that reads public kind-1 notes from the configured
+  read relays with no application hashtag required (also merged/deduplicated, cached, live-updated and paginated only
+  while selected). Upgrading ignores the legacy persisted `global` preference so Subscriptions is always the initial feed.
+  Neither feed requires the app hashtag. Standard interactions publish NIP-25 kind-7 reactions
   (changing a reaction replaces the prior one; removing publishes NIP-09), NIP-18 kind-6/16 reposts, NIP-10 kind-1
   replies with marked root/reply `e` tags and `p` tags, NIP-51 bookmarks (kind 10003), pinned own notes (kind 10001),
   mutes (kind 10000, public or NIP-44-encrypted private entries), custom lists (kind 30000) and NIP-09 deletions.
