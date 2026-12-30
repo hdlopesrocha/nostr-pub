@@ -360,7 +360,7 @@ Coordination overlays are rejected before the deposit is confirmed, so shipping/
 ### 8.2 Robustness
 
 - **Provider failover + cross-check**: queries multiple independent Esplora providers when no custom endpoint is configured; compares txid, confirmation state, block hash/height and output fingerprint. Disagreement sets `consistent=false` (surfaced to the user and blocks funding confirmation).
-- **Response validation**: txid must match request, satoshi values must be safe integers, scripts hex-valid; API address labels are not trusted for payment verification.
+- **Response validation**: txid must match request, satoshi values must be safe integers, scripts hex-valid; API address labels are not trusted for payment verification. Esplora transaction outputs omit an explicit `vout` index in real mempool.space/Blockstream responses, so the parser falls back to the output array position (and still accepts an explicit index when present).
 - **Outages/stale data**: transient network/provider errors preserve the last verified state, set `lastError` and `stale=true`, and back off exponentially. A confirmed state is not downgraded merely because a provider is unreachable.
 - **Reorgs**: if a known deposit tx disappears or confirmations drop, state reverts and history records the reorg; release/refund confirmation loss reverts final state.
 - **Retries/reconnection**: browser online and visibility events trigger immediate polling; `pollAll` retries failing records after backoff; polling is the fallback for providers without WebSocket support.
@@ -428,6 +428,7 @@ Config:
 
 - Network: `?btcNetwork=testnet` or `localStorage['nw.v1.escrow.network'] = 'testnet'` (default mainnet).
 - API base: `?btcApi=https://…/api` or `localStorage['nw.v1.escrow.api']`.
+- Bitcoin testnet4 is supported through a custom Esplora endpoint (for example `?btcNetwork=testnet&btcApi=https://mempool.space/testnet4/api`): testnet3/testnet4 share the same `tb` address encoding, while the custom endpoint selects the testnet4 chain.
 - No private keys in config/env; no developer-operated node or custodial service exists.
 
 ---

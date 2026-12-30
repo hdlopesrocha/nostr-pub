@@ -1148,6 +1148,51 @@ describe('modular Bitcoin providers and real-time payment tracker', () => {
     expect(isValidBitcoinAddress(address, 'mainnet')).toBe(true)
   })
 
+  it('parses real Esplora tx responses whose vout entries omit the output index', async () => {
+    const sk2 = generateSecretKey()
+    const address2 = addrFor(secp256k1.getPublicKey(sk2, true))
+    const txid = 'ab'.repeat(32)
+    const fetchImpl = (async (input: string | URL | Request) => {
+      const url = String(input)
+      if (url.endsWith('/blocks/tip/height')) {
+        return { ok: true, status: 200, text: async () => '105' } as unknown as Response
+      }
+      if (url.endsWith(`/tx/${txid}`)) {
+        // Real mempool.space / Blockstream Esplora JSON: no `vout` property on outputs.
+        return {
+          ok: true,
+          status: 200,
+          json: async () => ({
+            txid,
+            status: { confirmed: true, block_height: 100, block_hash: 'aa'.repeat(32), block_time: 1700000000 },
+            vin: [{ txid: 'ff'.repeat(32), vout: 0 }],
+            vout: [
+              { scriptpubkey: addressToScriptHex(address2, 'mainnet'), scriptpubkey_address: address2, value: 100_000 },
+              { scriptpubkey: addressToScriptHex(destination, 'mainnet'), scriptpubkey_address: destination, value: 500 },
+            ],
+          }),
+        } as unknown as Response
+      }
+      return { ok: false, status: 404, json: async () => ({}), text: async () => 'not found' } as unknown as Response
+    }) as typeof fetch
+    const provider = new EsploraProvider({
+      id: 'mempool',
+      name: 'mempool.space',
+      mainnetBase: 'https://mempool.example/api',
+      testnetBase: 'https://mempool.example/testnet/api',
+      explorerMainnet: 'https://mempool.example',
+      explorerTestnet: 'https://mempool.example/testnet',
+    })
+    const client = new BitcoinChainClient({ providers: [provider], fetchImpl, timeoutMs: 1000 })
+    const tx = await client.getTx(txid, 'mainnet')
+    expect(tx.outputs).toHaveLength(2)
+    expect(tx.outputs[0]).toMatchObject({ vout: 0, valueSats: 100_000, scriptHex: addressToScriptHex(address2, 'mainnet') })
+    expect(tx.outputs[1]).toMatchObject({ vout: 1, valueSats: 500 })
+    const verified = await client.verifyPayment({ txid, address: address2, network: 'mainnet', minAmountSats: 100_000, requiredConfirmations: 1 })
+    expect(verified.meetsAmount).toBe(true)
+    expect(verified.totalPaidSats).toBe(100_000)
+  })
+
   it('derives chain states, combines coordination safely, detects confirmations, handles reorg outage and persistence', async () => {
     expect(deriveChainState({ depositFound: false, confirmations: 0, confirmationTarget: 2, releaseConfirmed: false, refundConfirmed: false, expired: false, recoveryRequired: false })).toBe('AWAITING_PAYMENT')
     expect(deriveChainState({ depositFound: true, confirmations: 0, confirmationTarget: 2, releaseConfirmed: false, refundConfirmed: false, expired: false, recoveryRequired: false })).toBe('TRANSACTION_DETECTED')

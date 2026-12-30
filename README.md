@@ -32,7 +32,9 @@ privacy, age-verification trust model and moderation/governance design are docum
 1-of-N vs `ceil(N/2)` quorum rules are specified in
 [`docs/MODERATION_GOVERNANCE.md`](docs/MODERATION_GOVERNANCE.md). The relay-only **Nostr Pub Games** platform
 (Chess, Portuguese Damas, Sueca and the Coin Game / Moedinha, event kinds `30100`/`1080`/`1081`/`1082`, private
-NIP-59 invitations/hands, deterministic replay and API) is documented in [`docs/GAMES.md`](docs/GAMES.md).
+NIP-59 invitations/hands, deterministic replay and API) is documented in [`docs/GAMES.md`](docs/GAMES.md). A live
+Bitcoin testnet4 proof of buying/selling with and without conflict resolution (on-chain transactions, faucet return
+and raw evidence) is in [`docs/testnet-proof/report.md`](docs/testnet-proof/report.md).
 Nostr Pub was previously named Nostr WebRTC and Nostr Hall: the main page (`#/`) links every tab, the old Offers tab
 is now **P2P**, and `window.NostrPub` is the canonical API with `window.NostrHall` and `window.NostrWebRTC` kept as
 backwards-compatible aliases pointing to the exact same object.

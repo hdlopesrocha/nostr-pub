@@ -261,14 +261,18 @@ export class BitcoinChainClient {
     }
     if (!Array.isArray(rec.vout)) throw new Error('Bitcoin transaction has no outputs')
     const outputs: ChainTxOutput[] = []
-    for (const rawOut of rec.vout) {
+    for (let outIndex = 0; outIndex < rec.vout.length; outIndex++) {
+      const rawOut = rec.vout[outIndex]
       if (!rawOut || typeof rawOut !== 'object' || Array.isArray(rawOut)) continue
       const out = rawOut as Record<string, unknown>
-      if (typeof out.vout !== 'number' || !Number.isInteger(out.vout) || out.vout < 0) continue
+      // Esplora (/tx/:txid) returns vout entries without a numeric vout field:
+      // the output index is the array position. Keep accepting an explicit index.
+      const voutIndex =
+        typeof out.vout === 'number' && Number.isInteger(out.vout) && out.vout >= 0 ? out.vout : outIndex
       if (typeof out.value !== 'number' || !Number.isFinite(out.value) || !Number.isInteger(out.value) || out.value < 0) continue
       if (typeof out.scriptpubkey !== 'string' || !/^[0-9a-fA-F]+$/.test(out.scriptpubkey)) continue
       outputs.push({
-        vout: out.vout,
+        vout: voutIndex,
         valueSats: out.value,
         scriptHex: out.scriptpubkey.toLowerCase(),
         ...(typeof out.scriptpubkey_address === 'string' && out.scriptpubkey_address

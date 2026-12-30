@@ -1,0 +1,2641 @@
+{
+  "v": 1,
+  "title": "Bitcoin testnet marketplace proof — buy/sell with and without conflict resolution",
+  "startedAt": "2026-12-29T12:38:48.164Z",
+  "network": "Bitcoin testnet4 (used with the app configured via ?btcNetwork=testnet&btcApi=mempool.space/testnet4/api)",
+  "explorer": "https://mempool.space/testnet4",
+  "api": "https://mempool.space/testnet4/api",
+  "relay": {
+    "totalStoredEvents": 43,
+    "countsByKind": {
+      "4": 11,
+      "1074": 20,
+      "30070": 1,
+      "30073": 9,
+      "30075": 1,
+      "30078": 1
+    },
+    "storeEventId": "67d4fb468faa76613e70c80c141a9f775a82d8ba966591b65e8c1c8089914ebe",
+    "storeEvent": {
+      "id": "67d4fb468faa76613e70c80c141a9f775a82d8ba966591b65e8c1c8089914ebe",
+      "pubkey": "b0303c74f8f8e401a1b840d2394dbff9c2bd61bff99c2e6b601585dce82549ff",
+      "created_at": 1798547934
+    },
+    "contractEvents": [
+      {
+        "id": "06ee63f56894abd094fcabac466ce8d6849ac6edf5e1f2f5c983df0c0619219b",
+        "pubkey": "e57c17f938411fc7cebeadcb2b996d9a04a6ff511e2c70fb91686830d960584f",
+        "created_at": 1798547936,
+        "tags": [
+          [
+            "d",
+            "ord_my8p052r_a8e69d1640a8a469"
+          ],
+          [
+            "t",
+            "nostr-pub"
+          ],
+          [
+            "t",
+            "nostr-escrow"
+          ],
+          [
+            "t",
+            "nostr-escrow-contract"
+          ],
+          [
+            "p",
+            "e5aabc12638cdc1879082118ffa2866cf7f65104b2e616e2d0b0a60f5c24f4c6"
+          ],
+          [
+            "p",
+            "b0303c74f8f8e401a1b840d2394dbff9c2bd61bff99c2e6b601585dce82549ff"
+          ],
+          [
+            "p",
+            "e57c17f938411fc7cebeadcb2b996d9a04a6ff511e2c70fb91686830d960584f"
+          ],
+          [
+            "a",
+            "30072:e5aabc12638cdc1879082118ffa2866cf7f65104b2e616e2d0b0a60f5c24f4c6:ord_my8p052r_a8e69d1640a8a469"
+          ],
+          [
+            "store",
+            "store-b0303c74f8f8e401"
+          ],
+          [
+            "escrow",
+            "2-of-3"
+          ],
+          [
+            "client",
+            "nostr-webrtc-vue/1.0.0"
+          ]
+        ]
+      },
+      {
+        "id": "08189eabff680527906269a1a132656dd0f0772f9204fa137e1f7d61f93108a8",
+        "pubkey": "e57c17f938411fc7cebeadcb2b996d9a04a6ff511e2c70fb91686830d960584f",
+        "created_at": 1798547936,
+        "tags": [
+          [
+            "d",
+            "ord_my8p056f_ad20cc62571413f5"
+          ],
+          [
+            "t",
+            "nostr-pub"
+          ],
+          [
+            "t",
+            "nostr-escrow"
+          ],
+          [
+            "t",
+            "nostr-escrow-contract"
+          ],
+          [
+            "p",
+            "e5aabc12638cdc1879082118ffa2866cf7f65104b2e616e2d0b0a60f5c24f4c6"
+          ],
+          [
+            "p",
+            "b0303c74f8f8e401a1b840d2394dbff9c2bd61bff99c2e6b601585dce82549ff"
+          ],
+          [
+            "p",
+            "e57c17f938411fc7cebeadcb2b996d9a04a6ff511e2c70fb91686830d960584f"
+          ],
+          [
+            "a",
+            "30072:e5aabc12638cdc1879082118ffa2866cf7f65104b2e616e2d0b0a60f5c24f4c6:ord_my8p056f_ad20cc62571413f5"
+          ],
+          [
+            "store",
+            "store-b0303c74f8f8e401"
+          ],
+          [
+            "escrow",
+            "2-of-3"
+          ],
+          [
+            "client",
+            "nostr-webrtc-vue/1.0.0"
+          ]
+        ]
+      },
+      {
+        "id": "b75a09183c873daf1085b5cf4fead3c7079206c66be91b4d126c76219ec44d9c",
+        "pubkey": "e5aabc12638cdc1879082118ffa2866cf7f65104b2e616e2d0b0a60f5c24f4c6",
+        "created_at": 1798547936,
+        "tags": [
+          [
+            "d",
+            "ord_my8p056f_ad20cc62571413f5"
+          ],
+          [
+            "t",
+            "nostr-pub"
+          ],
+          [
+            "t",
+            "nostr-escrow"
+          ],
+          [
+            "t",
+            "nostr-escrow-contract"
+          ],
+          [
+            "p",
+            "e5aabc12638cdc1879082118ffa2866cf7f65104b2e616e2d0b0a60f5c24f4c6"
+          ],
+          [
+            "p",
+            "b0303c74f8f8e401a1b840d2394dbff9c2bd61bff99c2e6b601585dce82549ff"
+          ],
+          [
+            "p",
+            "e57c17f938411fc7cebeadcb2b996d9a04a6ff511e2c70fb91686830d960584f"
+          ],
+          [
+            "a",
+            "30072:e5aabc12638cdc1879082118ffa2866cf7f65104b2e616e2d0b0a60f5c24f4c6:ord_my8p056f_ad20cc62571413f5"
+          ],
+          [
+            "store",
+            "store-b0303c74f8f8e401"
+          ],
+          [
+            "escrow",
+            "2-of-3"
+          ],
+          [
+            "client",
+            "nostr-webrtc-vue/1.0.0"
+          ]
+        ]
+      },
+      {
+        "id": "d2a8a2ec46c68c4f341809dbd3929b66c6e687da4cf44c7adfd365fb6b104281",
+        "pubkey": "b0303c74f8f8e401a1b840d2394dbff9c2bd61bff99c2e6b601585dce82549ff",
+        "created_at": 1798547936,
+        "tags": [
+          [
+            "d",
+            "ord_my8p056f_ad20cc62571413f5"
+          ],
+          [
+            "t",
+            "nostr-pub"
+          ],
+          [
+            "t",
+            "nostr-escrow"
+          ],
+          [
+            "t",
+            "nostr-escrow-contract"
+          ],
+          [
+            "p",
+            "e5aabc12638cdc1879082118ffa2866cf7f65104b2e616e2d0b0a60f5c24f4c6"
+          ],
+          [
+            "p",
+            "b0303c74f8f8e401a1b840d2394dbff9c2bd61bff99c2e6b601585dce82549ff"
+          ],
+          [
+            "p",
+            "e57c17f938411fc7cebeadcb2b996d9a04a6ff511e2c70fb91686830d960584f"
+          ],
+          [
+            "a",
+            "30072:e5aabc12638cdc1879082118ffa2866cf7f65104b2e616e2d0b0a60f5c24f4c6:ord_my8p056f_ad20cc62571413f5"
+          ],
+          [
+            "store",
+            "store-b0303c74f8f8e401"
+          ],
+          [
+            "escrow",
+            "2-of-3"
+          ],
+          [
+            "client",
+            "nostr-webrtc-vue/1.0.0"
+          ]
+        ]
+      },
+      {
+        "id": "17c1b0f9ffd323c16441a9874e9e8ee70888d42528621283eee1a8670645e509",
+        "pubkey": "b0303c74f8f8e401a1b840d2394dbff9c2bd61bff99c2e6b601585dce82549ff",
+        "created_at": 1798547935,
+        "tags": [
+          [
+            "d",
+            "ord_my8p052r_a8e69d1640a8a469"
+          ],
+          [
+            "t",
+            "nostr-pub"
+          ],
+          [
+            "t",
+            "nostr-escrow"
+          ],
+          [
+            "t",
+            "nostr-escrow-contract"
+          ],
+          [
+            "p",
+            "e5aabc12638cdc1879082118ffa2866cf7f65104b2e616e2d0b0a60f5c24f4c6"
+          ],
+          [
+            "p",
+            "b0303c74f8f8e401a1b840d2394dbff9c2bd61bff99c2e6b601585dce82549ff"
+          ],
+          [
+            "p",
+            "e57c17f938411fc7cebeadcb2b996d9a04a6ff511e2c70fb91686830d960584f"
+          ],
+          [
+            "a",
+            "30072:e5aabc12638cdc1879082118ffa2866cf7f65104b2e616e2d0b0a60f5c24f4c6:ord_my8p052r_a8e69d1640a8a469"
+          ],
+          [
+            "store",
+            "store-b0303c74f8f8e401"
+          ],
+          [
+            "escrow",
+            "2-of-3"
+          ],
+          [
+            "client",
+            "nostr-webrtc-vue/1.0.0"
+          ]
+        ]
+      },
+      {
+        "id": "8e54bd1144a935eabe7a434dd2fdb85671cd581dd7758a08badc0b1b063f68ba",
+        "pubkey": "e5aabc12638cdc1879082118ffa2866cf7f65104b2e616e2d0b0a60f5c24f4c6",
+        "created_at": 1798547935,
+        "tags": [
+          [
+            "d",
+            "ord_my8p052r_a8e69d1640a8a469"
+          ],
+          [
+            "t",
+            "nostr-pub"
+          ],
+          [
+            "t",
+            "nostr-escrow"
+          ],
+          [
+            "t",
+            "nostr-escrow-contract"
+          ],
+          [
+            "p",
+            "e5aabc12638cdc1879082118ffa2866cf7f65104b2e616e2d0b0a60f5c24f4c6"
+          ],
+          [
+            "p",
+            "b0303c74f8f8e401a1b840d2394dbff9c2bd61bff99c2e6b601585dce82549ff"
+          ],
+          [
+            "p",
+            "e57c17f938411fc7cebeadcb2b996d9a04a6ff511e2c70fb91686830d960584f"
+          ],
+          [
+            "a",
+            "30072:e5aabc12638cdc1879082118ffa2866cf7f65104b2e616e2d0b0a60f5c24f4c6:ord_my8p052r_a8e69d1640a8a469"
+          ],
+          [
+            "store",
+            "store-b0303c74f8f8e401"
+          ],
+          [
+            "escrow",
+            "2-of-3"
+          ],
+          [
+            "client",
+            "nostr-webrtc-vue/1.0.0"
+          ]
+        ]
+      },
+      {
+        "id": "ec226a821fdde8f4948a80271872707195778d43a5b8b5c2afb6758467e21947",
+        "pubkey": "e57c17f938411fc7cebeadcb2b996d9a04a6ff511e2c70fb91686830d960584f",
+        "created_at": 1798547935,
+        "tags": [
+          [
+            "d",
+            "ord_my8p047l_aa02bac82647f3dd"
+          ],
+          [
+            "t",
+            "nostr-pub"
+          ],
+          [
+            "t",
+            "nostr-escrow"
+          ],
+          [
+            "t",
+            "nostr-escrow-contract"
+          ],
+          [
+            "p",
+            "e5aabc12638cdc1879082118ffa2866cf7f65104b2e616e2d0b0a60f5c24f4c6"
+          ],
+          [
+            "p",
+            "b0303c74f8f8e401a1b840d2394dbff9c2bd61bff99c2e6b601585dce82549ff"
+          ],
+          [
+            "p",
+            "e57c17f938411fc7cebeadcb2b996d9a04a6ff511e2c70fb91686830d960584f"
+          ],
+          [
+            "a",
+            "30072:e5aabc12638cdc1879082118ffa2866cf7f65104b2e616e2d0b0a60f5c24f4c6:ord_my8p047l_aa02bac82647f3dd"
+          ],
+          [
+            "store",
+            "store-b0303c74f8f8e401"
+          ],
+          [
+            "escrow",
+            "2-of-3"
+          ],
+          [
+            "client",
+            "nostr-webrtc-vue/1.0.0"
+          ]
+        ]
+      },
+      {
+        "id": "204a27a6a9dc87d30e654fc9891718d737eebaa52f84bf8c79f9d4a35302b7a5",
+        "pubkey": "b0303c74f8f8e401a1b840d2394dbff9c2bd61bff99c2e6b601585dce82549ff",
+        "created_at": 1798547934,
+        "tags": [
+          [
+            "d",
+            "ord_my8p047l_aa02bac82647f3dd"
+          ],
+          [
+            "t",
+            "nostr-pub"
+          ],
+          [
+            "t",
+            "nostr-escrow"
+          ],
+          [
+            "t",
+            "nostr-escrow-contract"
+          ],
+          [
+            "p",
+            "e5aabc12638cdc1879082118ffa2866cf7f65104b2e616e2d0b0a60f5c24f4c6"
+          ],
+          [
+            "p",
+            "b0303c74f8f8e401a1b840d2394dbff9c2bd61bff99c2e6b601585dce82549ff"
+          ],
+          [
+            "p",
+            "e57c17f938411fc7cebeadcb2b996d9a04a6ff511e2c70fb91686830d960584f"
+          ],
+          [
+            "a",
+            "30072:e5aabc12638cdc1879082118ffa2866cf7f65104b2e616e2d0b0a60f5c24f4c6:ord_my8p047l_aa02bac82647f3dd"
+          ],
+          [
+            "store",
+            "store-b0303c74f8f8e401"
+          ],
+          [
+            "escrow",
+            "2-of-3"
+          ],
+          [
+            "client",
+            "nostr-webrtc-vue/1.0.0"
+          ]
+        ]
+      },
+      {
+        "id": "e9dd388155e3afd3bbf57c71ef732b4c921d989c73e8571fc4d1d1a5d90ee0cc",
+        "pubkey": "e5aabc12638cdc1879082118ffa2866cf7f65104b2e616e2d0b0a60f5c24f4c6",
+        "created_at": 1798547934,
+        "tags": [
+          [
+            "d",
+            "ord_my8p047l_aa02bac82647f3dd"
+          ],
+          [
+            "t",
+            "nostr-pub"
+          ],
+          [
+            "t",
+            "nostr-escrow"
+          ],
+          [
+            "t",
+            "nostr-escrow-contract"
+          ],
+          [
+            "p",
+            "e5aabc12638cdc1879082118ffa2866cf7f65104b2e616e2d0b0a60f5c24f4c6"
+          ],
+          [
+            "p",
+            "b0303c74f8f8e401a1b840d2394dbff9c2bd61bff99c2e6b601585dce82549ff"
+          ],
+          [
+            "p",
+            "e57c17f938411fc7cebeadcb2b996d9a04a6ff511e2c70fb91686830d960584f"
+          ],
+          [
+            "a",
+            "30072:e5aabc12638cdc1879082118ffa2866cf7f65104b2e616e2d0b0a60f5c24f4c6:ord_my8p047l_aa02bac82647f3dd"
+          ],
+          [
+            "store",
+            "store-b0303c74f8f8e401"
+          ],
+          [
+            "escrow",
+            "2-of-3"
+          ],
+          [
+            "client",
+            "nostr-webrtc-vue/1.0.0"
+          ]
+        ]
+      }
+    ],
+    "actions": [
+      {
+        "eventId": "063a8bec6d6c1a209d9d860dbe6058107e2718d56d2145fa80e707d57469452b",
+        "pubkey": "b0303c74f8f8e401a1b840d2394dbff9c2bd61bff99c2e6b601585dce82549ff",
+        "action": "delivered",
+        "orderId": "ord_my8p056f_ad20cc62571413f5",
+        "actorPubkey": "b0303c74f8f8e401a1b840d2394dbff9c2bd61bff99c2e6b601585dce82549ff",
+        "createdAt": 1798548827376,
+        "decision": null,
+        "reason": null,
+        "txid": null,
+        "hasPsbt": false
+      },
+      {
+        "eventId": "118cc6ee99d5beb5a8ab5e16a442996d975aeb9c685234b0cd1900e8996fefbc",
+        "pubkey": "e57c17f938411fc7cebeadcb2b996d9a04a6ff511e2c70fb91686830d960584f",
+        "action": "release-psbt",
+        "orderId": "ord_my8p056f_ad20cc62571413f5",
+        "actorPubkey": "e57c17f938411fc7cebeadcb2b996d9a04a6ff511e2c70fb91686830d960584f",
+        "createdAt": 1798548827556,
+        "decision": null,
+        "reason": null,
+        "txid": null,
+        "hasPsbt": true
+      },
+      {
+        "eventId": "1f65a975cc84b0def9a045e6795e40dbb67fe6ea69bf120021684c60b85c4fa8",
+        "pubkey": "e5aabc12638cdc1879082118ffa2866cf7f65104b2e616e2d0b0a60f5c24f4c6",
+        "action": "disputed",
+        "orderId": "ord_my8p056f_ad20cc62571413f5",
+        "actorPubkey": "e5aabc12638cdc1879082118ffa2866cf7f65104b2e616e2d0b0a60f5c24f4c6",
+        "createdAt": 1798548827400,
+        "decision": null,
+        "reason": "Product is materially different from its description",
+        "txid": null,
+        "hasPsbt": false
+      },
+      {
+        "eventId": "4c25321b4300786fa078be1eab36afa6d17f7f4e6c29195771c8df0912117608",
+        "pubkey": "e5aabc12638cdc1879082118ffa2866cf7f65104b2e616e2d0b0a60f5c24f4c6",
+        "action": "released",
+        "orderId": "ord_my8p056f_ad20cc62571413f5",
+        "actorPubkey": "e5aabc12638cdc1879082118ffa2866cf7f65104b2e616e2d0b0a60f5c24f4c6",
+        "createdAt": 1798548827696,
+        "decision": null,
+        "reason": null,
+        "txid": "1ae562e8eb6dae7dd0d73e3364d790f024a3bb869c991a5e4d5d5cc45098fe10",
+        "hasPsbt": false
+      },
+      {
+        "eventId": "5039901d432b450f61c3cf95f36efb98d8b6ff3acfa9a40bc0cebb26f78b74ab",
+        "pubkey": "e57c17f938411fc7cebeadcb2b996d9a04a6ff511e2c70fb91686830d960584f",
+        "action": "arbitration-accepted",
+        "orderId": "ord_my8p052r_a8e69d1640a8a469",
+        "actorPubkey": "e57c17f938411fc7cebeadcb2b996d9a04a6ff511e2c70fb91686830d960584f",
+        "createdAt": 1798548827119,
+        "decision": null,
+        "reason": null,
+        "txid": null,
+        "hasPsbt": false
+      },
+      {
+        "eventId": "771d0a72fcd16c8fc88f32c402118b8228a508faad2f3564fb8f74ff23f63d7b",
+        "pubkey": "e57c17f938411fc7cebeadcb2b996d9a04a6ff511e2c70fb91686830d960584f",
+        "action": "arbitration-accepted",
+        "orderId": "ord_my8p056f_ad20cc62571413f5",
+        "actorPubkey": "e57c17f938411fc7cebeadcb2b996d9a04a6ff511e2c70fb91686830d960584f",
+        "createdAt": 1798548827493,
+        "decision": null,
+        "reason": null,
+        "txid": null,
+        "hasPsbt": false
+      },
+      {
+        "eventId": "854de52113b18ae7aac0497c5fc75358f0806a013fdcfc6538976d399525ac8d",
+        "pubkey": "e5aabc12638cdc1879082118ffa2866cf7f65104b2e616e2d0b0a60f5c24f4c6",
+        "action": "disputed",
+        "orderId": "ord_my8p052r_a8e69d1640a8a469",
+        "actorPubkey": "e5aabc12638cdc1879082118ffa2866cf7f65104b2e616e2d0b0a60f5c24f4c6",
+        "createdAt": 1798548827004,
+        "decision": null,
+        "reason": "Product was never delivered",
+        "txid": null,
+        "hasPsbt": false
+      },
+      {
+        "eventId": "86f251dc5e3eb7add6c0499b10c674cb377fdc725da7e8fa34d0276b209795a0",
+        "pubkey": "e57c17f938411fc7cebeadcb2b996d9a04a6ff511e2c70fb91686830d960584f",
+        "action": "arbitration-decision",
+        "orderId": "ord_my8p056f_ad20cc62571413f5",
+        "actorPubkey": "e57c17f938411fc7cebeadcb2b996d9a04a6ff511e2c70fb91686830d960584f",
+        "createdAt": 1798548827519,
+        "decision": "release",
+        "reason": "Testnet proof: evidence supports seller; release escrow to seller",
+        "txid": null,
+        "hasPsbt": false
+      },
+      {
+        "eventId": "bfee4de74c11003a9f55466d0be49df4be083dae627df3d1e88440017535a31a",
+        "pubkey": "e5aabc12638cdc1879082118ffa2866cf7f65104b2e616e2d0b0a60f5c24f4c6",
+        "action": "refund-psbt",
+        "orderId": "ord_my8p052r_a8e69d1640a8a469",
+        "actorPubkey": "e5aabc12638cdc1879082118ffa2866cf7f65104b2e616e2d0b0a60f5c24f4c6",
+        "createdAt": 1798548827175,
+        "decision": null,
+        "reason": null,
+        "txid": null,
+        "hasPsbt": true
+      },
+      {
+        "eventId": "cb3e1615b701ff32a87ea25fd4413ca4c4e76a798ee457a8c4595cb5efd1ca3d",
+        "pubkey": "e57c17f938411fc7cebeadcb2b996d9a04a6ff511e2c70fb91686830d960584f",
+        "action": "arbitration-decision",
+        "orderId": "ord_my8p052r_a8e69d1640a8a469",
+        "actorPubkey": "e57c17f938411fc7cebeadcb2b996d9a04a6ff511e2c70fb91686830d960584f",
+        "createdAt": 1798548827145,
+        "decision": "refund",
+        "reason": "Testnet proof: evidence supports buyer refund",
+        "txid": null,
+        "hasPsbt": false
+      },
+      {
+        "eventId": "da429df089accab45ff8659de595e0e063faed00e2d7aeedf5d5ed15a51cbdca",
+        "pubkey": "e57c17f938411fc7cebeadcb2b996d9a04a6ff511e2c70fb91686830d960584f",
+        "action": "refunded",
+        "orderId": "ord_my8p052r_a8e69d1640a8a469",
+        "actorPubkey": "e57c17f938411fc7cebeadcb2b996d9a04a6ff511e2c70fb91686830d960584f",
+        "createdAt": 1798548827347,
+        "decision": null,
+        "reason": null,
+        "txid": "04584b3c5c4417a763f3cc5fa8861dfbc6a0fd15525a6c70b42565f7dd76e991",
+        "hasPsbt": false
+      },
+      {
+        "eventId": "0ecd318397118574f95a211671fc2d2b116ddf2cb24db0228de3598d01c07ae6",
+        "pubkey": "b0303c74f8f8e401a1b840d2394dbff9c2bd61bff99c2e6b601585dce82549ff",
+        "action": "released",
+        "orderId": "ord_my8p047l_aa02bac82647f3dd",
+        "actorPubkey": "b0303c74f8f8e401a1b840d2394dbff9c2bd61bff99c2e6b601585dce82549ff",
+        "createdAt": 1798548826962,
+        "decision": null,
+        "reason": null,
+        "txid": "72a7a723d87a5f119c4021467b668cec0f16812d98e2f899cac9c805fd5d99ec",
+        "hasPsbt": false
+      },
+      {
+        "eventId": "2ba537a01cea93e08cde0aa99ed9d62ffd80756690fe07660090e12c87d35493",
+        "pubkey": "e5aabc12638cdc1879082118ffa2866cf7f65104b2e616e2d0b0a60f5c24f4c6",
+        "action": "funded",
+        "orderId": "ord_my8p052r_a8e69d1640a8a469",
+        "actorPubkey": "e5aabc12638cdc1879082118ffa2866cf7f65104b2e616e2d0b0a60f5c24f4c6",
+        "createdAt": 1798548826373,
+        "decision": null,
+        "reason": null,
+        "txid": "cf44c2c07ae2650028a8bdf67050601632595d0b8c62bd034f07673f1bb18422",
+        "hasPsbt": false
+      },
+      {
+        "eventId": "37290f5ab36b90fad1ddd6cb7fbc2ca33a1714b1dcea6ab14547dab3d85b437c",
+        "pubkey": "e5aabc12638cdc1879082118ffa2866cf7f65104b2e616e2d0b0a60f5c24f4c6",
+        "action": "funded",
+        "orderId": "ord_my8p047l_aa02bac82647f3dd",
+        "actorPubkey": "e5aabc12638cdc1879082118ffa2866cf7f65104b2e616e2d0b0a60f5c24f4c6",
+        "createdAt": 1798548826344,
+        "decision": null,
+        "reason": null,
+        "txid": "cf44c2c07ae2650028a8bdf67050601632595d0b8c62bd034f07673f1bb18422",
+        "hasPsbt": false
+      },
+      {
+        "eventId": "601e9dbc6f2a9f310d82697c16f9af43caffed1089987dc4de4f3b847211adeb",
+        "pubkey": "e5aabc12638cdc1879082118ffa2866cf7f65104b2e616e2d0b0a60f5c24f4c6",
+        "action": "funded",
+        "orderId": "ord_my8p056f_ad20cc62571413f5",
+        "actorPubkey": "e5aabc12638cdc1879082118ffa2866cf7f65104b2e616e2d0b0a60f5c24f4c6",
+        "createdAt": 1798548826996,
+        "decision": null,
+        "reason": null,
+        "txid": "cf44c2c07ae2650028a8bdf67050601632595d0b8c62bd034f07673f1bb18422",
+        "hasPsbt": false
+      },
+      {
+        "eventId": "7f10d8dfc540084069dd688b1703729242a3c3f5914ecbd28ba2ac6e6c7b14a9",
+        "pubkey": "e5aabc12638cdc1879082118ffa2866cf7f65104b2e616e2d0b0a60f5c24f4c6",
+        "action": "funded",
+        "orderId": "ord_my8p047l_aa02bac82647f3dd",
+        "actorPubkey": "e5aabc12638cdc1879082118ffa2866cf7f65104b2e616e2d0b0a60f5c24f4c6",
+        "createdAt": 1798548826058,
+        "decision": null,
+        "reason": null,
+        "txid": "cf44c2c07ae2650028a8bdf67050601632595d0b8c62bd034f07673f1bb18422",
+        "hasPsbt": false
+      },
+      {
+        "eventId": "83e47375f3e506287ecfc5b3e48a1e33eddd17250464194141334286a8ffc036",
+        "pubkey": "b0303c74f8f8e401a1b840d2394dbff9c2bd61bff99c2e6b601585dce82549ff",
+        "action": "delivered",
+        "orderId": "ord_my8p047l_aa02bac82647f3dd",
+        "actorPubkey": "b0303c74f8f8e401a1b840d2394dbff9c2bd61bff99c2e6b601585dce82549ff",
+        "createdAt": 1798548826709,
+        "decision": null,
+        "reason": null,
+        "txid": null,
+        "hasPsbt": false
+      },
+      {
+        "eventId": "87ff507381369e81d895e9f272b24a8eae58cbb57b29dcb794c53ea21ed4b339",
+        "pubkey": "e5aabc12638cdc1879082118ffa2866cf7f65104b2e616e2d0b0a60f5c24f4c6",
+        "action": "release-psbt",
+        "orderId": "ord_my8p047l_aa02bac82647f3dd",
+        "actorPubkey": "e5aabc12638cdc1879082118ffa2866cf7f65104b2e616e2d0b0a60f5c24f4c6",
+        "createdAt": 1798548826771,
+        "decision": null,
+        "reason": null,
+        "txid": null,
+        "hasPsbt": true
+      },
+      {
+        "eventId": "c1c080f493bde31e8274b84b2ae7c5ea1d04a30c36c2380de651c89e2694f40f",
+        "pubkey": "e5aabc12638cdc1879082118ffa2866cf7f65104b2e616e2d0b0a60f5c24f4c6",
+        "action": "funded",
+        "orderId": "ord_my8p052r_a8e69d1640a8a469",
+        "actorPubkey": "e5aabc12638cdc1879082118ffa2866cf7f65104b2e616e2d0b0a60f5c24f4c6",
+        "createdAt": 1798548826657,
+        "decision": null,
+        "reason": null,
+        "txid": "cf44c2c07ae2650028a8bdf67050601632595d0b8c62bd034f07673f1bb18422",
+        "hasPsbt": false
+      },
+      {
+        "eventId": "f76ff8189e9b84a08f4e044914de9bedf01edaa4ebb20e546864af91c7619ad7",
+        "pubkey": "e5aabc12638cdc1879082118ffa2866cf7f65104b2e616e2d0b0a60f5c24f4c6",
+        "action": "funded",
+        "orderId": "ord_my8p056f_ad20cc62571413f5",
+        "actorPubkey": "e5aabc12638cdc1879082118ffa2866cf7f65104b2e616e2d0b0a60f5c24f4c6",
+        "createdAt": 1798548826686,
+        "decision": null,
+        "reason": null,
+        "txid": "cf44c2c07ae2650028a8bdf67050601632595d0b8c62bd034f07673f1bb18422",
+        "hasPsbt": false
+      }
+    ],
+    "dmCount": 11,
+    "expectedActionCounts": {
+      "ok": [
+        "funded",
+        "delivered",
+        "release-psbt",
+        "released"
+      ],
+      "refund": [
+        "funded",
+        "disputed",
+        "arbitration-accepted",
+        "arbitration-decision",
+        "refund-psbt",
+        "refunded"
+      ],
+      "release": [
+        "funded",
+        "delivered",
+        "disputed",
+        "arbitration-accepted",
+        "arbitration-decision",
+        "release-psbt",
+        "released"
+      ]
+    },
+    "actionCountsPerOrder": {
+      "ok": [
+        "released",
+        "funded",
+        "funded",
+        "delivered",
+        "release-psbt"
+      ],
+      "refund": [
+        "arbitration-accepted",
+        "disputed",
+        "refund-psbt",
+        "arbitration-decision",
+        "refunded",
+        "funded",
+        "funded"
+      ],
+      "release": [
+        "delivered",
+        "release-psbt",
+        "disputed",
+        "released",
+        "arbitration-accepted",
+        "arbitration-decision",
+        "funded",
+        "funded"
+      ]
+    },
+    "duplicateActionsNote": "Duplicate funded actions were published when the buyer explicit confirmFunding raced paymentTracker auto-confirm; deriveEscrowState ignores duplicate/extra actions, so the contract state machine remained correct."
+  },
+  "faucet": {
+    "url": "https://bitcoinfaucet.uo1.net/",
+    "amountSatsRequested": 111000,
+    "returnAddress": "tb1qlj64u6fqutr0xue85kl55fx0gt4m4urun25p7q",
+    "request": {
+      "source": "https://bitcoinfaucet.uo1.net/ (testnet4)",
+      "amountSats": 111000,
+      "address": "tb1qamts5s0c7gaf4m2m5x55pvphatapdkh895pdz0",
+      "explorer": "https://mempool.space/testnet4/tx/9a48f525f2ce4bc9e789617901ad8cbac675dda2d55dc11a2321d245db736bd2",
+      "tx": {
+        "txid": "9a48f525f2ce4bc9e789617901ad8cbac675dda2d55dc11a2321d245db736bd2",
+        "explorer": "https://mempool.space/testnet4/tx/9a48f525f2ce4bc9e789617901ad8cbac675dda2d55dc11a2321d245db736bd2",
+        "status": {
+          "confirmed": true,
+          "block_height": 169082,
+          "block_hash": "000000000000000019322f302d70a61f5318c425531f48ebc437af3651f5162c",
+          "block_time": 1798545301,
+          "confirmations": 23,
+          "blockHeight": 169082,
+          "blockHash": "000000000000000019322f302d70a61f5318c425531f48ebc437af3651f5162c",
+          "blockTime": 1798545301
+        },
+        "confirmations": 23,
+        "blockHeight": 169082,
+        "blockHash": "000000000000000019322f302d70a61f5318c425531f48ebc437af3651f5162c",
+        "blockTime": 1798545301,
+        "fee": 1720,
+        "vsize": 172,
+        "inputs": [
+          {
+            "txid": "8c0360856b8dd9876532919cbc6371d0c9385616375f83928cb4267cb8aab534",
+            "vout": 0,
+            "prevoutAddress": "tb1q4lnx2whfycgm3utuw2csvsq6wpu7gy6r2pf63r",
+            "prevoutValue": 4770134731
+          }
+        ],
+        "outputs": [
+          {
+            "vout": 0,
+            "address": "tb1qamts5s0c7gaf4m2m5x55pvphatapdkh895pdz0",
+            "value": 111000,
+            "type": "v0_p2wpkh"
+          },
+          {
+            "vout": 1,
+            "address": "tb1q8kqr33frgnnxj0mh676r0fx4ae6zj0fdqqxa2r",
+            "value": 10920400,
+            "type": "v0_p2wpkh"
+          },
+          {
+            "vout": 2,
+            "address": "tb1qfg8rq6um6zrxg4jdsk6wm0ev7hpvke57ye492a",
+            "value": 4759101611,
+            "type": "v0_p2wpkh"
+          }
+        ]
+      }
+    },
+    "return": {
+      "address": "tb1qlj64u6fqutr0xue85kl55fx0gt4m4urun25p7q",
+      "sweeps": [
+        {
+          "role": "buyer",
+          "walletAddress": "tb1qamts5s0c7gaf4m2m5x55pvphatapdkh895pdz0",
+          "inputs": [
+            {
+              "txid": "04584b3c5c4417a763f3cc5fa8861dfbc6a0fd15525a6c70b42565f7dd76e991",
+              "vout": 0,
+              "value": 2500
+            },
+            {
+              "txid": "cf44c2c07ae2650028a8bdf67050601632595d0b8c62bd034f07673f1bb18422",
+              "vout": 3,
+              "value": 2852
+            }
+          ],
+          "totalInSats": 5352,
+          "returnedSats": 2352,
+          "feeSats": 3000,
+          "txid": "04b460aa98a6b7c2d89ec70dca994dcd7e8f9509d988f2769b5128bb2182d775",
+          "explorer": "https://mempool.space/testnet4/tx/04b460aa98a6b7c2d89ec70dca994dcd7e8f9509d988f2769b5128bb2182d775",
+          "rawHex": "0200000000010291e976ddf76525b4706c5a5215fda0c6fb1d86a85fccf363a717445c3c4b58040000000000ffffffff2284b11b3f67074f03bd628c0b5d593216605070f6bda8280065e27ac0c244cf0300000000ffffffff013009000000000000160014fcb55e6920e2c6f37327a5bf4a24cf42ebbaf07c02473044022047b47a4a2089a2d5068526ce257f73a95f824c546468a679fec8f5a267754be002205b60a32f3dbe026aa157f48ebd7c1e5bc19e3f360400ee8b9f3b38a4d08028f3012102ea3e5e234a5e18685b559e14316a76cfb8a2a64e9dc2f51c093d3a454b52ae0c02483045022100b2a8595695d9e5757ba7b787c6ef413432fffd360f444b45f75b69675f77bf3d02203bfbf2a61e169bbda92687e3aa45a411f7d80d0e3d9ac095be1f057b74bec9ac012102ea3e5e234a5e18685b559e14316a76cfb8a2a64e9dc2f51c093d3a454b52ae0c00000000",
+          "proof": {
+            "txid": "04b460aa98a6b7c2d89ec70dca994dcd7e8f9509d988f2769b5128bb2182d775",
+            "explorer": "https://mempool.space/testnet4/tx/04b460aa98a6b7c2d89ec70dca994dcd7e8f9509d988f2769b5128bb2182d775",
+            "status": {
+              "confirmed": true,
+              "block_height": 169100,
+              "block_hash": "000000000000000077559f34cead58ec0d3be4e8df514205767c7e53b5b7ebba",
+              "block_time": 1798554992,
+              "confirmations": 5,
+              "blockHeight": 169100,
+              "blockHash": "000000000000000077559f34cead58ec0d3be4e8df514205767c7e53b5b7ebba",
+              "blockTime": 1798554992
+            },
+            "confirmations": 5,
+            "blockHeight": 169100,
+            "blockHash": "000000000000000077559f34cead58ec0d3be4e8df514205767c7e53b5b7ebba",
+            "blockTime": 1798554992,
+            "fee": 3000,
+            "vsize": 178,
+            "inputs": [
+              {
+                "txid": "04584b3c5c4417a763f3cc5fa8861dfbc6a0fd15525a6c70b42565f7dd76e991",
+                "vout": 0,
+                "prevoutAddress": "tb1qamts5s0c7gaf4m2m5x55pvphatapdkh895pdz0",
+                "prevoutValue": 2500
+              },
+              {
+                "txid": "cf44c2c07ae2650028a8bdf67050601632595d0b8c62bd034f07673f1bb18422",
+                "vout": 3,
+                "prevoutAddress": "tb1qamts5s0c7gaf4m2m5x55pvphatapdkh895pdz0",
+                "prevoutValue": 2852
+              }
+            ],
+            "outputs": [
+              {
+                "vout": 0,
+                "address": "tb1qlj64u6fqutr0xue85kl55fx0gt4m4urun25p7q",
+                "value": 2352,
+                "type": "v0_p2wpkh"
+              }
+            ],
+            "verification": {
+              "returnAddress": "tb1qlj64u6fqutr0xue85kl55fx0gt4m4urun25p7q",
+              "returnedSats": 2352,
+              "feeSats": 3000
+            }
+          },
+          "remainingUtxos": []
+        },
+        {
+          "role": "seller",
+          "walletAddress": "tb1q8rcauh3v0esuc3rr0wgsm6gcwytjmrz7alr0nk",
+          "inputs": [
+            {
+              "txid": "1ae562e8eb6dae7dd0d73e3364d790f024a3bb869c991a5e4d5d5cc45098fe10",
+              "vout": 0,
+              "value": 2500
+            },
+            {
+              "txid": "72a7a723d87a5f119c4021467b668cec0f16812d98e2f899cac9c805fd5d99ec",
+              "vout": 0,
+              "value": 2500
+            }
+          ],
+          "totalInSats": 5000,
+          "returnedSats": 2000,
+          "feeSats": 3000,
+          "txid": "e1f482fd4c44216afd5d1a644a1597e29c6c84cbcbeedc1c601054e803f73d91",
+          "explorer": "https://mempool.space/testnet4/tx/e1f482fd4c44216afd5d1a644a1597e29c6c84cbcbeedc1c601054e803f73d91",
+          "rawHex": "0200000000010210fe9850c45c5d4d5e1a999c86bba324f090d764333ed7d07dae6debe862e51a0000000000ffffffffec995dfd05c8c9ca99f8e2982d81160fec8c667b4621409c115f7ad823a7a7720000000000ffffffff01d007000000000000160014fcb55e6920e2c6f37327a5bf4a24cf42ebbaf07c02483045022100f658842fcd6637bf741b92e604ceb5169e08fdb8aa27a3cc2a48c13f94bdc5b502201440d467d768b7de16bc3fd99c9283009b4b4884565faa55905f9b941df0f439012103e388f078b5dc9ac006c8b2903b9d3d5195b828dfb766edeaac30ddc2593eec960247304402201dda98e62f916364f7f266c0dcb3da534126df39652306cb648324c90d82332902203838ac64f70d3c96098cb8828bbc5d7627bc41df3e90fcf18807a818ac4d7d1e012103e388f078b5dc9ac006c8b2903b9d3d5195b828dfb766edeaac30ddc2593eec9600000000",
+          "proof": {
+            "txid": "e1f482fd4c44216afd5d1a644a1597e29c6c84cbcbeedc1c601054e803f73d91",
+            "explorer": "https://mempool.space/testnet4/tx/e1f482fd4c44216afd5d1a644a1597e29c6c84cbcbeedc1c601054e803f73d91",
+            "status": {
+              "confirmed": true,
+              "block_height": 169100,
+              "block_hash": "000000000000000077559f34cead58ec0d3be4e8df514205767c7e53b5b7ebba",
+              "block_time": 1798554992,
+              "confirmations": 5,
+              "blockHeight": 169100,
+              "blockHash": "000000000000000077559f34cead58ec0d3be4e8df514205767c7e53b5b7ebba",
+              "blockTime": 1798554992
+            },
+            "confirmations": 5,
+            "blockHeight": 169100,
+            "blockHash": "000000000000000077559f34cead58ec0d3be4e8df514205767c7e53b5b7ebba",
+            "blockTime": 1798554992,
+            "fee": 3000,
+            "vsize": 178,
+            "inputs": [
+              {
+                "txid": "1ae562e8eb6dae7dd0d73e3364d790f024a3bb869c991a5e4d5d5cc45098fe10",
+                "vout": 0,
+                "prevoutAddress": "tb1q8rcauh3v0esuc3rr0wgsm6gcwytjmrz7alr0nk",
+                "prevoutValue": 2500
+              },
+              {
+                "txid": "72a7a723d87a5f119c4021467b668cec0f16812d98e2f899cac9c805fd5d99ec",
+                "vout": 0,
+                "prevoutAddress": "tb1q8rcauh3v0esuc3rr0wgsm6gcwytjmrz7alr0nk",
+                "prevoutValue": 2500
+              }
+            ],
+            "outputs": [
+              {
+                "vout": 0,
+                "address": "tb1qlj64u6fqutr0xue85kl55fx0gt4m4urun25p7q",
+                "value": 2000,
+                "type": "v0_p2wpkh"
+              }
+            ],
+            "verification": {
+              "returnAddress": "tb1qlj64u6fqutr0xue85kl55fx0gt4m4urun25p7q",
+              "returnedSats": 2000,
+              "feeSats": 3000
+            }
+          },
+          "remainingUtxos": []
+        },
+        {
+          "role": "arbitrator",
+          "walletAddress": "tb1qw3jvpgr6rdv84htrgsg9pwxdsg3v34u5gh2e3s",
+          "inputs": [
+            {
+              "txid": "04584b3c5c4417a763f3cc5fa8861dfbc6a0fd15525a6c70b42565f7dd76e991",
+              "vout": 1,
+              "value": 2000
+            },
+            {
+              "txid": "72a7a723d87a5f119c4021467b668cec0f16812d98e2f899cac9c805fd5d99ec",
+              "vout": 1,
+              "value": 2000
+            },
+            {
+              "txid": "1ae562e8eb6dae7dd0d73e3364d790f024a3bb869c991a5e4d5d5cc45098fe10",
+              "vout": 1,
+              "value": 2000
+            }
+          ],
+          "totalInSats": 6000,
+          "returnedSats": 3000,
+          "feeSats": 3000,
+          "txid": "e939f7a4a3f9b09a7ff4a7a514776ca53098209dd986182f1a0b4e96a67e4dfb",
+          "explorer": "https://mempool.space/testnet4/tx/e939f7a4a3f9b09a7ff4a7a514776ca53098209dd986182f1a0b4e96a67e4dfb",
+          "rawHex": "0200000000010391e976ddf76525b4706c5a5215fda0c6fb1d86a85fccf363a717445c3c4b58040100000000ffffffffec995dfd05c8c9ca99f8e2982d81160fec8c667b4621409c115f7ad823a7a7720100000000ffffffff10fe9850c45c5d4d5e1a999c86bba324f090d764333ed7d07dae6debe862e51a0100000000ffffffff01b80b000000000000160014fcb55e6920e2c6f37327a5bf4a24cf42ebbaf07c0247304402204c904e6527463b73a422a56c1103b0de92fb4428f6f3375495ce3621126b84ed0220074da7c3393a56f1b2eaf8a3bb39cafe2fa1cfc2a74c2aafae412e063b8301b90121026ca4423de078a2b5f00e9a5819c15a05b8e19c8886887807a1b11f59e1e0bbb8024730440220776f55c07dd3ef6572fad43d4a4f305107fc7105507ffaddb955249045bd792102204a2371fc2aae5fad011afaef985196427c5b4cf32682f195b1f9ebc57f4bed760121026ca4423de078a2b5f00e9a5819c15a05b8e19c8886887807a1b11f59e1e0bbb802483045022100bde79fc5d43cbfea354e973ad5b7738ba15c4792cc8e2db7b60e9f40fca9954702205b92ad0d4980e6c684a7919e0aebba8744bf52f291dddbff18536bd2878c070a0121026ca4423de078a2b5f00e9a5819c15a05b8e19c8886887807a1b11f59e1e0bbb800000000",
+          "proof": {
+            "txid": "e939f7a4a3f9b09a7ff4a7a514776ca53098209dd986182f1a0b4e96a67e4dfb",
+            "explorer": "https://mempool.space/testnet4/tx/e939f7a4a3f9b09a7ff4a7a514776ca53098209dd986182f1a0b4e96a67e4dfb",
+            "status": {
+              "confirmed": true,
+              "block_height": 169100,
+              "block_hash": "000000000000000077559f34cead58ec0d3be4e8df514205767c7e53b5b7ebba",
+              "block_time": 1798554992,
+              "confirmations": 5,
+              "blockHeight": 169100,
+              "blockHash": "000000000000000077559f34cead58ec0d3be4e8df514205767c7e53b5b7ebba",
+              "blockTime": 1798554992
+            },
+            "confirmations": 5,
+            "blockHeight": 169100,
+            "blockHash": "000000000000000077559f34cead58ec0d3be4e8df514205767c7e53b5b7ebba",
+            "blockTime": 1798554992,
+            "fee": 3000,
+            "vsize": 245,
+            "inputs": [
+              {
+                "txid": "04584b3c5c4417a763f3cc5fa8861dfbc6a0fd15525a6c70b42565f7dd76e991",
+                "vout": 1,
+                "prevoutAddress": "tb1qw3jvpgr6rdv84htrgsg9pwxdsg3v34u5gh2e3s",
+                "prevoutValue": 2000
+              },
+              {
+                "txid": "72a7a723d87a5f119c4021467b668cec0f16812d98e2f899cac9c805fd5d99ec",
+                "vout": 1,
+                "prevoutAddress": "tb1qw3jvpgr6rdv84htrgsg9pwxdsg3v34u5gh2e3s",
+                "prevoutValue": 2000
+              },
+              {
+                "txid": "1ae562e8eb6dae7dd0d73e3364d790f024a3bb869c991a5e4d5d5cc45098fe10",
+                "vout": 1,
+                "prevoutAddress": "tb1qw3jvpgr6rdv84htrgsg9pwxdsg3v34u5gh2e3s",
+                "prevoutValue": 2000
+              }
+            ],
+            "outputs": [
+              {
+                "vout": 0,
+                "address": "tb1qlj64u6fqutr0xue85kl55fx0gt4m4urun25p7q",
+                "value": 3000,
+                "type": "v0_p2wpkh"
+              }
+            ],
+            "verification": {
+              "returnAddress": "tb1qlj64u6fqutr0xue85kl55fx0gt4m4urun25p7q",
+              "returnedSats": 3000,
+              "feeSats": 3000
+            }
+          },
+          "remainingUtxos": []
+        }
+      ],
+      "totalReturnedSats": 69500,
+      "totalFeesSats": 9000,
+      "preliminary": {
+        "note": "O pedido ao faucet creditou 111,000 sats na carteira do comprador (tx 9a48f525…, bloco 169082). Durante a preparação do ensaio, o script de teste (não a aplicação) fez duas tentativas preliminares de funding antes da execução final: a primeira foi recuperada com uma transação 2-of-3 assinada por comprador + árbitro diretamente para o endereço de retorno do faucet; a segunda foi recuperada do mesmo modo, enquanto o troco voltou à carteira do comprador através de uma transação CPFP de fee-bump (os txs preliminares de fee baixo ficaram presos numa altura em que o minerador testnet4 só incluía ≥10 sat/vB). A execução final válida usou o troco restante de 27,852 sats como input do funding das três escrows definitivas. Contabilidade completa: 69,500 sats devolvidos ao faucet + 41,500 sats de taxas mineradas = 111,000 sats.",
+        "transactions": [
+          {
+            "label": "Funding de ensaio #1 (3 escrows 2-of-3)",
+            "txid": "6ed7d3d73c75e6da080b63f77ec38a2aa74c1dcc7dee66085adcfed1596ff537",
+            "explorer": "https://mempool.space/testnet4/tx/6ed7d3d73c75e6da080b63f77ec38a2aa74c1dcc7dee66085adcfed1596ff537",
+            "feeSats": 1000,
+            "blockHeight": 169091,
+            "blockHash": "000000000000000195bb533198f05c952d7db14c9caac9adde649bf56feb63db",
+            "confirmed": true,
+            "inputs": [
+              {
+                "txid": "9a48f525f2ce4bc9e789617901ad8cbac675dda2d55dc11a2321d245db736bd2",
+                "vout": 0,
+                "value": 111000
+              }
+            ],
+            "outputs": [
+              {
+                "vout": 0,
+                "address": "tb1qrn5ey0k0mftr8dptnxqc6u8jfweyrlyhygw54ejpgvcstttcazes7rlwg0",
+                "value": 12356
+              },
+              {
+                "vout": 1,
+                "address": "tb1q3lr6lq3p7p7u4mnmqmwyuqnegpvng8qwtpfsr7v5220vxnwvjkwq0p2czs",
+                "value": 12356
+              },
+              {
+                "vout": 2,
+                "address": "tb1q5kwcs89y3c5r2fpxd3nfs35czcs9yverxqq6lzssmj7sa3qk2ppskwq2yn",
+                "value": 12356
+              },
+              {
+                "vout": 3,
+                "address": "tb1qamts5s0c7gaf4m2m5x55pvphatapdkh895pdz0",
+                "value": 72932
+              }
+            ],
+            "inputSummary": "9a48f525f2…736bd2:0 (111000 sats)",
+            "outputSummary": "tb1qrn5ey0k0mftr8dptnxqc6u8jfweyrlyhygw54ejpgvcstttcazes7rlwg0 12356 sats + tb1q3lr6lq3p7p7u4mnmqmwyuqnegpvng8qwtpfsr7v5220vxnwvjkwq0p2czs 12356 sats + tb1q5kwcs89y3c5r2fpxd3nfs35czcs9yverxqq6lzssmj7sa3qk2ppskwq2yn 12356 sats + comprador 72932 sats",
+            "returnedToFaucetSats": 0
+          },
+          {
+            "label": "Recuperação 2-of-3 do ensaio #1 → faucet",
+            "txid": "3590fb6909415e29e23914275161223551aae71b031ff5ad056bac864edc23a6",
+            "explorer": "https://mempool.space/testnet4/tx/3590fb6909415e29e23914275161223551aae71b031ff5ad056bac864edc23a6",
+            "feeSats": 6000,
+            "blockHeight": 169091,
+            "blockHash": "000000000000000195bb533198f05c952d7db14c9caac9adde649bf56feb63db",
+            "confirmed": true,
+            "inputs": [
+              {
+                "txid": "6ed7d3d73c75e6da080b63f77ec38a2aa74c1dcc7dee66085adcfed1596ff537",
+                "vout": 0,
+                "value": 12356
+              },
+              {
+                "txid": "6ed7d3d73c75e6da080b63f77ec38a2aa74c1dcc7dee66085adcfed1596ff537",
+                "vout": 1,
+                "value": 12356
+              },
+              {
+                "txid": "6ed7d3d73c75e6da080b63f77ec38a2aa74c1dcc7dee66085adcfed1596ff537",
+                "vout": 2,
+                "value": 12356
+              }
+            ],
+            "outputs": [
+              {
+                "vout": 0,
+                "address": "tb1qlj64u6fqutr0xue85kl55fx0gt4m4urun25p7q",
+                "value": 31068
+              }
+            ],
+            "inputSummary": "6ed7d3d73c…6ff537:0 (12356 sats) + 6ed7d3d73c…6ff537:1 (12356 sats) + 6ed7d3d73c…6ff537:2 (12356 sats)",
+            "outputSummary": "faucet return 31068 sats",
+            "returnedToFaucetSats": 31068
+          },
+          {
+            "label": "Funding de ensaio #2",
+            "txid": "584d04b2849bfb946f13a5f23873f4c5cf356bf156bea9ab2b714e8d91af3efe",
+            "explorer": "https://mempool.space/testnet4/tx/584d04b2849bfb946f13a5f23873f4c5cf356bf156bea9ab2b714e8d91af3efe",
+            "feeSats": 1000,
+            "blockHeight": 169091,
+            "blockHash": "000000000000000195bb533198f05c952d7db14c9caac9adde649bf56feb63db",
+            "confirmed": true,
+            "inputs": [
+              {
+                "txid": "6ed7d3d73c75e6da080b63f77ec38a2aa74c1dcc7dee66085adcfed1596ff537",
+                "vout": 3,
+                "value": 72932
+              }
+            ],
+            "outputs": [
+              {
+                "vout": 0,
+                "address": "tb1qnvflz62fdq7tj6s7ppdv5a0uxz05lul4q5qna2axt73phk0hf0ss8fw6v5",
+                "value": 12360
+              },
+              {
+                "vout": 1,
+                "address": "tb1qpplf7upafa5mny89gkmsfwxvk5gmj422t7myks57zydzawgf3z7s55mq44",
+                "value": 12360
+              },
+              {
+                "vout": 2,
+                "address": "tb1q3up75wxae5msxyqk5a88g9tanzr05lapzc25tnp2zpfsf9clh00sujvlny",
+                "value": 12360
+              },
+              {
+                "vout": 3,
+                "address": "tb1qamts5s0c7gaf4m2m5x55pvphatapdkh895pdz0",
+                "value": 34852
+              }
+            ],
+            "inputSummary": "6ed7d3d73c…6ff537:3 (72932 sats)",
+            "outputSummary": "tb1qnvflz62fdq7tj6s7ppdv5a0uxz05lul4q5qna2axt73phk0hf0ss8fw6v5 12360 sats + tb1qpplf7upafa5mny89gkmsfwxvk5gmj422t7myks57zydzawgf3z7s55mq44 12360 sats + tb1q3up75wxae5msxyqk5a88g9tanzr05lapzc25tnp2zpfsf9clh00sujvlny 12360 sats + comprador 34852 sats",
+            "returnedToFaucetSats": 0
+          },
+          {
+            "label": "CPFP fee-bump do funding de ensaio #2",
+            "txid": "1be7108195712a35ae0e25af2f02f809c156ab80aacfdf12bdde4a602675a76b",
+            "explorer": "https://mempool.space/testnet4/tx/1be7108195712a35ae0e25af2f02f809c156ab80aacfdf12bdde4a602675a76b",
+            "feeSats": 7000,
+            "blockHeight": 169091,
+            "blockHash": "000000000000000195bb533198f05c952d7db14c9caac9adde649bf56feb63db",
+            "confirmed": true,
+            "inputs": [
+              {
+                "txid": "584d04b2849bfb946f13a5f23873f4c5cf356bf156bea9ab2b714e8d91af3efe",
+                "vout": 3,
+                "value": 34852
+              }
+            ],
+            "outputs": [
+              {
+                "vout": 0,
+                "address": "tb1qamts5s0c7gaf4m2m5x55pvphatapdkh895pdz0",
+                "value": 27852
+              }
+            ],
+            "inputSummary": "584d04b284…af3efe:3 (34852 sats)",
+            "outputSummary": "comprador 27852 sats",
+            "returnedToFaucetSats": 0
+          },
+          {
+            "label": "Recuperação 2-of-3 do ensaio #2 → faucet",
+            "txid": "5de148f24a0db6562f4d38b4ed63b4ba6237f6f77083c1e0622c178b99eb7314",
+            "explorer": "https://mempool.space/testnet4/tx/5de148f24a0db6562f4d38b4ed63b4ba6237f6f77083c1e0622c178b99eb7314",
+            "feeSats": 6000,
+            "blockHeight": 169091,
+            "blockHash": "000000000000000195bb533198f05c952d7db14c9caac9adde649bf56feb63db",
+            "confirmed": true,
+            "inputs": [
+              {
+                "txid": "584d04b2849bfb946f13a5f23873f4c5cf356bf156bea9ab2b714e8d91af3efe",
+                "vout": 0,
+                "value": 12360
+              },
+              {
+                "txid": "584d04b2849bfb946f13a5f23873f4c5cf356bf156bea9ab2b714e8d91af3efe",
+                "vout": 1,
+                "value": 12360
+              },
+              {
+                "txid": "584d04b2849bfb946f13a5f23873f4c5cf356bf156bea9ab2b714e8d91af3efe",
+                "vout": 2,
+                "value": 12360
+              }
+            ],
+            "outputs": [
+              {
+                "vout": 0,
+                "address": "tb1qlj64u6fqutr0xue85kl55fx0gt4m4urun25p7q",
+                "value": 31080
+              }
+            ],
+            "inputSummary": "584d04b284…af3efe:0 (12360 sats) + 584d04b284…af3efe:1 (12360 sats) + 584d04b284…af3efe:2 (12360 sats)",
+            "outputSummary": "faucet return 31080 sats",
+            "returnedToFaucetSats": 31080
+          }
+        ],
+        "recoveredToReturnSats": 62148,
+        "preliminaryMinerFeesSats": 21000,
+        "finalRunMinerFeesSats": 20500,
+        "finalSweepsReturnedSats": 7352,
+        "finalSweepFeesSats": 9000,
+        "totalReturnedSats": 69500,
+        "totalFeesAllRunsSats": 41500,
+        "faucetSats": 111000,
+        "accountingBalanced": true
+      }
+    }
+  },
+  "identities": {
+    "buyer": {
+      "npub": "npub1uk4tcynr3nwps7ggyyv0lg5xdnmlv5gyktnpdckskznq7hpy7nrq74j0ea",
+      "pubkey": "e5aabc12638cdc1879082118ffa2866cf7f65104b2e616e2d0b0a60f5c24f4c6",
+      "bitcoinWallet": "tb1qamts5s0c7gaf4m2m5x55pvphatapdkh895pdz0",
+      "bitcoinPubkey": "02ea3e5e234a5e18685b559e14316a76cfb8a2a64e9dc2f51c093d3a454b52ae0c"
+    },
+    "seller": {
+      "npub": "npub1kqcrca8clrjqrgdcgrfrjndll8pt6cdllxwzu6mqzkzae6p9f8ls6vs7kl",
+      "pubkey": "b0303c74f8f8e401a1b840d2394dbff9c2bd61bff99c2e6b601585dce82549ff",
+      "bitcoinWallet": "tb1q8rcauh3v0esuc3rr0wgsm6gcwytjmrz7alr0nk",
+      "bitcoinPubkey": "03e388f078b5dc9ac006c8b2903b9d3d5195b828dfb766edeaac30ddc2593eec96"
+    },
+    "arbitrator": {
+      "npub": "npub1u47p07fcgy0u0n474h9jhxtdngz2dl63rck8p7u3dp5rpktqtp8szkyzf7",
+      "pubkey": "e57c17f938411fc7cebeadcb2b996d9a04a6ff511e2c70fb91686830d960584f",
+      "bitcoinWallet": "tb1qw3jvpgr6rdv84htrgsg9pwxdsg3v34u5gh2e3s",
+      "bitcoinPubkey": "026ca4423de078a2b5f00e9a5819c15a05b8e19c8886887807a1b11f59e1e0bbb8"
+    }
+  },
+  "steps": [
+    {
+      "at": "2026-12-29T12:38:54.676Z",
+      "name": "clients-ready",
+      "data": {
+        "identities": {
+          "buyer": {
+            "npub": "npub1uk4tcynr3nwps7ggyyv0lg5xdnmlv5gyktnpdckskznq7hpy7nrq74j0ea",
+            "pubkey": "e5aabc12638cdc1879082118ffa2866cf7f65104b2e616e2d0b0a60f5c24f4c6",
+            "bitcoinWallet": "tb1qamts5s0c7gaf4m2m5x55pvphatapdkh895pdz0",
+            "bitcoinPubkey": "02ea3e5e234a5e18685b559e14316a76cfb8a2a64e9dc2f51c093d3a454b52ae0c"
+          },
+          "seller": {
+            "npub": "npub1kqcrca8clrjqrgdcgrfrjndll8pt6cdllxwzu6mqzkzae6p9f8ls6vs7kl",
+            "pubkey": "b0303c74f8f8e401a1b840d2394dbff9c2bd61bff99c2e6b601585dce82549ff",
+            "bitcoinWallet": "tb1q8rcauh3v0esuc3rr0wgsm6gcwytjmrz7alr0nk",
+            "bitcoinPubkey": "03e388f078b5dc9ac006c8b2903b9d3d5195b828dfb766edeaac30ddc2593eec96"
+          },
+          "arbitrator": {
+            "npub": "npub1u47p07fcgy0u0n474h9jhxtdngz2dl63rck8p7u3dp5rpktqtp8szkyzf7",
+            "pubkey": "e57c17f938411fc7cebeadcb2b996d9a04a6ff511e2c70fb91686830d960584f",
+            "bitcoinWallet": "tb1qw3jvpgr6rdv84htrgsg9pwxdsg3v34u5gh2e3s",
+            "bitcoinPubkey": "026ca4423de078a2b5f00e9a5819c15a05b8e19c8886887807a1b11f59e1e0bbb8"
+          }
+        },
+        "walletsMatchedDerivation": true
+      }
+    },
+    {
+      "at": "2026-12-29T12:38:54.743Z",
+      "name": "store-published",
+      "data": {
+        "address": "30070:b0303c74f8f8e401a1b840d2394dbff9c2bd61bff99c2e6b601585dce82549ff:store-b0303c74f8f8e401",
+        "eventId": "67d4fb468faa76613e70c80c141a9f775a82d8ba966591b65e8c1c8089914ebe",
+        "products": [
+          {
+            "id": "prd-ok",
+            "name": "Testnet Proof Coffee Beans",
+            "price": 5,
+            "currency": "USD"
+          },
+          {
+            "id": "prd-refund",
+            "name": "Testnet Proof Refund Widget",
+            "price": 5,
+            "currency": "USD"
+          },
+          {
+            "id": "prd-release",
+            "name": "Testnet Proof Release Widget",
+            "price": 5,
+            "currency": "USD"
+          }
+        ]
+      }
+    },
+    {
+      "at": "2026-12-29T12:38:54.795Z",
+      "name": "arbitrator-profile-published",
+      "data": {
+        "pubkey": "e57c17f938411fc7cebeadcb2b996d9a04a6ff511e2c70fb91686830d960584f",
+        "npub": "npub1u47p07fcgy0u0n474h9jhxtdngz2dl63rck8p7u3dp5rpktqtp8szkyzf7",
+        "payoutAddress": "tb1qw3jvpgr6rdv84htrgsg9pwxdsg3v34u5gh2e3s",
+        "bitcoinPubkey": "026ca4423de078a2b5f00e9a5819c15a05b8e19c8886887807a1b11f59e1e0bbb8",
+        "feePolicy": {
+          "type": "flat",
+          "flatFeeSats": 2000
+        },
+        "networks": [
+          "testnet"
+        ]
+      }
+    },
+    {
+      "at": "2026-12-29T12:38:56.163Z",
+      "name": "orders-checkout-and-2of3-contracts-matched",
+      "data": {
+        "ok": {
+          "orderId": "ord_my8p047l_aa02bac82647f3dd",
+          "product": "Testnet Proof Coffee Beans",
+          "totalSats": 5000,
+          "escrowAmountSats": 7000,
+          "arbitratorFeeSats": 2000,
+          "escrowAddress": "tb1qwf3m5a6nrk3ms82jvmy3hmvmyvjrr8d9eqcrr5yj3raw5wgycz6s9wegpl",
+          "termsHash": "248597d241da5e557e0d52336c1ee4bd28097da7f2c9a0ebcfd0ddb2db6753bf"
+        },
+        "refund": {
+          "orderId": "ord_my8p052r_a8e69d1640a8a469",
+          "product": "Testnet Proof Refund Widget",
+          "totalSats": 5000,
+          "escrowAmountSats": 7000,
+          "arbitratorFeeSats": 2000,
+          "escrowAddress": "tb1q5fep757s862yqsgfp5vd4zgc57k0l7y76ayqzzmu9eltzsvrzw5suxp8wk",
+          "termsHash": "167b4af32fd59b3a14e5c02a0fa135fc03e96351ba42ae85909493c60d6221a0"
+        },
+        "release": {
+          "orderId": "ord_my8p056f_ad20cc62571413f5",
+          "product": "Testnet Proof Release Widget",
+          "totalSats": 5000,
+          "escrowAmountSats": 7000,
+          "arbitratorFeeSats": 2000,
+          "escrowAddress": "tb1q4sqre3wvjxvsyw73a2jkml7v0xkz8ld5r3gxjt46pe4zzewurd3sefeupj",
+          "termsHash": "3ddbd89d09c84471bb7b644cc2c182c86108cf8f9e7385f07a9d7bb0b7692d94"
+        }
+      }
+    },
+    {
+      "at": "2026-12-29T12:38:56.985Z",
+      "name": "faucet-request-confirmed",
+      "data": {
+        "source": "https://bitcoinfaucet.uo1.net/ (testnet4)",
+        "amountSats": 111000,
+        "address": "tb1qamts5s0c7gaf4m2m5x55pvphatapdkh895pdz0",
+        "explorer": "https://mempool.space/testnet4/tx/9a48f525f2ce4bc9e789617901ad8cbac675dda2d55dc11a2321d245db736bd2",
+        "tx": {
+          "txid": "9a48f525f2ce4bc9e789617901ad8cbac675dda2d55dc11a2321d245db736bd2",
+          "explorer": "https://mempool.space/testnet4/tx/9a48f525f2ce4bc9e789617901ad8cbac675dda2d55dc11a2321d245db736bd2",
+          "status": {
+            "confirmed": true,
+            "block_height": 169082,
+            "block_hash": "000000000000000019322f302d70a61f5318c425531f48ebc437af3651f5162c",
+            "block_time": 1798545301
+          },
+          "confirmations": 9,
+          "blockHeight": 169082,
+          "blockHash": "000000000000000019322f302d70a61f5318c425531f48ebc437af3651f5162c",
+          "blockTime": 1798545301,
+          "fee": 1720,
+          "vsize": 172,
+          "inputs": [
+            {
+              "txid": "8c0360856b8dd9876532919cbc6371d0c9385616375f83928cb4267cb8aab534",
+              "vout": 0,
+              "prevoutAddress": "tb1q4lnx2whfycgm3utuw2csvsq6wpu7gy6r2pf63r",
+              "prevoutValue": 4770134731
+            }
+          ],
+          "outputs": [
+            {
+              "vout": 0,
+              "address": "tb1qamts5s0c7gaf4m2m5x55pvphatapdkh895pdz0",
+              "value": 111000,
+              "type": "v0_p2wpkh"
+            },
+            {
+              "vout": 1,
+              "address": "tb1q8kqr33frgnnxj0mh676r0fx4ae6zj0fdqqxa2r",
+              "value": 10920400,
+              "type": "v0_p2wpkh"
+            },
+            {
+              "vout": 2,
+              "address": "tb1qfg8rq6um6zrxg4jdsk6wm0ev7hpvke57ye492a",
+              "value": 4759101611,
+              "type": "v0_p2wpkh"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "at": "2026-12-29T12:53:45.760Z",
+      "name": "funding-tx-confirmed",
+      "data": {
+        "txid": "cf44c2c07ae2650028a8bdf67050601632595d0b8c62bd034f07673f1bb18422",
+        "blockHeight": 169091,
+        "confirmations": 5
+      }
+    },
+    {
+      "at": "2026-12-29T12:53:46.708Z",
+      "name": "escrow-funding-confirmed-on-chain",
+      "data": {
+        "ok": {
+          "actionId": "7f10d8dfc540084069dd688b1703729242a3c3f5914ecbd28ba2ac6e6c7b14a9",
+          "txid": "cf44c2c07ae2650028a8bdf67050601632595d0b8c62bd034f07673f1bb18422",
+          "vout": 0,
+          "valueSats": 7000
+        },
+        "refund": {
+          "actionId": "2ba537a01cea93e08cde0aa99ed9d62ffd80756690fe07660090e12c87d35493",
+          "txid": "cf44c2c07ae2650028a8bdf67050601632595d0b8c62bd034f07673f1bb18422",
+          "vout": 1,
+          "valueSats": 7000
+        },
+        "release": {
+          "actionId": "f76ff8189e9b84a08f4e044914de9bedf01edaa4ebb20e546864af91c7619ad7",
+          "txid": "cf44c2c07ae2650028a8bdf67050601632595d0b8c62bd034f07673f1bb18422",
+          "vout": 2,
+          "valueSats": 7000
+        }
+      }
+    },
+    {
+      "at": "2026-12-29T12:53:46.999Z",
+      "name": "scenario-no-conflict-release-broadcast",
+      "data": {
+        "orderId": "ord_my8p047l_aa02bac82647f3dd",
+        "txid": "72a7a723d87a5f119c4021467b668cec0f16812d98e2f899cac9c805fd5d99ec",
+        "releasePsbtActor": "e5aabc12638cdc1879082118ffa2866cf7f65104b2e616e2d0b0a60f5c24f4c6",
+        "releasedActor": "b0303c74f8f8e401a1b840d2394dbff9c2bd61bff99c2e6b601585dce82549ff"
+      }
+    },
+    {
+      "at": "2026-12-29T12:53:47.370Z",
+      "name": "scenario-conflict-arbitration-refund-broadcast",
+      "data": {
+        "orderId": "ord_my8p052r_a8e69d1640a8a469",
+        "disputeId": "dsp_my8pj8nu_caaf869483dc",
+        "decision": "refund",
+        "txid": "04584b3c5c4417a763f3cc5fa8861dfbc6a0fd15525a6c70b42565f7dd76e991",
+        "arbitratorInboxRecordPresent": false,
+        "sellerInboxRecordPresent": true
+      }
+    },
+    {
+      "at": "2026-12-29T12:53:47.731Z",
+      "name": "scenario-conflict-arbitration-release-broadcast",
+      "data": {
+        "orderId": "ord_my8p056f_ad20cc62571413f5",
+        "disputeId": "dsp_my8pj8ym_3462543bd4e6",
+        "decision": "release",
+        "txid": "1ae562e8eb6dae7dd0d73e3364d790f024a3bb869c991a5e4d5d5cc45098fe10"
+      }
+    },
+    {
+      "at": "2026-12-29T12:56:24.021Z",
+      "name": "spend-transactions-confirmed-and-verified",
+      "data": {
+        "ok": {
+          "txid": "72a7a723d87a5f119c4021467b668cec0f16812d98e2f899cac9c805fd5d99ec",
+          "block": null
+        },
+        "refund": {
+          "txid": "04584b3c5c4417a763f3cc5fa8861dfbc6a0fd15525a6c70b42565f7dd76e991",
+          "block": null
+        },
+        "release": {
+          "txid": "1ae562e8eb6dae7dd0d73e3364d790f024a3bb869c991a5e4d5d5cc45098fe10",
+          "block": null
+        }
+      }
+    }
+  ],
+  "orders": {
+    "ok": {
+      "label": "no-conflict",
+      "productId": "prd-ok",
+      "productName": "Testnet Proof Coffee Beans",
+      "orderId": "ord_my8p047l_aa02bac82647f3dd",
+      "termsHash": "248597d241da5e557e0d52336c1ee4bd28097da7f2c9a0ebcfd0ddb2db6753bf",
+      "snapshot": {
+        "items": [
+          {
+            "productId": "prd-ok",
+            "name": "Testnet Proof Coffee Beans",
+            "description": "No-conflict purchase for Bitcoin testnet proof",
+            "category": "Food & Beverages",
+            "categoryIds": [
+              "food-beverages"
+            ],
+            "quantity": 1,
+            "unitPriceMinor": 500,
+            "currency": "USD",
+            "lineSubtotalMinor": 500,
+            "lineSats": 5000
+          }
+        ],
+        "subtotalMinor": 500,
+        "shippingMinor": 0,
+        "totalMinor": 500,
+        "totalSats": 5000,
+        "escrowAmountSats": 7000,
+        "currency": "USD",
+        "arbitrator": {
+          "pubkey": "e57c17f938411fc7cebeadcb2b996d9a04a6ff511e2c70fb91686830d960584f",
+          "btcPubkey": "026ca4423de078a2b5f00e9a5819c15a05b8e19c8886887807a1b11f59e1e0bbb8",
+          "name": "Testnet Proof Independent Arbitrator",
+          "feeSats": 2000,
+          "payoutAddress": "tb1qw3jvpgr6rdv84htrgsg9pwxdsg3v34u5gh2e3s"
+        },
+        "escrow": {
+          "network": "testnet",
+          "confirmationTarget": 1,
+          "buyerBtcPubkey": "033c659530b4765094d2a790bb4203fad5e72bc357e07f4e06d6ec7ee6c9310629",
+          "sellerBtcPubkey": "",
+          "arbitratorBtcPubkey": "026ca4423de078a2b5f00e9a5819c15a05b8e19c8886887807a1b11f59e1e0bbb8",
+          "buyerRefundAddress": "tb1qamts5s0c7gaf4m2m5x55pvphatapdkh895pdz0",
+          "sellerPayoutAddress": "tb1q8rcauh3v0esuc3rr0wgsm6gcwytjmrz7alr0nk",
+          "escrowAddress": "",
+          "witnessScript": "",
+          "minerFeeSats": 2500
+        },
+        "createdAt": 1798547934801,
+        "expiresAt": 1798720734801
+      },
+      "contract": {
+        "v": 2,
+        "orderId": "ord_my8p047l_aa02bac82647f3dd",
+        "buyerPubkey": "e5aabc12638cdc1879082118ffa2866cf7f65104b2e616e2d0b0a60f5c24f4c6",
+        "sellerPubkey": "b0303c74f8f8e401a1b840d2394dbff9c2bd61bff99c2e6b601585dce82549ff",
+        "arbitratorPubkey": "e57c17f938411fc7cebeadcb2b996d9a04a6ff511e2c70fb91686830d960584f",
+        "buyerBtcPubkey": "033c659530b4765094d2a790bb4203fad5e72bc357e07f4e06d6ec7ee6c9310629",
+        "sellerBtcPubkey": "0391518fa0a3ae51e0c526c36e520e112edf37f19048fdc808349588b1027f82d0",
+        "arbitratorBtcPubkey": "026ca4423de078a2b5f00e9a5819c15a05b8e19c8886887807a1b11f59e1e0bbb8",
+        "escrowAddress": "tb1qwf3m5a6nrk3ms82jvmy3hmvmyvjrr8d9eqcrr5yj3raw5wgycz6s9wegpl",
+        "witnessScript": "5221033c659530b4765094d2a790bb4203fad5e72bc357e07f4e06d6ec7ee6c9310629210391518fa0a3ae51e0c526c36e520e112edf37f19048fdc808349588b1027f82d021026ca4423de078a2b5f00e9a5819c15a05b8e19c8886887807a1b11f59e1e0bbb853ae",
+        "buyerRefundAddress": "tb1qamts5s0c7gaf4m2m5x55pvphatapdkh895pdz0",
+        "sellerPayoutAddress": "tb1q8rcauh3v0esuc3rr0wgsm6gcwytjmrz7alr0nk",
+        "arbitratorPayoutAddress": "tb1qw3jvpgr6rdv84htrgsg9pwxdsg3v34u5gh2e3s",
+        "network": "testnet",
+        "amountSats": 7000,
+        "feeSats": 2500,
+        "arbitratorFeeSats": 2000,
+        "confirmationTarget": 1,
+        "orderTermsHash": "248597d241da5e557e0d52336c1ee4bd28097da7f2c9a0ebcfd0ddb2db6753bf",
+        "createdAt": 1798547934829,
+        "contractEventIds": {
+          "seller": "204a27a6a9dc87d30e654fc9891718d737eebaa52f84bf8c79f9d4a35302b7a5",
+          "buyer": "e9dd388155e3afd3bbf57c71ef732b4c921d989c73e8571fc4d1d1a5d90ee0cc",
+          "arbitrator": "ec226a821fdde8f4948a80271872707195778d43a5b8b5c2afb6758467e21947"
+        }
+      },
+      "funding": {
+        "actionId": "7f10d8dfc540084069dd688b1703729242a3c3f5914ecbd28ba2ac6e6c7b14a9",
+        "txid": "cf44c2c07ae2650028a8bdf67050601632595d0b8c62bd034f07673f1bb18422",
+        "vout": 0,
+        "valueSats": 7000
+      },
+      "actions": {
+        "delivered": "83e47375f3e506287ecfc5b3e48a1e33eddd17250464194141334286a8ffc036",
+        "releasePsbt": "87ff507381369e81d895e9f272b24a8eae58cbb57b29dcb794c53ea21ed4b339",
+        "releasePsbtBase64Length": 516,
+        "releasePsbtActor": "e5aabc12638cdc1879082118ffa2866cf7f65104b2e616e2d0b0a60f5c24f4c6",
+        "released": "0ecd318397118574f95a211671fc2d2b116ddf2cb24db0228de3598d01c07ae6",
+        "releasedActor": "b0303c74f8f8e401a1b840d2394dbff9c2bd61bff99c2e6b601585dce82549ff",
+        "releasedTxid": "72a7a723d87a5f119c4021467b668cec0f16812d98e2f899cac9c805fd5d99ec",
+        "releasedTxHex": "020000000001012284b11b3f67074f03bd628c0b5d593216605070f6bda8280065e27ac0c244cf0000000000ffffffff02c40900000000000016001438f1de5e2c7e61cc44637b910de91871172d8c5ed0070000000000001600147464c0a07a1b587add63441050b8cd8222c8d79404004730440220760c5d983ecc419f953a40b3c49e9317cbc87f347513fdb5e112cb1a5adc366d02202616db0a7955f37392db9aa5aee39bafcef662ac4355a7f701e961fa3af235130147304402206423f6871179c203b13b1f4b5049bc7f73d49da2b6972d055598e4a4f4a2b2e702200ba581f4989aa80506aed5ec2d0af59db7d940e96720afaf5dfc030bdf9e3e2a01695221033c659530b4765094d2a790bb4203fad5e72bc357e07f4e06d6ec7ee6c9310629210391518fa0a3ae51e0c526c36e520e112edf37f19048fdc808349588b1027f82d021026ca4423de078a2b5f00e9a5819c15a05b8e19c8886887807a1b11f59e1e0bbb853ae00000000"
+      },
+      "final": {
+        "escrowStatusBuyer": "released",
+        "escrowStatusSeller": "released",
+        "escrowReleased": true,
+        "escrowRefunded": false,
+        "paymentState": "PAYMENT_RELEASED",
+        "chainState": "PAYMENT_RELEASED",
+        "depositTxid": "cf44c2c07ae2650028a8bdf67050601632595d0b8c62bd034f07673f1bb18422",
+        "depositVout": 0,
+        "depositConfirmations": 14,
+        "releaseTxid": "72a7a723d87a5f119c4021467b668cec0f16812d98e2f899cac9c805fd5d99ec",
+        "refundTxid": null,
+        "releaseConfirmations": 8,
+        "refundConfirmations": 0,
+        "orderState": "PAYMENT_RELEASED",
+        "releasePsbtActor": "e5aabc12638cdc1879082118ffa2866cf7f65104b2e616e2d0b0a60f5c24f4c6",
+        "releasedActor": "b0303c74f8f8e401a1b840d2394dbff9c2bd61bff99c2e6b601585dce82549ff",
+        "sellerPaymentState": "PAYMENT_RELEASED",
+        "sellerOrderState": "PAYMENT_RELEASED",
+        "arbitratorEscrowStatus": "released",
+        "arbitratorDisputeInboxRecordPresent": false,
+        "trackerRecoveredToExpected": true,
+        "expectedState": "PAYMENT_RELEASED",
+        "escrowHistory": [
+          {
+            "at": 1798552682368,
+            "state": "AWAITING_PAYMENT",
+            "detail": "Escrow payment tracking started"
+          },
+          {
+            "at": 1798552682399,
+            "state": "AWAITING_PAYMENT",
+            "detail": "Release transaction broadcast — awaiting blockchain confirmation",
+            "txid": "72a7a723d87a5f119c4021467b668cec0f16812d98e2f899cac9c805fd5d99ec"
+          },
+          {
+            "at": 1798552684803,
+            "state": "PAYMENT_RELEASED",
+            "detail": "Release transaction confirmed on-chain",
+            "txid": "cf44c2c07ae2650028a8bdf67050601632595d0b8c62bd034f07673f1bb18422",
+            "confirmations": 14
+          }
+        ],
+        "capturedAt": "2026-12-29T13:58:06.907Z",
+        "capturedTipHeight": 169104,
+        "capturedTipHash": "000000000e85703e2998a93a4bcc007f4bffb63d23d1b10dfabdd24407aad4ad"
+      },
+      "relayActions": [
+        {
+          "eventId": "0ecd318397118574f95a211671fc2d2b116ddf2cb24db0228de3598d01c07ae6",
+          "pubkey": "b0303c74f8f8e401a1b840d2394dbff9c2bd61bff99c2e6b601585dce82549ff",
+          "action": "released",
+          "orderId": "ord_my8p047l_aa02bac82647f3dd",
+          "actorPubkey": "b0303c74f8f8e401a1b840d2394dbff9c2bd61bff99c2e6b601585dce82549ff",
+          "createdAt": 1798548826962,
+          "decision": null,
+          "reason": null,
+          "txid": "72a7a723d87a5f119c4021467b668cec0f16812d98e2f899cac9c805fd5d99ec",
+          "hasPsbt": false
+        },
+        {
+          "eventId": "37290f5ab36b90fad1ddd6cb7fbc2ca33a1714b1dcea6ab14547dab3d85b437c",
+          "pubkey": "e5aabc12638cdc1879082118ffa2866cf7f65104b2e616e2d0b0a60f5c24f4c6",
+          "action": "funded",
+          "orderId": "ord_my8p047l_aa02bac82647f3dd",
+          "actorPubkey": "e5aabc12638cdc1879082118ffa2866cf7f65104b2e616e2d0b0a60f5c24f4c6",
+          "createdAt": 1798548826344,
+          "decision": null,
+          "reason": null,
+          "txid": "cf44c2c07ae2650028a8bdf67050601632595d0b8c62bd034f07673f1bb18422",
+          "hasPsbt": false
+        },
+        {
+          "eventId": "7f10d8dfc540084069dd688b1703729242a3c3f5914ecbd28ba2ac6e6c7b14a9",
+          "pubkey": "e5aabc12638cdc1879082118ffa2866cf7f65104b2e616e2d0b0a60f5c24f4c6",
+          "action": "funded",
+          "orderId": "ord_my8p047l_aa02bac82647f3dd",
+          "actorPubkey": "e5aabc12638cdc1879082118ffa2866cf7f65104b2e616e2d0b0a60f5c24f4c6",
+          "createdAt": 1798548826058,
+          "decision": null,
+          "reason": null,
+          "txid": "cf44c2c07ae2650028a8bdf67050601632595d0b8c62bd034f07673f1bb18422",
+          "hasPsbt": false
+        },
+        {
+          "eventId": "83e47375f3e506287ecfc5b3e48a1e33eddd17250464194141334286a8ffc036",
+          "pubkey": "b0303c74f8f8e401a1b840d2394dbff9c2bd61bff99c2e6b601585dce82549ff",
+          "action": "delivered",
+          "orderId": "ord_my8p047l_aa02bac82647f3dd",
+          "actorPubkey": "b0303c74f8f8e401a1b840d2394dbff9c2bd61bff99c2e6b601585dce82549ff",
+          "createdAt": 1798548826709,
+          "decision": null,
+          "reason": null,
+          "txid": null,
+          "hasPsbt": false
+        },
+        {
+          "eventId": "87ff507381369e81d895e9f272b24a8eae58cbb57b29dcb794c53ea21ed4b339",
+          "pubkey": "e5aabc12638cdc1879082118ffa2866cf7f65104b2e616e2d0b0a60f5c24f4c6",
+          "action": "release-psbt",
+          "orderId": "ord_my8p047l_aa02bac82647f3dd",
+          "actorPubkey": "e5aabc12638cdc1879082118ffa2866cf7f65104b2e616e2d0b0a60f5c24f4c6",
+          "createdAt": 1798548826771,
+          "decision": null,
+          "reason": null,
+          "txid": null,
+          "hasPsbt": true
+        }
+      ],
+      "duplicateActions": [
+        [
+          "funded",
+          2
+        ]
+      ]
+    },
+    "refund": {
+      "label": "conflict-refund",
+      "productId": "prd-refund",
+      "productName": "Testnet Proof Refund Widget",
+      "orderId": "ord_my8p052r_a8e69d1640a8a469",
+      "termsHash": "167b4af32fd59b3a14e5c02a0fa135fc03e96351ba42ae85909493c60d6221a0",
+      "snapshot": {
+        "items": [
+          {
+            "productId": "prd-refund",
+            "name": "Testnet Proof Refund Widget",
+            "description": "Conflict disputed and resolved by arbitration refund",
+            "category": "Electronics",
+            "categoryIds": [
+              "electronics"
+            ],
+            "quantity": 1,
+            "unitPriceMinor": 500,
+            "currency": "USD",
+            "lineSubtotalMinor": 500,
+            "lineSats": 5000
+          }
+        ],
+        "subtotalMinor": 500,
+        "shippingMinor": 0,
+        "totalMinor": 500,
+        "totalSats": 5000,
+        "escrowAmountSats": 7000,
+        "currency": "USD",
+        "arbitrator": {
+          "pubkey": "e57c17f938411fc7cebeadcb2b996d9a04a6ff511e2c70fb91686830d960584f",
+          "btcPubkey": "026ca4423de078a2b5f00e9a5819c15a05b8e19c8886887807a1b11f59e1e0bbb8",
+          "name": "Testnet Proof Independent Arbitrator",
+          "feeSats": 2000,
+          "payoutAddress": "tb1qw3jvpgr6rdv84htrgsg9pwxdsg3v34u5gh2e3s"
+        },
+        "escrow": {
+          "network": "testnet",
+          "confirmationTarget": 1,
+          "buyerBtcPubkey": "03623c60b68462d802b3c9154bce62c21968b03eb225a2299b9d27e4dd971b57e1",
+          "sellerBtcPubkey": "",
+          "arbitratorBtcPubkey": "026ca4423de078a2b5f00e9a5819c15a05b8e19c8886887807a1b11f59e1e0bbb8",
+          "buyerRefundAddress": "tb1qamts5s0c7gaf4m2m5x55pvphatapdkh895pdz0",
+          "sellerPayoutAddress": "tb1q8rcauh3v0esuc3rr0wgsm6gcwytjmrz7alr0nk",
+          "escrowAddress": "",
+          "witnessScript": "",
+          "minerFeeSats": 2500
+        },
+        "createdAt": 1798547935923,
+        "expiresAt": 1798720735923
+      },
+      "contract": {
+        "v": 2,
+        "orderId": "ord_my8p052r_a8e69d1640a8a469",
+        "buyerPubkey": "e5aabc12638cdc1879082118ffa2866cf7f65104b2e616e2d0b0a60f5c24f4c6",
+        "sellerPubkey": "b0303c74f8f8e401a1b840d2394dbff9c2bd61bff99c2e6b601585dce82549ff",
+        "arbitratorPubkey": "e57c17f938411fc7cebeadcb2b996d9a04a6ff511e2c70fb91686830d960584f",
+        "buyerBtcPubkey": "03623c60b68462d802b3c9154bce62c21968b03eb225a2299b9d27e4dd971b57e1",
+        "sellerBtcPubkey": "0219c53ceaa7bc1994dc7f0ce1eb494d083211f08cf61a99c18fd36103209a0083",
+        "arbitratorBtcPubkey": "026ca4423de078a2b5f00e9a5819c15a05b8e19c8886887807a1b11f59e1e0bbb8",
+        "escrowAddress": "tb1q5fep757s862yqsgfp5vd4zgc57k0l7y76ayqzzmu9eltzsvrzw5suxp8wk",
+        "witnessScript": "522103623c60b68462d802b3c9154bce62c21968b03eb225a2299b9d27e4dd971b57e1210219c53ceaa7bc1994dc7f0ce1eb494d083211f08cf61a99c18fd36103209a008321026ca4423de078a2b5f00e9a5819c15a05b8e19c8886887807a1b11f59e1e0bbb853ae",
+        "buyerRefundAddress": "tb1qamts5s0c7gaf4m2m5x55pvphatapdkh895pdz0",
+        "sellerPayoutAddress": "tb1q8rcauh3v0esuc3rr0wgsm6gcwytjmrz7alr0nk",
+        "arbitratorPayoutAddress": "tb1qw3jvpgr6rdv84htrgsg9pwxdsg3v34u5gh2e3s",
+        "network": "testnet",
+        "amountSats": 7000,
+        "feeSats": 2500,
+        "arbitratorFeeSats": 2000,
+        "confirmationTarget": 1,
+        "orderTermsHash": "167b4af32fd59b3a14e5c02a0fa135fc03e96351ba42ae85909493c60d6221a0",
+        "createdAt": 1798547935961,
+        "contractEventIds": {
+          "seller": "17c1b0f9ffd323c16441a9874e9e8ee70888d42528621283eee1a8670645e509",
+          "buyer": "8e54bd1144a935eabe7a434dd2fdb85671cd581dd7758a08badc0b1b063f68ba",
+          "arbitrator": "06ee63f56894abd094fcabac466ce8d6849ac6edf5e1f2f5c983df0c0619219b"
+        }
+      },
+      "funding": {
+        "actionId": "2ba537a01cea93e08cde0aa99ed9d62ffd80756690fe07660090e12c87d35493",
+        "txid": "cf44c2c07ae2650028a8bdf67050601632595d0b8c62bd034f07673f1bb18422",
+        "vout": 1,
+        "valueSats": 7000
+      },
+      "dispute": {
+        "disputeId": "dsp_my8pj8nu_caaf869483dc",
+        "reason": "not_delivered",
+        "openedBy": "e5aabc12638cdc1879082118ffa2866cf7f65104b2e616e2d0b0a60f5c24f4c6",
+        "statusAtOpen": "open",
+        "sellerDisputeRecordPresent": true,
+        "arbitratorDisputeInboxRecordPresent": false,
+        "evidenceHash": "be7604de10f84a483d3eb5fee0b33fa32ae60ed487c9db10b5bfd3624a70604c",
+        "arbitrationAcceptedAction": "5039901d432b450f61c3cf95f36efb98d8b6ff3acfa9a40bc0cebb26f78b74ab",
+        "decisionAction": "cb3e1615b701ff32a87ea25fd4413ca4c4e76a798ee457a8c4595cb5efd1ca3d",
+        "decision": "refund",
+        "decisionReason": "Testnet proof: evidence supports buyer refund",
+        "decisionActor": "e57c17f938411fc7cebeadcb2b996d9a04a6ff511e2c70fb91686830d960584f"
+      },
+      "actions": {
+        "refundPsbt": "bfee4de74c11003a9f55466d0be49df4be083dae627df3d1e88440017535a31a",
+        "refundPsbtBase64Length": 516,
+        "refundPsbtActor": "e5aabc12638cdc1879082118ffa2866cf7f65104b2e616e2d0b0a60f5c24f4c6",
+        "refunded": "da429df089accab45ff8659de595e0e063faed00e2d7aeedf5d5ed15a51cbdca",
+        "refundedActor": "e57c17f938411fc7cebeadcb2b996d9a04a6ff511e2c70fb91686830d960584f",
+        "refundedTxid": "04584b3c5c4417a763f3cc5fa8861dfbc6a0fd15525a6c70b42565f7dd76e991",
+        "refundedTxHex": "020000000001012284b11b3f67074f03bd628c0b5d593216605070f6bda8280065e27ac0c244cf0100000000ffffffff02c409000000000000160014eed70a41f8f23a9aed5ba1a940b037eafa16dae7d0070000000000001600147464c0a07a1b587add63441050b8cd8222c8d794040047304402206433a917c661e3982296635269dd58b55998a43f7e106fd46985d328a22a57b402200e877a9b372c32af0275eeae1ac8a20d6324fb919dcb2f49a17649b7049718bb014730440220542166592285a16cf8bd8972e2ac52157225bc06cffaf35b756613988e58d34a022001b2c883e931f6dd1d50caa45daea035a4a68b62eb7a586572295e432150dcd60169522103623c60b68462d802b3c9154bce62c21968b03eb225a2299b9d27e4dd971b57e1210219c53ceaa7bc1994dc7f0ce1eb494d083211f08cf61a99c18fd36103209a008321026ca4423de078a2b5f00e9a5819c15a05b8e19c8886887807a1b11f59e1e0bbb853ae00000000"
+      },
+      "final": {
+        "escrowStatusBuyer": "refunded",
+        "escrowStatusSeller": "refunded",
+        "escrowReleased": false,
+        "escrowRefunded": true,
+        "paymentState": "REFUNDED",
+        "chainState": "REFUNDED",
+        "depositTxid": "cf44c2c07ae2650028a8bdf67050601632595d0b8c62bd034f07673f1bb18422",
+        "depositVout": 1,
+        "depositConfirmations": 14,
+        "releaseTxid": null,
+        "refundTxid": "04584b3c5c4417a763f3cc5fa8861dfbc6a0fd15525a6c70b42565f7dd76e991",
+        "releaseConfirmations": 0,
+        "refundConfirmations": 8,
+        "orderState": "REFUNDED",
+        "releasePsbtActor": null,
+        "releasedActor": null,
+        "sellerPaymentState": "REFUNDED",
+        "sellerOrderState": "REFUNDED",
+        "arbitratorEscrowStatus": "refunded",
+        "arbitratorDisputeInboxRecordPresent": false,
+        "trackerRecoveredToExpected": true,
+        "expectedState": "REFUNDED",
+        "escrowHistory": [
+          {
+            "at": 1798552682378,
+            "state": "AWAITING_PAYMENT",
+            "detail": "Escrow payment tracking started"
+          },
+          {
+            "at": 1798552682485,
+            "state": "UNDER_ARBITRATION",
+            "detail": "Arbitrator accepted the dispute"
+          },
+          {
+            "at": 1798552682507,
+            "state": "AWAITING_PAYMENT",
+            "detail": "Refund PSBT signed — waiting for a second participant co-signature"
+          },
+          {
+            "at": 1798552682518,
+            "state": "AWAITING_PAYMENT",
+            "detail": "Refund transaction broadcast — awaiting blockchain confirmation",
+            "txid": "04584b3c5c4417a763f3cc5fa8861dfbc6a0fd15525a6c70b42565f7dd76e991"
+          },
+          {
+            "at": 1798552684718,
+            "state": "REFUNDED",
+            "detail": "Refund transaction confirmed on-chain",
+            "txid": "cf44c2c07ae2650028a8bdf67050601632595d0b8c62bd034f07673f1bb18422",
+            "confirmations": 14
+          }
+        ],
+        "capturedAt": "2026-12-29T13:58:07.301Z",
+        "capturedTipHeight": 169104,
+        "capturedTipHash": "000000000e85703e2998a93a4bcc007f4bffb63d23d1b10dfabdd24407aad4ad"
+      },
+      "relayActions": [
+        {
+          "eventId": "5039901d432b450f61c3cf95f36efb98d8b6ff3acfa9a40bc0cebb26f78b74ab",
+          "pubkey": "e57c17f938411fc7cebeadcb2b996d9a04a6ff511e2c70fb91686830d960584f",
+          "action": "arbitration-accepted",
+          "orderId": "ord_my8p052r_a8e69d1640a8a469",
+          "actorPubkey": "e57c17f938411fc7cebeadcb2b996d9a04a6ff511e2c70fb91686830d960584f",
+          "createdAt": 1798548827119,
+          "decision": null,
+          "reason": null,
+          "txid": null,
+          "hasPsbt": false
+        },
+        {
+          "eventId": "854de52113b18ae7aac0497c5fc75358f0806a013fdcfc6538976d399525ac8d",
+          "pubkey": "e5aabc12638cdc1879082118ffa2866cf7f65104b2e616e2d0b0a60f5c24f4c6",
+          "action": "disputed",
+          "orderId": "ord_my8p052r_a8e69d1640a8a469",
+          "actorPubkey": "e5aabc12638cdc1879082118ffa2866cf7f65104b2e616e2d0b0a60f5c24f4c6",
+          "createdAt": 1798548827004,
+          "decision": null,
+          "reason": "Product was never delivered",
+          "txid": null,
+          "hasPsbt": false
+        },
+        {
+          "eventId": "bfee4de74c11003a9f55466d0be49df4be083dae627df3d1e88440017535a31a",
+          "pubkey": "e5aabc12638cdc1879082118ffa2866cf7f65104b2e616e2d0b0a60f5c24f4c6",
+          "action": "refund-psbt",
+          "orderId": "ord_my8p052r_a8e69d1640a8a469",
+          "actorPubkey": "e5aabc12638cdc1879082118ffa2866cf7f65104b2e616e2d0b0a60f5c24f4c6",
+          "createdAt": 1798548827175,
+          "decision": null,
+          "reason": null,
+          "txid": null,
+          "hasPsbt": true
+        },
+        {
+          "eventId": "cb3e1615b701ff32a87ea25fd4413ca4c4e76a798ee457a8c4595cb5efd1ca3d",
+          "pubkey": "e57c17f938411fc7cebeadcb2b996d9a04a6ff511e2c70fb91686830d960584f",
+          "action": "arbitration-decision",
+          "orderId": "ord_my8p052r_a8e69d1640a8a469",
+          "actorPubkey": "e57c17f938411fc7cebeadcb2b996d9a04a6ff511e2c70fb91686830d960584f",
+          "createdAt": 1798548827145,
+          "decision": "refund",
+          "reason": "Testnet proof: evidence supports buyer refund",
+          "txid": null,
+          "hasPsbt": false
+        },
+        {
+          "eventId": "da429df089accab45ff8659de595e0e063faed00e2d7aeedf5d5ed15a51cbdca",
+          "pubkey": "e57c17f938411fc7cebeadcb2b996d9a04a6ff511e2c70fb91686830d960584f",
+          "action": "refunded",
+          "orderId": "ord_my8p052r_a8e69d1640a8a469",
+          "actorPubkey": "e57c17f938411fc7cebeadcb2b996d9a04a6ff511e2c70fb91686830d960584f",
+          "createdAt": 1798548827347,
+          "decision": null,
+          "reason": null,
+          "txid": "04584b3c5c4417a763f3cc5fa8861dfbc6a0fd15525a6c70b42565f7dd76e991",
+          "hasPsbt": false
+        },
+        {
+          "eventId": "2ba537a01cea93e08cde0aa99ed9d62ffd80756690fe07660090e12c87d35493",
+          "pubkey": "e5aabc12638cdc1879082118ffa2866cf7f65104b2e616e2d0b0a60f5c24f4c6",
+          "action": "funded",
+          "orderId": "ord_my8p052r_a8e69d1640a8a469",
+          "actorPubkey": "e5aabc12638cdc1879082118ffa2866cf7f65104b2e616e2d0b0a60f5c24f4c6",
+          "createdAt": 1798548826373,
+          "decision": null,
+          "reason": null,
+          "txid": "cf44c2c07ae2650028a8bdf67050601632595d0b8c62bd034f07673f1bb18422",
+          "hasPsbt": false
+        },
+        {
+          "eventId": "c1c080f493bde31e8274b84b2ae7c5ea1d04a30c36c2380de651c89e2694f40f",
+          "pubkey": "e5aabc12638cdc1879082118ffa2866cf7f65104b2e616e2d0b0a60f5c24f4c6",
+          "action": "funded",
+          "orderId": "ord_my8p052r_a8e69d1640a8a469",
+          "actorPubkey": "e5aabc12638cdc1879082118ffa2866cf7f65104b2e616e2d0b0a60f5c24f4c6",
+          "createdAt": 1798548826657,
+          "decision": null,
+          "reason": null,
+          "txid": "cf44c2c07ae2650028a8bdf67050601632595d0b8c62bd034f07673f1bb18422",
+          "hasPsbt": false
+        }
+      ],
+      "duplicateActions": [
+        [
+          "funded",
+          2
+        ]
+      ]
+    },
+    "release": {
+      "label": "conflict-release",
+      "productId": "prd-release",
+      "productName": "Testnet Proof Release Widget",
+      "orderId": "ord_my8p056f_ad20cc62571413f5",
+      "termsHash": "3ddbd89d09c84471bb7b644cc2c182c86108cf8f9e7385f07a9d7bb0b7692d94",
+      "snapshot": {
+        "items": [
+          {
+            "productId": "prd-release",
+            "name": "Testnet Proof Release Widget",
+            "description": "Conflict disputed and resolved by arbitration release",
+            "category": "Electronics",
+            "categoryIds": [
+              "electronics"
+            ],
+            "quantity": 1,
+            "unitPriceMinor": 500,
+            "currency": "USD",
+            "lineSubtotalMinor": 500,
+            "lineSats": 5000
+          }
+        ],
+        "subtotalMinor": 500,
+        "shippingMinor": 0,
+        "totalMinor": 500,
+        "totalSats": 5000,
+        "escrowAmountSats": 7000,
+        "currency": "USD",
+        "arbitrator": {
+          "pubkey": "e57c17f938411fc7cebeadcb2b996d9a04a6ff511e2c70fb91686830d960584f",
+          "btcPubkey": "026ca4423de078a2b5f00e9a5819c15a05b8e19c8886887807a1b11f59e1e0bbb8",
+          "name": "Testnet Proof Independent Arbitrator",
+          "feeSats": 2000,
+          "payoutAddress": "tb1qw3jvpgr6rdv84htrgsg9pwxdsg3v34u5gh2e3s"
+        },
+        "escrow": {
+          "network": "testnet",
+          "confirmationTarget": 1,
+          "buyerBtcPubkey": "0240c7b13c8452f534bcfa92c3ef864d5e1c6ff5bdda05c6c027ae04f784d3d28d",
+          "sellerBtcPubkey": "",
+          "arbitratorBtcPubkey": "026ca4423de078a2b5f00e9a5819c15a05b8e19c8886887807a1b11f59e1e0bbb8",
+          "buyerRefundAddress": "tb1qamts5s0c7gaf4m2m5x55pvphatapdkh895pdz0",
+          "sellerPayoutAddress": "tb1q8rcauh3v0esuc3rr0wgsm6gcwytjmrz7alr0nk",
+          "escrowAddress": "",
+          "witnessScript": "",
+          "minerFeeSats": 2500
+        },
+        "createdAt": 1798547936055,
+        "expiresAt": 1798720736055
+      },
+      "contract": {
+        "v": 2,
+        "orderId": "ord_my8p056f_ad20cc62571413f5",
+        "buyerPubkey": "e5aabc12638cdc1879082118ffa2866cf7f65104b2e616e2d0b0a60f5c24f4c6",
+        "sellerPubkey": "b0303c74f8f8e401a1b840d2394dbff9c2bd61bff99c2e6b601585dce82549ff",
+        "arbitratorPubkey": "e57c17f938411fc7cebeadcb2b996d9a04a6ff511e2c70fb91686830d960584f",
+        "buyerBtcPubkey": "0240c7b13c8452f534bcfa92c3ef864d5e1c6ff5bdda05c6c027ae04f784d3d28d",
+        "sellerBtcPubkey": "021c89aa5d45b3b968ac687c29a87c7289c475965bc94a9b976ef3c0dd722e68cb",
+        "arbitratorBtcPubkey": "026ca4423de078a2b5f00e9a5819c15a05b8e19c8886887807a1b11f59e1e0bbb8",
+        "escrowAddress": "tb1q4sqre3wvjxvsyw73a2jkml7v0xkz8ld5r3gxjt46pe4zzewurd3sefeupj",
+        "witnessScript": "52210240c7b13c8452f534bcfa92c3ef864d5e1c6ff5bdda05c6c027ae04f784d3d28d21021c89aa5d45b3b968ac687c29a87c7289c475965bc94a9b976ef3c0dd722e68cb21026ca4423de078a2b5f00e9a5819c15a05b8e19c8886887807a1b11f59e1e0bbb853ae",
+        "buyerRefundAddress": "tb1qamts5s0c7gaf4m2m5x55pvphatapdkh895pdz0",
+        "sellerPayoutAddress": "tb1q8rcauh3v0esuc3rr0wgsm6gcwytjmrz7alr0nk",
+        "arbitratorPayoutAddress": "tb1qw3jvpgr6rdv84htrgsg9pwxdsg3v34u5gh2e3s",
+        "network": "testnet",
+        "amountSats": 7000,
+        "feeSats": 2500,
+        "arbitratorFeeSats": 2000,
+        "confirmationTarget": 1,
+        "orderTermsHash": "3ddbd89d09c84471bb7b644cc2c182c86108cf8f9e7385f07a9d7bb0b7692d94",
+        "createdAt": 1798547936085,
+        "contractEventIds": {
+          "seller": "d2a8a2ec46c68c4f341809dbd3929b66c6e687da4cf44c7adfd365fb6b104281",
+          "buyer": "b75a09183c873daf1085b5cf4fead3c7079206c66be91b4d126c76219ec44d9c",
+          "arbitrator": "08189eabff680527906269a1a132656dd0f0772f9204fa137e1f7d61f93108a8"
+        }
+      },
+      "funding": {
+        "actionId": "f76ff8189e9b84a08f4e044914de9bedf01edaa4ebb20e546864af91c7619ad7",
+        "txid": "cf44c2c07ae2650028a8bdf67050601632595d0b8c62bd034f07673f1bb18422",
+        "vout": 2,
+        "valueSats": 7000
+      },
+      "dispute": {
+        "disputeId": "dsp_my8pj8ym_3462543bd4e6",
+        "reason": "materially_different",
+        "openedBy": "e5aabc12638cdc1879082118ffa2866cf7f65104b2e616e2d0b0a60f5c24f4c6",
+        "evidenceHash": "fe7dd2e39f06781b0f82ca06e4f727ed0dd702c1d17fdda71fb1c1998670fa97",
+        "arbitrationAcceptedAction": "771d0a72fcd16c8fc88f32c402118b8228a508faad2f3564fb8f74ff23f63d7b",
+        "decisionAction": "86f251dc5e3eb7add6c0499b10c674cb377fdc725da7e8fa34d0276b209795a0",
+        "decision": "release",
+        "decisionReason": "Testnet proof: evidence supports seller; release escrow to seller",
+        "decisionActor": "e57c17f938411fc7cebeadcb2b996d9a04a6ff511e2c70fb91686830d960584f"
+      },
+      "actions": {
+        "delivered": "063a8bec6d6c1a209d9d860dbe6058107e2718d56d2145fa80e707d57469452b",
+        "releasePsbt": "118cc6ee99d5beb5a8ab5e16a442996d975aeb9c685234b0cd1900e8996fefbc",
+        "releasePsbtBase64Length": 516,
+        "releasePsbtActor": "e57c17f938411fc7cebeadcb2b996d9a04a6ff511e2c70fb91686830d960584f",
+        "released": "4c25321b4300786fa078be1eab36afa6d17f7f4e6c29195771c8df0912117608",
+        "releasedActor": "e5aabc12638cdc1879082118ffa2866cf7f65104b2e616e2d0b0a60f5c24f4c6",
+        "releasedTxId": "1ae562e8eb6dae7dd0d73e3364d790f024a3bb869c991a5e4d5d5cc45098fe10",
+        "releasedTxHex": "020000000001012284b11b3f67074f03bd628c0b5d593216605070f6bda8280065e27ac0c244cf0200000000ffffffff02c40900000000000016001438f1de5e2c7e61cc44637b910de91871172d8c5ed0070000000000001600147464c0a07a1b587add63441050b8cd8222c8d7940400483045022100d2994f736082b1eaf2a1fe405d9de018dd683445de2338af84fb61a37bdf52f3022029cf928d6a0ba21879f2dee2d87c53a3b869372aa02752b8b0b8fde0eced1429014830450221009db2d57c8e5ccefce91cb7aa3850e0fd6aaa906fc59d87b87f8c6c75cb05d42202207e4bc687c366f53d120d22889f4155befc14281d36686f4e9691e96a841b2927016952210240c7b13c8452f534bcfa92c3ef864d5e1c6ff5bdda05c6c027ae04f784d3d28d21021c89aa5d45b3b968ac687c29a87c7289c475965bc94a9b976ef3c0dd722e68cb21026ca4423de078a2b5f00e9a5819c15a05b8e19c8886887807a1b11f59e1e0bbb853ae00000000"
+      },
+      "final": {
+        "escrowStatusBuyer": "released",
+        "escrowStatusSeller": "released",
+        "escrowReleased": true,
+        "escrowRefunded": false,
+        "paymentState": "PAYMENT_RELEASED",
+        "chainState": "PAYMENT_RELEASED",
+        "depositTxid": "cf44c2c07ae2650028a8bdf67050601632595d0b8c62bd034f07673f1bb18422",
+        "depositVout": 2,
+        "depositConfirmations": 14,
+        "releaseTxid": "1ae562e8eb6dae7dd0d73e3364d790f024a3bb869c991a5e4d5d5cc45098fe10",
+        "refundTxid": null,
+        "releaseConfirmations": 8,
+        "refundConfirmations": 0,
+        "orderState": "PAYMENT_RELEASED",
+        "releasePsbtActor": "e57c17f938411fc7cebeadcb2b996d9a04a6ff511e2c70fb91686830d960584f",
+        "releasedActor": "e5aabc12638cdc1879082118ffa2866cf7f65104b2e616e2d0b0a60f5c24f4c6",
+        "sellerPaymentState": "PAYMENT_RELEASED",
+        "sellerOrderState": "PAYMENT_RELEASED",
+        "arbitratorEscrowStatus": "released",
+        "arbitratorDisputeInboxRecordPresent": false,
+        "trackerRecoveredToExpected": true,
+        "expectedState": "PAYMENT_RELEASED",
+        "escrowHistory": [
+          {
+            "at": 1798552682392,
+            "state": "AWAITING_PAYMENT",
+            "detail": "Escrow payment tracking started"
+          },
+          {
+            "at": 1798552682461,
+            "state": "AWAITING_PAYMENT",
+            "detail": "Seller marked the order delivered"
+          },
+          {
+            "at": 1798552682467,
+            "state": "AWAITING_PAYMENT",
+            "detail": "Release PSBT signed — waiting for a second participant co-signature"
+          },
+          {
+            "at": 1798552682479,
+            "state": "AWAITING_PAYMENT",
+            "detail": "Release transaction broadcast — awaiting blockchain confirmation",
+            "txid": "1ae562e8eb6dae7dd0d73e3364d790f024a3bb869c991a5e4d5d5cc45098fe10"
+          },
+          {
+            "at": 1798552684727,
+            "state": "PAYMENT_RELEASED",
+            "detail": "Release transaction confirmed on-chain",
+            "txid": "cf44c2c07ae2650028a8bdf67050601632595d0b8c62bd034f07673f1bb18422",
+            "confirmations": 14
+          }
+        ],
+        "capturedAt": "2026-12-29T13:58:07.714Z",
+        "capturedTipHeight": 169104,
+        "capturedTipHash": "000000000e85703e2998a93a4bcc007f4bffb63d23d1b10dfabdd24407aad4ad"
+      },
+      "relayActions": [
+        {
+          "eventId": "063a8bec6d6c1a209d9d860dbe6058107e2718d56d2145fa80e707d57469452b",
+          "pubkey": "b0303c74f8f8e401a1b840d2394dbff9c2bd61bff99c2e6b601585dce82549ff",
+          "action": "delivered",
+          "orderId": "ord_my8p056f_ad20cc62571413f5",
+          "actorPubkey": "b0303c74f8f8e401a1b840d2394dbff9c2bd61bff99c2e6b601585dce82549ff",
+          "createdAt": 1798548827376,
+          "decision": null,
+          "reason": null,
+          "txid": null,
+          "hasPsbt": false
+        },
+        {
+          "eventId": "118cc6ee99d5beb5a8ab5e16a442996d975aeb9c685234b0cd1900e8996fefbc",
+          "pubkey": "e57c17f938411fc7cebeadcb2b996d9a04a6ff511e2c70fb91686830d960584f",
+          "action": "release-psbt",
+          "orderId": "ord_my8p056f_ad20cc62571413f5",
+          "actorPubkey": "e57c17f938411fc7cebeadcb2b996d9a04a6ff511e2c70fb91686830d960584f",
+          "createdAt": 1798548827556,
+          "decision": null,
+          "reason": null,
+          "txid": null,
+          "hasPsbt": true
+        },
+        {
+          "eventId": "1f65a975cc84b0def9a045e6795e40dbb67fe6ea69bf120021684c60b85c4fa8",
+          "pubkey": "e5aabc12638cdc1879082118ffa2866cf7f65104b2e616e2d0b0a60f5c24f4c6",
+          "action": "disputed",
+          "orderId": "ord_my8p056f_ad20cc62571413f5",
+          "actorPubkey": "e5aabc12638cdc1879082118ffa2866cf7f65104b2e616e2d0b0a60f5c24f4c6",
+          "createdAt": 1798548827400,
+          "decision": null,
+          "reason": "Product is materially different from its description",
+          "txid": null,
+          "hasPsbt": false
+        },
+        {
+          "eventId": "4c25321b4300786fa078be1eab36afa6d17f7f4e6c29195771c8df0912117608",
+          "pubkey": "e5aabc12638cdc1879082118ffa2866cf7f65104b2e616e2d0b0a60f5c24f4c6",
+          "action": "released",
+          "orderId": "ord_my8p056f_ad20cc62571413f5",
+          "actorPubkey": "e5aabc12638cdc1879082118ffa2866cf7f65104b2e616e2d0b0a60f5c24f4c6",
+          "createdAt": 1798548827696,
+          "decision": null,
+          "reason": null,
+          "txid": "1ae562e8eb6dae7dd0d73e3364d790f024a3bb869c991a5e4d5d5cc45098fe10",
+          "hasPsbt": false
+        },
+        {
+          "eventId": "771d0a72fcd16c8fc88f32c402118b8228a508faad2f3564fb8f74ff23f63d7b",
+          "pubkey": "e57c17f938411fc7cebeadcb2b996d9a04a6ff511e2c70fb91686830d960584f",
+          "action": "arbitration-accepted",
+          "orderId": "ord_my8p056f_ad20cc62571413f5",
+          "actorPubkey": "e57c17f938411fc7cebeadcb2b996d9a04a6ff511e2c70fb91686830d960584f",
+          "createdAt": 1798548827493,
+          "decision": null,
+          "reason": null,
+          "txid": null,
+          "hasPsbt": false
+        },
+        {
+          "eventId": "86f251dc5e3eb7add6c0499b10c674cb377fdc725da7e8fa34d0276b209795a0",
+          "pubkey": "e57c17f938411fc7cebeadcb2b996d9a04a6ff511e2c70fb91686830d960584f",
+          "action": "arbitration-decision",
+          "orderId": "ord_my8p056f_ad20cc62571413f5",
+          "actorPubkey": "e57c17f938411fc7cebeadcb2b996d9a04a6ff511e2c70fb91686830d960584f",
+          "createdAt": 1798548827519,
+          "decision": "release",
+          "reason": "Testnet proof: evidence supports seller; release escrow to seller",
+          "txid": null,
+          "hasPsbt": false
+        },
+        {
+          "eventId": "601e9dbc6f2a9f310d82697c16f9af43caffed1089987dc4de4f3b847211adeb",
+          "pubkey": "e5aabc12638cdc1879082118ffa2866cf7f65104b2e616e2d0b0a60f5c24f4c6",
+          "action": "funded",
+          "orderId": "ord_my8p056f_ad20cc62571413f5",
+          "actorPubkey": "e5aabc12638cdc1879082118ffa2866cf7f65104b2e616e2d0b0a60f5c24f4c6",
+          "createdAt": 1798548826996,
+          "decision": null,
+          "reason": null,
+          "txid": "cf44c2c07ae2650028a8bdf67050601632595d0b8c62bd034f07673f1bb18422",
+          "hasPsbt": false
+        },
+        {
+          "eventId": "f76ff8189e9b84a08f4e044914de9bedf01edaa4ebb20e546864af91c7619ad7",
+          "pubkey": "e5aabc12638cdc1879082118ffa2866cf7f65104b2e616e2d0b0a60f5c24f4c6",
+          "action": "funded",
+          "orderId": "ord_my8p056f_ad20cc62571413f5",
+          "actorPubkey": "e5aabc12638cdc1879082118ffa2866cf7f65104b2e616e2d0b0a60f5c24f4c6",
+          "createdAt": 1798548826686,
+          "decision": null,
+          "reason": null,
+          "txid": "cf44c2c07ae2650028a8bdf67050601632595d0b8c62bd034f07673f1bb18422",
+          "hasPsbt": false
+        }
+      ],
+      "duplicateActions": [
+        [
+          "funded",
+          2
+        ]
+      ]
+    }
+  },
+  "transactions": {
+    "funding": {
+      "txid": "cf44c2c07ae2650028a8bdf67050601632595d0b8c62bd034f07673f1bb18422",
+      "explorer": "https://mempool.space/testnet4/tx/cf44c2c07ae2650028a8bdf67050601632595d0b8c62bd034f07673f1bb18422",
+      "rawHex": "020000000001016ba77526604adebd12dfcfaa80ab56c109f8022faf250eae352a71958110e71b0000000000ffffffff04581b0000000000002200207263ba77531da3b81d5266c91bed9b2324319da5c83031d09288faea3904c0b5581b000000000000220020a2721f53d03e944041090d18da8918a7acfff89ed748010b7c2e7eb1418313a9581b000000000000220020ac003cc5cc9199023bd1eaa56dffcc79ac23fdb41c50692eba0e6a2165dc1b63240b000000000000160014eed70a41f8f23a9aed5ba1a940b037eafa16dae702483045022100cea51fc81675a23ae9a03a8a4c953cc31cbd6573f5edc8c57f5970187a410423022051886a6baea69bb100f2f0ca80c5d7509b54e8a95c51457ad13fbea39c4ce3df012102ea3e5e234a5e18685b559e14316a76cfb8a2a64e9dc2f51c093d3a454b52ae0c00000000",
+      "inputs": [
+        {
+          "txid": "1be7108195712a35ae0e25af2f02f809c156ab80aacfdf12bdde4a602675a76b",
+          "vout": 0,
+          "status": {
+            "confirmed": false
+          },
+          "value": 27852
+        }
+      ],
+      "totalInSats": 27852,
+      "escrowOutputs": {
+        "ok": {
+          "orderId": "ord_my8p047l_aa02bac82647f3dd",
+          "vout": 0,
+          "address": "tb1qwf3m5a6nrk3ms82jvmy3hmvmyvjrr8d9eqcrr5yj3raw5wgycz6s9wegpl",
+          "amountSats": 7000
+        },
+        "refund": {
+          "orderId": "ord_my8p052r_a8e69d1640a8a469",
+          "vout": 1,
+          "address": "tb1q5fep757s862yqsgfp5vd4zgc57k0l7y76ayqzzmu9eltzsvrzw5suxp8wk",
+          "amountSats": 7000
+        },
+        "release": {
+          "orderId": "ord_my8p056f_ad20cc62571413f5",
+          "vout": 2,
+          "address": "tb1q4sqre3wvjxvsyw73a2jkml7v0xkz8ld5r3gxjt46pe4zzewurd3sefeupj",
+          "amountSats": 7000
+        }
+      },
+      "change": {
+        "vout": 3,
+        "address": "tb1qamts5s0c7gaf4m2m5x55pvphatapdkh895pdz0",
+        "amountSats": 2852
+      },
+      "feeSats": 4000,
+      "proof": {
+        "txid": "cf44c2c07ae2650028a8bdf67050601632595d0b8c62bd034f07673f1bb18422",
+        "explorer": "https://mempool.space/testnet4/tx/cf44c2c07ae2650028a8bdf67050601632595d0b8c62bd034f07673f1bb18422",
+        "status": {
+          "confirmed": true,
+          "block_height": 169091,
+          "block_hash": "000000000000000195bb533198f05c952d7db14c9caac9adde649bf56feb63db",
+          "block_time": 1798550106,
+          "confirmations": 14,
+          "blockHeight": 169091,
+          "blockHash": "000000000000000195bb533198f05c952d7db14c9caac9adde649bf56feb63db",
+          "blockTime": 1798550106
+        },
+        "confirmations": 14,
+        "blockHeight": 169091,
+        "blockHash": "000000000000000195bb533198f05c952d7db14c9caac9adde649bf56feb63db",
+        "blockTime": 1798550106,
+        "fee": 4000,
+        "vsize": 239,
+        "inputs": [
+          {
+            "txid": "1be7108195712a35ae0e25af2f02f809c156ab80aacfdf12bdde4a602675a76b",
+            "vout": 0,
+            "prevoutAddress": "tb1qamts5s0c7gaf4m2m5x55pvphatapdkh895pdz0",
+            "prevoutValue": 27852
+          }
+        ],
+        "outputs": [
+          {
+            "vout": 0,
+            "address": "tb1qwf3m5a6nrk3ms82jvmy3hmvmyvjrr8d9eqcrr5yj3raw5wgycz6s9wegpl",
+            "value": 7000,
+            "type": "v0_p2wsh"
+          },
+          {
+            "vout": 1,
+            "address": "tb1q5fep757s862yqsgfp5vd4zgc57k0l7y76ayqzzmu9eltzsvrzw5suxp8wk",
+            "value": 7000,
+            "type": "v0_p2wsh"
+          },
+          {
+            "vout": 2,
+            "address": "tb1q4sqre3wvjxvsyw73a2jkml7v0xkz8ld5r3gxjt46pe4zzewurd3sefeupj",
+            "value": 7000,
+            "type": "v0_p2wsh"
+          },
+          {
+            "vout": 3,
+            "address": "tb1qamts5s0c7gaf4m2m5x55pvphatapdkh895pdz0",
+            "value": 2852,
+            "type": "v0_p2wpkh"
+          }
+        ]
+      }
+    },
+    "releaseNoConflict": {
+      "txid": "72a7a723d87a5f119c4021467b668cec0f16812d98e2f899cac9c805fd5d99ec",
+      "explorer": "https://mempool.space/testnet4/tx/72a7a723d87a5f119c4021467b668cec0f16812d98e2f899cac9c805fd5d99ec",
+      "rawHex": "020000000001012284b11b3f67074f03bd628c0b5d593216605070f6bda8280065e27ac0c244cf0000000000ffffffff02c40900000000000016001438f1de5e2c7e61cc44637b910de91871172d8c5ed0070000000000001600147464c0a07a1b587add63441050b8cd8222c8d79404004730440220760c5d983ecc419f953a40b3c49e9317cbc87f347513fdb5e112cb1a5adc366d02202616db0a7955f37392db9aa5aee39bafcef662ac4355a7f701e961fa3af235130147304402206423f6871179c203b13b1f4b5049bc7f73d49da2b6972d055598e4a4f4a2b2e702200ba581f4989aa80506aed5ec2d0af59db7d940e96720afaf5dfc030bdf9e3e2a01695221033c659530b4765094d2a790bb4203fad5e72bc357e07f4e06d6ec7ee6c9310629210391518fa0a3ae51e0c526c36e520e112edf37f19048fdc808349588b1027f82d021026ca4423de078a2b5f00e9a5819c15a05b8e19c8886887807a1b11f59e1e0bbb853ae00000000",
+      "proof": {
+        "txid": "72a7a723d87a5f119c4021467b668cec0f16812d98e2f899cac9c805fd5d99ec",
+        "explorer": "https://mempool.space/testnet4/tx/72a7a723d87a5f119c4021467b668cec0f16812d98e2f899cac9c805fd5d99ec",
+        "status": {
+          "confirmed": true,
+          "block_height": 169097,
+          "block_hash": "00000000c029f414ce10e35985f3a2a218d8c9267470f4af03ebf6b15355d0e0",
+          "block_time": 1798557312,
+          "confirmations": 8,
+          "blockHeight": 169097,
+          "blockHash": "00000000c029f414ce10e35985f3a2a218d8c9267470f4af03ebf6b15355d0e0",
+          "blockTime": 1798557312
+        },
+        "confirmations": 8,
+        "blockHeight": 169097,
+        "blockHash": "00000000c029f414ce10e35985f3a2a218d8c9267470f4af03ebf6b15355d0e0",
+        "blockTime": 1798557312,
+        "fee": 2500,
+        "vsize": 177,
+        "inputs": [
+          {
+            "txid": "cf44c2c07ae2650028a8bdf67050601632595d0b8c62bd034f07673f1bb18422",
+            "vout": 0,
+            "prevoutAddress": "tb1qwf3m5a6nrk3ms82jvmy3hmvmyvjrr8d9eqcrr5yj3raw5wgycz6s9wegpl",
+            "prevoutValue": 7000
+          }
+        ],
+        "outputs": [
+          {
+            "vout": 0,
+            "address": "tb1q8rcauh3v0esuc3rr0wgsm6gcwytjmrz7alr0nk",
+            "value": 2500,
+            "type": "v0_p2wpkh"
+          },
+          {
+            "vout": 1,
+            "address": "tb1qw3jvpgr6rdv84htrgsg9pwxdsg3v34u5gh2e3s",
+            "value": 2000,
+            "type": "v0_p2wpkh"
+          }
+        ],
+        "verification": {
+          "spendsFundingTx": "cf44c2c07ae2650028a8bdf67050601632595d0b8c62bd034f07673f1bb18422",
+          "destinationAddress": "tb1q8rcauh3v0esuc3rr0wgsm6gcwytjmrz7alr0nk",
+          "destinationSats": 2500,
+          "expectedDestinationSats": 2500,
+          "arbitratorPayoutAddress": "tb1qw3jvpgr6rdv84htrgsg9pwxdsg3v34u5gh2e3s",
+          "arbitratorFeeSats": 2000,
+          "expectedArbitratorFeeSats": 2000,
+          "minerFeeSats": 2500,
+          "expectedMinerFeeSats": 2500
+        }
+      }
+    },
+    "refundDispute": {
+      "txid": "04584b3c5c4417a763f3cc5fa8861dfbc6a0fd15525a6c70b42565f7dd76e991",
+      "explorer": "https://mempool.space/testnet4/tx/04584b3c5c4417a763f3cc5fa8861dfbc6a0fd15525a6c70b42565f7dd76e991",
+      "rawHex": "020000000001012284b11b3f67074f03bd628c0b5d593216605070f6bda8280065e27ac0c244cf0100000000ffffffff02c409000000000000160014eed70a41f8f23a9aed5ba1a940b037eafa16dae7d0070000000000001600147464c0a07a1b587add63441050b8cd8222c8d794040047304402206433a917c661e3982296635269dd58b55998a43f7e106fd46985d328a22a57b402200e877a9b372c32af0275eeae1ac8a20d6324fb919dcb2f49a17649b7049718bb014730440220542166592285a16cf8bd8972e2ac52157225bc06cffaf35b756613988e58d34a022001b2c883e931f6dd1d50caa45daea035a4a68b62eb7a586572295e432150dcd60169522103623c60b68462d802b3c9154bce62c21968b03eb225a2299b9d27e4dd971b57e1210219c53ceaa7bc1994dc7f0ce1eb494d083211f08cf61a99c18fd36103209a008321026ca4423de078a2b5f00e9a5819c15a05b8e19c8886887807a1b11f59e1e0bbb853ae00000000",
+      "proof": {
+        "txid": "04584b3c5c4417a763f3cc5fa8861dfbc6a0fd15525a6c70b42565f7dd76e991",
+        "explorer": "https://mempool.space/testnet4/tx/04584b3c5c4417a763f3cc5fa8861dfbc6a0fd15525a6c70b42565f7dd76e991",
+        "status": {
+          "confirmed": true,
+          "block_height": 169097,
+          "block_hash": "00000000c029f414ce10e35985f3a2a218d8c9267470f4af03ebf6b15355d0e0",
+          "block_time": 1798557312,
+          "confirmations": 8,
+          "blockHeight": 169097,
+          "blockHash": "00000000c029f414ce10e35985f3a2a218d8c9267470f4af03ebf6b15355d0e0",
+          "blockTime": 1798557312
+        },
+        "confirmations": 8,
+        "blockHeight": 169097,
+        "blockHash": "00000000c029f414ce10e35985f3a2a218d8c9267470f4af03ebf6b15355d0e0",
+        "blockTime": 1798557312,
+        "fee": 2500,
+        "vsize": 177,
+        "inputs": [
+          {
+            "txid": "cf44c2c07ae2650028a8bdf67050601632595d0b8c62bd034f07673f1bb18422",
+            "vout": 1,
+            "prevoutAddress": "tb1q5fep757s862yqsgfp5vd4zgc57k0l7y76ayqzzmu9eltzsvrzw5suxp8wk",
+            "prevoutValue": 7000
+          }
+        ],
+        "outputs": [
+          {
+            "vout": 0,
+            "address": "tb1qamts5s0c7gaf4m2m5x55pvphatapdkh895pdz0",
+            "value": 2500,
+            "type": "v0_p2wpkh"
+          },
+          {
+            "vout": 1,
+            "address": "tb1qw3jvpgr6rdv84htrgsg9pwxdsg3v34u5gh2e3s",
+            "value": 2000,
+            "type": "v0_p2wpkh"
+          }
+        ],
+        "verification": {
+          "spendsFundingTx": "cf44c2c07ae2650028a8bdf67050601632595d0b8c62bd034f07673f1bb18422",
+          "destinationAddress": "tb1qamts5s0c7gaf4m2m5x55pvphatapdkh895pdz0",
+          "destinationSats": 2500,
+          "expectedDestinationSats": 2500,
+          "arbitratorPayoutAddress": "tb1qw3jvpgr6rdv84htrgsg9pwxdsg3v34u5gh2e3s",
+          "arbitratorFeeSats": 2000,
+          "expectedArbitratorFeeSats": 2000,
+          "minerFeeSats": 2500,
+          "expectedMinerFeeSats": 2500
+        }
+      }
+    },
+    "releaseDispute": {
+      "txid": "1ae562e8eb6dae7dd0d73e3364d790f024a3bb869c991a5e4d5d5cc45098fe10",
+      "explorer": "https://mempool.space/testnet4/tx/1ae562e8eb6dae7dd0d73e3364d790f024a3bb869c991a5e4d5d5cc45098fe10",
+      "rawHex": "020000000001012284b11b3f67074f03bd628c0b5d593216605070f6bda8280065e27ac0c244cf0200000000ffffffff02c40900000000000016001438f1de5e2c7e61cc44637b910de91871172d8c5ed0070000000000001600147464c0a07a1b587add63441050b8cd8222c8d7940400483045022100d2994f736082b1eaf2a1fe405d9de018dd683445de2338af84fb61a37bdf52f3022029cf928d6a0ba21879f2dee2d87c53a3b869372aa02752b8b0b8fde0eced1429014830450221009db2d57c8e5ccefce91cb7aa3850e0fd6aaa906fc59d87b87f8c6c75cb05d42202207e4bc687c366f53d120d22889f4155befc14281d36686f4e9691e96a841b2927016952210240c7b13c8452f534bcfa92c3ef864d5e1c6ff5bdda05c6c027ae04f784d3d28d21021c89aa5d45b3b968ac687c29a87c7289c475965bc94a9b976ef3c0dd722e68cb21026ca4423de078a2b5f00e9a5819c15a05b8e19c8886887807a1b11f59e1e0bbb853ae00000000",
+      "proof": {
+        "txid": "1ae562e8eb6dae7dd0d73e3364d790f024a3bb869c991a5e4d5d5cc45098fe10",
+        "explorer": "https://mempool.space/testnet4/tx/1ae562e8eb6dae7dd0d73e3364d790f024a3bb869c991a5e4d5d5cc45098fe10",
+        "status": {
+          "confirmed": true,
+          "block_height": 169097,
+          "block_hash": "00000000c029f414ce10e35985f3a2a218d8c9267470f4af03ebf6b15355d0e0",
+          "block_time": 1798557312,
+          "confirmations": 8,
+          "blockHeight": 169097,
+          "blockHash": "00000000c029f414ce10e35985f3a2a218d8c9267470f4af03ebf6b15355d0e0",
+          "blockTime": 1798557312
+        },
+        "confirmations": 8,
+        "blockHeight": 169097,
+        "blockHash": "00000000c029f414ce10e35985f3a2a218d8c9267470f4af03ebf6b15355d0e0",
+        "blockTime": 1798557312,
+        "fee": 2500,
+        "vsize": 177,
+        "inputs": [
+          {
+            "txid": "cf44c2c07ae2650028a8bdf67050601632595d0b8c62bd034f07673f1bb18422",
+            "vout": 2,
+            "prevoutAddress": "tb1q4sqre3wvjxvsyw73a2jkml7v0xkz8ld5r3gxjt46pe4zzewurd3sefeupj",
+            "prevoutValue": 7000
+          }
+        ],
+        "outputs": [
+          {
+            "vout": 0,
+            "address": "tb1q8rcauh3v0esuc3rr0wgsm6gcwytjmrz7alr0nk",
+            "value": 2500,
+            "type": "v0_p2wpkh"
+          },
+          {
+            "vout": 1,
+            "address": "tb1qw3jvpgr6rdv84htrgsg9pwxdsg3v34u5gh2e3s",
+            "value": 2000,
+            "type": "v0_p2wpkh"
+          }
+        ],
+        "verification": {
+          "spendsFundingTx": "cf44c2c07ae2650028a8bdf67050601632595d0b8c62bd034f07673f1bb18422",
+          "destinationAddress": "tb1q8rcauh3v0esuc3rr0wgsm6gcwytjmrz7alr0nk",
+          "destinationSats": 2500,
+          "expectedDestinationSats": 2500,
+          "arbitratorPayoutAddress": "tb1qw3jvpgr6rdv84htrgsg9pwxdsg3v34u5gh2e3s",
+          "arbitratorFeeSats": 2000,
+          "expectedArbitratorFeeSats": 2000,
+          "minerFeeSats": 2500,
+          "expectedMinerFeeSats": 2500
+        }
+      }
+    }
+  },
+  "privacy": {
+    "shippingAddress": "Rua Teste Secreta 123",
+    "evidenceSecrets": [
+      "SECRET-EVIDENCE-B-7f3a",
+      "SECRET-EVIDENCE-C-91bc"
+    ],
+    "publicEventsScanned": 32,
+    "publicLeaks": [],
+    "dmsScanned": 11,
+    "dmPlaintextLeaks": [],
+    "conclusion": "No shipping address or dispute evidence appeared in public relay events; order snapshots and dispute evidence DMs were ciphertext only."
+  },
+  "findings": [
+    {
+      "id": "arbitrator-dispute-inbox-missing-order-snapshot",
+      "severity": "medium",
+      "observedAt": "2026-12-29T12:53:47.085Z",
+      "orderId": "ord_my8p052r_a8e69d1640a8a469",
+      "summary": "disputeService.forOrder(orderId) on the arbitrator is null after buyer disputes.open() and receives role-addressed DMs; encrypted dispute inbox cannot materialize because the order snapshot DM is only delivered to the buyer and seller. Escrow protocol actions still work."
+    },
+    {
+      "id": "duplicate-funded-actions-race",
+      "severity": "low",
+      "observedAt": "2026-12-29T13:35:36.997Z",
+      "summary": "Buyer explicit escrow.confirmFunding racing paymentTracker auto-confirm caused extra kind-1074 funded actions (one duplicate per order) on the relay. The deterministic escrow state fold tolerated them; no funds/state were affected."
+    }
+  ],
+  "finishedAt": "2026-12-29T13:58:07.822Z",
+  "result": {
+    "success": true,
+    "summary": "Final marketplace execution on Bitcoin testnet4 captured with all three scenarios (no-conflict release, conflict→arbitration refund, conflict→arbitration release), confirmed on-chain settlements, reorg recovery, relay privacy and testnet BTC returned to the faucet."
+  },
+  "clientErrors": {
+    "seller": [
+      "console: Failed to load resource: net::ERR_FAILED"
+    ],
+    "buyer": [
+      "console: Failed to load resource: net::ERR_FAILED"
+    ],
+    "arbitrator": [
+      "console: Failed to load resource: net::ERR_FAILED"
+    ]
+  },
+  "finalChainSnapshot": {
+    "tipHeight": 169104,
+    "tipHash": "000000000e85703e2998a93a4bcc007f4bffb63d23d1b10dfabdd24407aad4ad",
+    "capturedAt": "2026-12-29T13:58:07.822Z"
+  },
+  "preliminary": {
+    "summary": "O pedido ao faucet creditou 111,000 sats na carteira do comprador (tx 9a48f525…, bloco 169082). Durante a preparação do ensaio, o script de teste (não a aplicação) fez duas tentativas preliminares de funding antes da execução final: a primeira foi recuperada com uma transação 2-of-3 assinada por comprador + árbitro diretamente para o endereço de retorno do faucet; a segunda foi recuperada do mesmo modo, enquanto o troco voltou à carteira do comprador através de uma transação CPFP de fee-bump (os txs preliminares de fee baixo ficaram presos numa altura em que o minerador testnet4 só incluía ≥10 sat/vB). A execução final válida usou o troco restante de 27,852 sats como input do funding das três escrows definitivas. Contabilidade completa: 69,500 sats devolvidos ao faucet + 41,500 sats de taxas mineradas = 111,000 sats.",
+    "transactions": [
+      {
+        "label": "Funding de ensaio #1 (3 escrows 2-of-3)",
+        "txid": "6ed7d3d73c75e6da080b63f77ec38a2aa74c1dcc7dee66085adcfed1596ff537",
+        "feeSats": 1000,
+        "blockHeight": 169091,
+        "returnedToFaucetSats": 0
+      },
+      {
+        "label": "Recuperação 2-of-3 do ensaio #1 → faucet",
+        "txid": "3590fb6909415e29e23914275161223551aae71b031ff5ad056bac864edc23a6",
+        "feeSats": 6000,
+        "blockHeight": 169091,
+        "returnedToFaucetSats": 31068
+      },
+      {
+        "label": "Funding de ensaio #2",
+        "txid": "584d04b2849bfb946f13a5f23873f4c5cf356bf156bea9ab2b714e8d91af3efe",
+        "feeSats": 1000,
+        "blockHeight": 169091,
+        "returnedToFaucetSats": 0
+      },
+      {
+        "label": "CPFP fee-bump do funding de ensaio #2",
+        "txid": "1be7108195712a35ae0e25af2f02f809c156ab80aacfdf12bdde4a602675a76b",
+        "feeSats": 7000,
+        "blockHeight": 169091,
+        "returnedToFaucetSats": 0
+      },
+      {
+        "label": "Recuperação 2-of-3 do ensaio #2 → faucet",
+        "txid": "5de148f24a0db6562f4d38b4ed63b4ba6237f6f77083c1e0622c178b99eb7314",
+        "feeSats": 6000,
+        "blockHeight": 169091,
+        "returnedToFaucetSats": 31080
+      }
+    ],
+    "recoveredToReturnSats": 62148,
+    "preliminaryMinerFeesSats": 21000,
+    "finalRunMinerFeesSats": 20500,
+    "totalFeesAllRunsSats": 41500,
+    "accountingBalanced": true
+  },
+  "accounting": {
+    "faucetSats": 111000,
+    "finalRunInputSats": 27852,
+    "finalSweepsReturnedSats": 7352,
+    "preliminaryRecoveredToFaucetSats": 62148,
+    "totalReturnedSats": 69500,
+    "preliminaryMinerFeesSats": 21000,
+    "finalRunMinerFeesSats": 20500,
+    "totalMinerFeesSats": 41500,
+    "sumToString": "69500 + 41500 = 111000",
+    "balanced": true
+  }
+}
